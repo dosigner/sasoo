@@ -724,7 +724,7 @@ pub fn chain_previous_id(input: &crate::analysis::graph::StageInput) -> Option<S
         .prior
         .iter()
         .rev()
-        .find(|p| matches!(p.phase, Visual | Recipe | DeepDive))
+        .find(|p| p.in_chain && matches!(p.phase, Visual | Recipe | DeepDive))
         .and_then(|p| p.remote_id.clone())
 }
 

@@ -141,5 +141,5 @@ pub fn source_of(src: &Value) -> (ChainSource, Option<String>) {
 
 
 pub fn prior(phase: sasoo_backend::analysis::graph::AnalysisPhase, text: &Value, remote_id: Option<String>) -> sasoo_backend::analysis::graph::PriorStage {
-    sasoo_backend::analysis::graph::PriorStage { phase, version_id: sasoo_backend::types::VersionId(Uuid::nil()), payload: json!({"result": text}), remote_id }
+    sasoo_backend::analysis::graph::PriorStage { phase, version_id: sasoo_backend::types::VersionId(Uuid::nil()), payload: json!({"result": text}), remote_id, in_chain: true }
 }

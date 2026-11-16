@@ -62,17 +62,17 @@ Codex에 요청하는 일은 아래 1-3절이다. 4-6절은 그래프를 조립�
 1. `payload`에는 그 단계 `StageOutput.payload`(저장 행)를 그대로 넣는다. 실행기는 `payload["result"]` 문자열만 읽는다.
 2. `remote_id`에는 저장 행의 `interaction_id`를 넣는다. 캐시 적중이나 건너뛰기 행이면 None이다. Python에서 이 경우 다음 단계가 PDF와 이전 결과로 체인을 다시 시작한다.
 3. 순서는 Python 실행 순서(screening, citation, visual, recipe, deep_dive)다. 이전 결과 목록과 체인 ID는 이 순서로 계산한다. 오류 행(`_parse_error` 또는 `error` 키)은 실행기가 알아서 뺀다.
-4. deep_dive가 체인 밖에서 실행되면(deep_dive 공급사가 체인 공급사와 다름) deep_dive의 `remote_id`를 None으로 넣어 달라. 그래야 synthesis가 Python처럼 recipe의 ID를 잇는다. 이때 `DeepDiveExecutor.source.chained`도 false다.
+4. deep_dive가 체인 밖에서 실행되면(deep_dive 공급사가 체인 공급사와 다름) 이전 결과 텍스트는 유지하고, 그 행의 `PriorStage.in_chain`을 false로 지정한다. 체인에 참여한 visual, recipe, deep_dive는 ID 유무와 관계없이 true로 지정한다. `remote_id=None`만으로는 체인 밖 실행과 체인 안에서 캐시 적중이나 건너뛰기로 ID가 없어진 경우를 구분할 수 없다. synthesis는 체인 밖 deep_dive 행을 건너뛰고 바로 앞 체인 단계의 ID를 쓰되, 체인 안 단계의 ID가 None이면 더 오래된 ID로 돌아가지 않고 체인을 다시 시작한다. 체인 밖 deep_dive의 `DeepDiveExecutor.source.chained`도 false다.
 
 ## 6. 실행 순서와 게이트
 
 Python `run_full_analysis`의 흐름을 그래프가 맡는다.
 
-1. screening 다음 citation과 visual을 실행한다. visual 스냅샷이 ready이면 둘을 병렬로, 아니면 citation, visual 순서로 실행한다.
+1. screening 다음 citation과 visual을 실행한다. visual 스냅샷이 ready이고 해당 논문의 추출 갱신이 진행 중이 아닐 때만 둘을 병렬로 실행한다. 그 외에는 citation 다음 visual 순서로 실행하고, citation 뒤 visual 스냅샷을 다시 읽는다.
 2. recipe, deep_dive 순서다. recipe와 deep_dive의 건너뛰기 판정은 실행기 안에 있다. 건너뛰면 `StageOutput.skip_reason`이 채워지고 저장 행은 `model_used="system"`이다.
 3. deep_dive의 `skip_reason`이 `review_paper`이면 ReviewMap을 이어서 실행한다. ReviewMap 실패는 오류 행으로 저장되고 분석을 멈추지 않는다.
 4. recipe와 deep_dive가 둘 다 건너뛰었거나 deep_dive의 이유가 `review_paper`이면 synthesis를 실행하지 않는다.
-5. 실행기는 공급사 호출 실패를 `Err`로 올린다. 예외는 두 가지다. review_map은 모든 호출 실패를, synthesis는 HTTP 오류 응답을 Python처럼 오류 행으로 반환한다. synthesis도 상태 코드 없는 전송 오류는 `Err`로 올린다(Python은 오류 행을 저장한다).
+5. 실행기는 공급사 호출 실패를 `Err`로 올린다. 예외는 두 가지다. review_map은 모든 호출 실패를, synthesis는 HTTP 오류 응답을 Python처럼 오류 행으로 반환한다. synthesis의 상태 코드 없는 전송 오류는 `Err`로 올라오므로 바깥 실행 경계에서 오류 행으로 저장하고 다른 시각화 작업은 계속한다. 취소, 저장 실패와 실행 소유권 상실은 공급사 전송 오류로 바꾸지 않는다. 이를 위해 오류 발생 위치를 구분하며 공통 `Io`만으로 전송 오류라고 판정하지 않는다.
 
 ## 7. 지금 없는 것 (참고)
 
