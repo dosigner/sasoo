@@ -196,6 +196,9 @@ struct FailureProbe<'a> {
 }
 
 impl ProviderGateway for FailureProbe<'_> {
+    fn scope(&self) -> crate::types::CommitScope {
+        self.inner.scope()
+    }
     fn call(&self, spec: NewRequestSpec) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
         Box::pin(async move {
             let (id, outcome) = self.inner.call(spec).await?;

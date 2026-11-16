@@ -83,6 +83,9 @@ impl OracleGateway {
 }
 
 impl ProviderGateway for OracleGateway {
+    fn scope(&self) -> CommitScope {
+        CommitScope { paper_id: PaperId(1), execution_id: ExecutionId(Uuid::nil()), attempt_id: AttemptId(Uuid::nil()), generation: Generation(0) }
+    }
     fn call(&self, spec: NewRequestSpec) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
         Box::pin(async move {
             let i = {

@@ -8,6 +8,8 @@ pub mod chat_retrieval;
 pub mod selection_context;
 pub mod chat_context;
 pub mod graph;
+pub mod document_context;
+pub mod stage;
 pub mod agents;
 pub mod selection;
 pub mod screening;

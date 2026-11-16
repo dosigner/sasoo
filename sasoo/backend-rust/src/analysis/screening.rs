@@ -1,10 +1,5 @@
 //! Phase 1 screening (port of `_run_screening`, analysis_execution.py).
-// shortcut: these modules live here until Codex registers them in analysis/mod.rs;
-// then delete these two lines and register `document_context` and `stage` there.
-#[path = "document_context.rs"]
-pub mod document_context;
-#[path = "stage.rs"]
-pub mod stage;
+pub use super::{document_context, stage};
 
 // Phase 1 screening (port of `_run_screening`, analysis_execution.py).
 use crate::{

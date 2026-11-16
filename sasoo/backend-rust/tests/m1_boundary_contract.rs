@@ -31,6 +31,9 @@ use uuid::Uuid;
 
 struct ReplayGateway(AtomicUsize);
 impl ProviderGateway for ReplayGateway {
+    fn scope(&self) -> CommitScope {
+        context().scope
+    }
     fn call(
         &self,
         spec: NewRequestSpec,
@@ -168,13 +171,37 @@ async fn phase_dispatch_uses_injected_replay_gateway_and_rejects_wrong_or_missin
         .unwrap();
     assert_eq!(output.payload, json!({"result":"replayed"}));
     assert_eq!(output.request_ids, vec![LocalRequestId(Uuid::nil())]);
+    let mut wrong_scope = context();
+    wrong_scope.scope.generation = Generation(1);
     assert!(matches!(
-        run_phase(&deps, AnalysisPhase::Screening, &ctx, &input).await,
+        run_phase(&deps, AnalysisPhase::ReviewMap, &wrong_scope, &input).await,
+        Err(SasooError::FenceLost(_))
+    ));
+    let mut wrong_document = context();
+    Arc::make_mut(&mut wrong_document.document).source_sha256 = [4; 32];
+    assert!(matches!(
+        run_phase(&deps, AnalysisPhase::ReviewMap, &wrong_document, &input).await,
+        Err(SasooError::InvalidInput(_))
+    ));
+    let cancelled = context();
+    cancelled.cancel.cancel();
+    assert!(matches!(
+        run_phase(&deps, AnalysisPhase::ReviewMap, &cancelled, &input).await,
+        Err(SasooError::Conflict(_))
+    ));
+    let wrong_source = StageInput { source_sha256: [3; 32], ..input };
+    assert!(matches!(
+        run_phase(&deps, AnalysisPhase::ReviewMap, &ctx, &wrong_source).await,
+        Err(SasooError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        run_phase(&deps, AnalysisPhase::Screening, &ctx, &wrong_source).await,
         Err(SasooError::InvalidInput(_))
     ));
     let missing = StageInput {
         phase: AnalysisPhase::Visual,
-        ..input
+        source_sha256: [7; 32],
+        ..wrong_source
     };
     assert!(matches!(
         run_phase(&deps, AnalysisPhase::Visual, &ctx, &missing).await,

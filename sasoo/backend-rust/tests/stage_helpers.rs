@@ -15,12 +15,6 @@ fn opt_str(v: &Value) -> Option<String> {
     v.as_str().map(str::to_owned)
 }
 
-/// Python detects repetition without spaces through zlib; Rust lacks flate2 until Codex
-/// adds it, so those inputs are listed here and checked to still be the only gap.
-fn zlib_only(input: &str) -> bool {
-    input.contains(&"가나다라마".repeat(120))
-}
-
 #[test]
 fn clean_and_defect_match_python() {
     let doc = fixture();
@@ -36,20 +30,29 @@ fn clean_and_defect_match_python() {
 }
 
 #[test]
-fn degenerate_detection_matches_python_except_zlib_only_inputs() {
+fn degenerate_detection_matches_python() {
     let doc = fixture();
-    let mut gaps = 0;
     for c in cases(&doc, "is_degenerate_string") {
         let input = c["input"].as_str().unwrap();
-        let got = stage::is_degenerate_string(input);
-        if zlib_only(input) {
-            assert!(c["output"].as_bool().unwrap() && !got, "zlib gap changed: {input:.40}");
-            gaps += 1;
-            continue;
-        }
-        assert_eq!(got, c["output"].as_bool().unwrap(), "{input:.60}");
+        assert_eq!(stage::is_degenerate_string(input), c["output"].as_bool().unwrap(), "{input:.60}");
     }
-    assert_eq!(gaps, 1);
+}
+
+#[test]
+fn compression_ratio_boundary_documents_python_difference() {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    for prefix_len in 73..=81 {
+        let mut state = 0x12345678u32;
+        let mut text = String::new();
+        for _ in 0..prefix_len {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            text.push(alphabet[((state >> 24) & 63) as usize] as char);
+        }
+        text.push_str(&"a".repeat(2000 - prefix_len));
+        let python = prefix_len < 78;
+        let rust = stage::is_degenerate_string(&text);
+        assert_eq!(rust != python, prefix_len == 77, "prefix {prefix_len}");
+    }
 }
 
 #[test]

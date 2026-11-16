@@ -60,6 +60,7 @@ pub struct StageOutput {
 
 // A gateway instance must be bound to the execution scope before use.
 pub trait ProviderGateway: Send + Sync {
+    fn scope(&self) -> CommitScope;
     fn call(
         &self,
         spec: NewRequestSpec,
@@ -91,6 +92,17 @@ pub fn run_phase<'a>(
             return Err(SasooError::InvalidInput(
                 "Stage phase differs from the requested phase".into(),
             ));
+        }
+        if ctx.cancel.is_cancelled() {
+            return Err(SasooError::Conflict("Analysis cancellation was requested".into()));
+        }
+        if deps.gateway.scope() != ctx.scope {
+            return Err(SasooError::FenceLost("Gateway belongs to a different execution attempt".into()));
+        }
+        if input.source_sha256 != ctx.document.source_sha256
+            || input.source_sha256 != ctx.snapshot.snapshot().pdf_identity.source_sha256
+        {
+            return Err(SasooError::InvalidInput("Stage, document and configuration source hashes differ".into()));
         }
         let executor = deps
             .executors
