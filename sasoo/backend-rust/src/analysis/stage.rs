@@ -2,7 +2,7 @@
 //! `services/analysis_execution.py`; parity cases in tests/stage_helpers.rs.
 use crate::{analysis::prompts::python_json_unsorted, types::Json};
 use serde_json::{Map, Value, json};
-use std::collections::HashSet;
+use std::{collections::HashSet, io::Write};
 
 pub const REVIEW_SKIP_REASON: &str = "review_paper";
 const GATE_CONFIDENCE_FLOOR: f64 = 0.6;
@@ -71,10 +71,14 @@ pub fn is_degenerate_string(text: &str) -> bool {
 }
 
 /// Python: `len(zlib.compress(raw, 6)) / len(raw) < 0.05` for raw >= 500 bytes.
-/// shortcut: always false until Codex adds `flate2` (already in Cargo.lock) as a direct
-/// dependency; until then repetition without spaces is caught only by the word window.
-fn zlib_says_degenerate(_raw: &[u8]) -> bool {
-    false
+/// shortcut: zlib-rs may differ from Python zlib near 0.05; compare boundary cases before release.
+fn zlib_says_degenerate(raw: &[u8]) -> bool {
+    if raw.len() < 500 {
+        return false;
+    }
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+    encoder.write_all(raw).and_then(|()| encoder.finish())
+        .is_ok_and(|compressed| (compressed.len() as f64) / (raw.len() as f64) < 0.05)
 }
 
 pub fn has_degenerate_repetition(value: &Json) -> bool {

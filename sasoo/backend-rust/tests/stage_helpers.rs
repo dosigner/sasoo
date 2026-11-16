@@ -1,5 +1,5 @@
 //! Shared stage helpers against Python outputs (tests/stage_helpers_oracle.py).
-use sasoo_backend::analysis::screening::stage;
+use sasoo_backend::analysis::stage;
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -13,12 +13,6 @@ fn cases<'a>(doc: &'a Value, name: &str) -> &'a Vec<Value> {
 
 fn opt_str(v: &Value) -> Option<String> {
     v.as_str().map(str::to_owned)
-}
-
-/// Python detects repetition without spaces through zlib; Rust lacks flate2 until Codex
-/// adds it, so those inputs are listed here and checked to still be the only gap.
-fn zlib_only(input: &str) -> bool {
-    input.contains(&"가나다라마".repeat(120))
 }
 
 #[test]
@@ -36,20 +30,12 @@ fn clean_and_defect_match_python() {
 }
 
 #[test]
-fn degenerate_detection_matches_python_except_zlib_only_inputs() {
+fn degenerate_detection_matches_python() {
     let doc = fixture();
-    let mut gaps = 0;
     for c in cases(&doc, "is_degenerate_string") {
         let input = c["input"].as_str().unwrap();
-        let got = stage::is_degenerate_string(input);
-        if zlib_only(input) {
-            assert!(c["output"].as_bool().unwrap() && !got, "zlib gap changed: {input:.40}");
-            gaps += 1;
-            continue;
-        }
-        assert_eq!(got, c["output"].as_bool().unwrap(), "{input:.60}");
+        assert_eq!(stage::is_degenerate_string(input), c["output"].as_bool().unwrap(), "{input:.60}");
     }
-    assert_eq!(gaps, 1);
 }
 
 #[test]

@@ -1,5 +1,7 @@
 pub mod cache;
 pub mod config;
+pub mod document_context;
+pub mod stage;
 pub mod pricing;
 pub mod prompts;
 pub mod schemas;

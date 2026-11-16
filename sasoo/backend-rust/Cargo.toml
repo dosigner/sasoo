@@ -31,6 +31,7 @@ secrecy = "=0.10.3"
 rust_decimal = { version = "=1.43.0", features = ["serde"] }
 base64 = "=0.22.1"
 md5 = "=0.8.0"
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 httpdate = "=1.0.3"
 mime_guess = "=2.0.5"
 regex = "=1.13.1"
