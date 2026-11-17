@@ -1,5 +1,6 @@
 //! Analysis artifact staging and publication. Usage accounting is independent.
 use crate::{
+    analysis::{completion::validate_analysis_core, config::{ConfigInput, resolve_config}, core_inputs::verify_synthetic_core_inputs, graph::{AnalysisPhase, InputCoverage, StageOutput}, visual::VisualSnapshot},
     error::{Result, SasooError},
     storage::db::{Db, DbAccess, db_sql_error},
     types::{CommitScope, Hash256, Json, StageVerdict, VersionId},
@@ -8,7 +9,7 @@ use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -49,6 +50,29 @@ fn hex(bytes: &[u8]) -> String {
 
 fn digest(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
+}
+
+#[derive(PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64),
+}
+
+fn file_stamp(path: &Path) -> Result<FileStamp> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_file() || meta.file_type().is_symlink() {
+        return Err(SasooError::Forbidden("Completion input is not a regular file".into()));
+    }
+    #[cfg(unix)]
+    use std::os::unix::fs::MetadataExt;
+    Ok(FileStamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        #[cfg(unix)]
+        unix: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+    })
 }
 
 fn validate(bytes: &[u8], validator: &dyn ArtifactValidator) -> Result<StageVerdict> {
@@ -316,6 +340,198 @@ impl AnalysisPublisher {
             let executions = tx.execute("UPDATE runtime_executions SET state='partial' WHERE execution_id=?1 AND current_attempt_id=?2 AND generation=?3 AND state='running'",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
             let runs = tx.execute("UPDATE analysis_runs SET status='partial' WHERE paper_id=?1 AND generation=?2 AND status='running'",params![scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
             if attempts != 1 || executions != 1 || runs != 1 { return Err(SasooError::FenceLost("Completion state changed".into())); }
+            tx.commit().map_err(db_sql_error)?;
+            Ok(())
+        })
+    }
+
+    /// Atomically publish a validated analysis core. Visualization remains unsupported.
+    pub fn finish_completed(&self, scope: &CommitScope, versions: &[VersionId]) -> Result<()> {
+        use std::collections::{HashMap, HashSet};
+        let unique: HashSet<_> = versions.iter().copied().collect();
+        if versions.is_empty() || unique.len() != versions.len() {
+            return Err(SasooError::InvalidInput("Checkpoint versions are missing or duplicated".into()));
+        }
+        let mut stamps = Vec::new();
+        let mut verified = Vec::with_capacity(versions.len());
+        for version in versions {
+            let path = self.root.join(format!("results/{}.json",version.0));
+            let before = file_stamp(&path)?;
+            let bytes = self.read_version(*version)?;
+            if file_stamp(&path)? != before { return Err(SasooError::Incomplete("Checkpoint changed during verification".into())); }
+            stamps.push((path, before));
+            let row: Json = serde_json::from_slice(&bytes).map_err(|_| SasooError::Incomplete("Checkpoint is not valid JSON".into()))?;
+            verified.push((version.0.to_string(), digest(&bytes), row));
+        }
+        let app_root = self.root.parent().ok_or_else(|| SasooError::Incomplete("Artifact root has no isolated parent".into()))?;
+        let base = app_root.join("synthetic");
+        let dir = base.join(scope.execution_id.0.to_string());
+        let snapshot = dir.join("visual.json");
+        if fs::symlink_metadata(&base)?.file_type().is_symlink()
+            || fs::symlink_metadata(&dir)?.file_type().is_symlink()
+            || fs::symlink_metadata(&snapshot)?.file_type().is_symlink()
+            || base.canonicalize()?.parent() != Some(app_root)
+            || dir.canonicalize()?.parent() != Some(base.as_path())
+            || snapshot.canonicalize()?.parent() != Some(dir.as_path())
+        { return Err(SasooError::Forbidden("Visual snapshot leaves the synthetic fixture".into())); }
+        let mut snapshot_bytes = Vec::new();
+        let before = file_stamp(&snapshot)?;
+        File::open(&snapshot)?.take(32 * 1024 * 1024 + 1).read_to_end(&mut snapshot_bytes)?;
+        if file_stamp(&snapshot)? != before { return Err(SasooError::Incomplete("Visual snapshot changed during verification".into())); }
+        stamps.push((snapshot, before));
+        if snapshot_bytes.len() > 32 * 1024 * 1024 { return Err(SasooError::InvalidInput("Visual snapshot is too large".into())); }
+        let snapshot_hash = digest(&snapshot_bytes);
+        let snapshot_sha: Hash256 = Sha256::digest(&snapshot_bytes).into();
+        let mut read_input = |name: &str, limit: u64| -> Result<Vec<u8>> {
+            let path = dir.join(name);
+            if fs::symlink_metadata(&path)?.file_type().is_symlink() || path.canonicalize()?.parent() != Some(dir.as_path()) {
+                return Err(SasooError::Forbidden("Synthetic input leaves its fixture".into()));
+            }
+            let mut bytes = Vec::new();
+            let before = file_stamp(&path)?;
+            File::open(&path)?.take(limit + 1).read_to_end(&mut bytes)?;
+            if file_stamp(&path)? != before { return Err(SasooError::Incomplete("Synthetic input changed during verification".into())); }
+            stamps.push((path, before));
+            if bytes.len() as u64 > limit { return Err(SasooError::InvalidInput("Synthetic input is too large".into())); }
+            Ok(bytes)
+        };
+        let source_hash = digest(&read_input("source.pdf", 128 * 1024 * 1024)?);
+        let text_bytes = read_input("full_text.txt", 32 * 1024 * 1024)?;
+        let text_hash = digest(&text_bytes);
+        let full_text = String::from_utf8(text_bytes).map_err(|_| SasooError::Incomplete("Synthetic text is not UTF-8".into()))?;
+        let document_bytes = read_input("document.json", 32 * 1024 * 1024)?;
+        let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&document_bytes).map_err(|_| SasooError::Incomplete("Synthetic document is invalid".into()))?;
+        document.validate()?;
+        let snapshot_data: Json = serde_json::from_slice(&snapshot_bytes).map_err(|_| SasooError::Incomplete("Visual snapshot is invalid".into()))?;
+        if snapshot_data.get("origin").and_then(Json::as_str) != Some("synthetic_manual_fixture")
+            || snapshot_data.get("source_sha256").and_then(Json::as_str) != Some(source_hash.as_str())
+            || snapshot_data.get("document_sha256").and_then(Json::as_str) != Some(digest(&document_bytes).as_str())
+        { return Err(SasooError::Incomplete("Visual snapshot provenance differs".into())); }
+        let visual = VisualSnapshot {
+            contract: snapshot_data.get("contract").cloned().ok_or_else(|| SasooError::Incomplete("Visual contract is missing".into()))?,
+            figures: snapshot_data.get("figures").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual figures are missing".into()))?,
+            tables: snapshot_data.get("tables").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual tables are missing".into()))?,
+        };
+        if visual.figures.is_empty() && visual.tables.is_empty() { return Err(SasooError::Incomplete("Visual snapshot has no artifacts".into())); }
+        // Build and hash the full inputs before taking the SQLite write lock.
+        let execution = scope.execution_id.0.to_string();
+        let version_names = verified.iter().map(|(v, _, _)| v.clone()).collect::<Vec<_>>();
+        let (expected_config_bytes, expected_config_hash, stage_metadata): (Vec<u8>, Vec<u8>, Vec<(String,String)>) = self.db.blocking_call(move |conn| {
+            let (bytes, hash) = conn.query_row("SELECT config_bytes,config_hash FROM runtime_executions WHERE execution_id=?1", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+            let mut inputs = Vec::with_capacity(version_names.len());
+            for version in version_names {
+                let input = conn.query_row("SELECT resource_key,metadata_json FROM runtime_artifact_versions WHERE version_id=?1 AND json_valid(metadata_json)", [&version], |r| Ok((r.get(0)?,r.get(1)?))).optional().map_err(db_sql_error)?
+                    .ok_or_else(|| SasooError::Incomplete("Checkpoint input identity is missing".into()))?;
+                inputs.push(input);
+            }
+            Ok((bytes, hash, inputs))
+        })?;
+        if Sha256::digest(&expected_config_bytes).as_slice() != expected_config_hash {
+            return Err(SasooError::Incomplete("Frozen configuration changed before completion".into()));
+        }
+        let input: ConfigInput = serde_json::from_slice(&expected_config_bytes).map_err(|_| SasooError::Incomplete("Frozen configuration is invalid".into()))?;
+        let config = resolve_config(&input)?;
+        if config.canonical_bytes() != expected_config_bytes || hex(&document.source_sha256) != source_hash
+            || document.engine.name != input.pdf_identity.engine
+            || document.engine.revision.as_deref() != Some(input.pdf_identity.engine_revision.as_str())
+            || document.extraction_options_sha256 != Some(input.pdf_identity.options_hash)
+        { return Err(SasooError::Incomplete("Document extraction identity differs".into())); }
+        let mut stage_inputs = HashMap::new();
+        let mut outputs = HashMap::new();
+        for ((version, _, row), (resource, metadata)) in verified.iter().zip(&stage_metadata) {
+            let phase = match row.get("phase").and_then(Json::as_str) {
+                Some("screening") => AnalysisPhase::Screening, Some("citation") => AnalysisPhase::Citation,
+                Some("visual") => AnalysisPhase::Visual, Some("recipe") => AnalysisPhase::Recipe,
+                Some("deep_dive") => AnalysisPhase::DeepDive, Some("review_map") => AnalysisPhase::ReviewMap,
+                Some("synthesis") => AnalysisPhase::Synthesis,
+                _ => return Err(SasooError::Incomplete("Checkpoint phase is invalid".into())),
+            };
+            if resource != &format!("analysis/{}",row["phase"].as_str().unwrap()) {
+                return Err(SasooError::Incomplete("Checkpoint resource differs from phase".into()));
+            }
+            let meta: Json = serde_json::from_str(metadata).map_err(|_| SasooError::Incomplete("Checkpoint metadata is invalid".into()))?;
+            let valid_hash = |value: &Json| value.as_str().is_some_and(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+            if !valid_hash(&meta["text_sha256"]) || meta["text_sha256"].as_str() != Some(text_hash.as_str()) || !valid_hash(&meta["input_sha256"]) {
+                return Err(SasooError::Incomplete("Checkpoint input identity differs".into()));
+            }
+            let verdict: StageVerdict = serde_json::from_value(meta["verdict"].clone()).map_err(|_| SasooError::Incomplete("Checkpoint verdict is invalid".into()))?;
+            let skip_reason = match &verdict { StageVerdict::Valid => None, StageVerdict::SkippedWithReason {reason} => Some(reason.clone()), _ => return Err(SasooError::Incomplete("A partial or invalid checkpoint cannot complete".into())) };
+            if phase == AnalysisPhase::Visual {
+                let payload: Json = row.get("result").and_then(Json::as_str).and_then(|s| serde_json::from_str(s).ok()).ok_or_else(|| SasooError::Incomplete("Visual result is invalid".into()))?;
+                if payload.get("visual_state").and_then(Json::as_str)!=Some("ready") || payload.get("visual_snapshot_origin").and_then(Json::as_str)!=Some("synthetic_fixture") || payload.get("visual_source_sha256").and_then(Json::as_str)!=Some(source_hash.as_str()) || payload.get("visual_snapshot_sha256").and_then(Json::as_str)!=Some(snapshot_hash.as_str()) {
+                    return Err(SasooError::Incomplete("Visual snapshot identity is not verified".into()));
+                }
+            }
+            let version_id = VersionId(Uuid::parse_str(version).map_err(|_| SasooError::Incomplete("Checkpoint version is invalid".into()))?);
+            if stage_inputs.insert(phase, (version_id, row.clone(), meta["input_sha256"].as_str().unwrap().to_owned())).is_some() {
+                return Err(SasooError::Incomplete("Duplicate stage checkpoint".into()));
+            }
+            outputs.insert(phase, StageOutput {payload:row.clone(), request_ids:vec![], coverage:InputCoverage::Full, artifact_refs:vec![], skip_reason});
+        }
+        validate_analysis_core(&outputs)?;
+        verify_synthetic_core_inputs(&full_text, &config, &visual, snapshot_sha, &stage_inputs)?;
+        let manifest_version = VersionId(Uuid::new_v4());
+        let manifest_relative = format!("results/{}.json", manifest_version.0);
+        let manifest = serde_json::to_vec(&serde_json::json!({"completion_scope":"analysis_core", "scope":scope, "versions":versions}))
+            .map_err(|_| SasooError::Internal("Completion manifest cannot be encoded".into()))?;
+        let manifest_hash = digest(&manifest);
+        durable_create(&self.root.join(&manifest_relative), &manifest)?;
+        let at = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)
+            .map_err(|_| SasooError::Internal("Clock predates the Unix epoch".into()))?.as_millis())
+            .map_err(|_| SasooError::Internal("Clock is outside the supported range".into()))?;
+        let scope = scope.clone();
+        let owner_id = self.owner_id.clone();
+        let instance_id = self.worker_instance_id.to_string();
+        let pid = std::process::id();
+        self.db.blocking_call(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+            let current: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_executions e JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 JOIN runtime_attempts a ON a.execution_id=e.execution_id AND a.attempt_id=e.current_attempt_id AND a.paper_id=e.paper_id AND a.generation=e.generation JOIN analysis_runs ar ON ar.paper_id=e.paper_id JOIN papers paper ON paper.id=e.paper_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.paper_id=?1 AND e.execution_id=?2 AND e.current_attempt_id=?3 AND e.generation=?4 AND e.state='running' AND e.cancel_requested=0 AND a.state='running' AND ar.status='running' AND ar.generation=e.generation AND ar.cancel_requested=0 AND ar.pid=?5 AND s.owner_id=?6 AND s.quiescing=0 AND CASE WHEN json_valid(a.worker_identity_json) THEN json_extract(a.worker_identity_json,'$.owner_id')=?6 AND json_extract(a.worker_identity_json,'$.pid')=?5 AND json_extract(a.worker_identity_json,'$.instance_id')=?7 ELSE 0 END AND NOT EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id))",
+                params![scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,pid,owner_id,instance_id], |r| r.get(0),
+            ).map_err(db_sql_error)?;
+            if !current { return Err(SasooError::FenceLost("Analysis lost completion authority".into())); }
+            for (path, stamp) in &stamps {
+                if file_stamp(path)? != *stamp { return Err(SasooError::Incomplete("Completion input changed before publication".into())); }
+            }
+            let (config_bytes, config_hash): (Vec<u8>, Vec<u8>) = tx.query_row(
+                "SELECT config_bytes,config_hash FROM runtime_executions WHERE execution_id=?1",
+                [scope.execution_id.0.to_string()], |r| Ok((r.get(0)?,r.get(1)?)),
+            ).map_err(db_sql_error)?;
+            if config_bytes != expected_config_bytes || config_hash != expected_config_hash {
+                return Err(SasooError::Incomplete("Frozen configuration changed before completion".into()));
+            }
+            let unresolved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE execution_id=?1 AND state!='settled')", [scope.execution_id.0.to_string()], |r| r.get(0)).map_err(db_sql_error)?;
+            if unresolved { return Err(SasooError::OutcomeUnknown("Analysis has unresolved provider requests".into())); }
+            let mut published = Vec::new();
+            for ((version, hash, _row), (expected_resource, expected_metadata)) in verified.into_iter().zip(stage_metadata) {
+                let data: Option<(String,String,String)> = tx.query_row(
+                    "SELECT v.resource_key,v.metadata_json,lower(hex(e.source_sha256)) FROM runtime_artifact_versions v JOIN runtime_executions e ON e.execution_id=v.execution_id WHERE v.version_id=?1 AND v.artifact_sha256=?2 AND v.relative_path=?3 AND v.state='ready' AND v.paper_id=?4 AND v.execution_id=?5 AND v.attempt_id=?6 AND json_valid(v.metadata_json) AND json_extract(v.metadata_json,'$.publication')='checkpoint' AND json_extract(v.metadata_json,'$.generation')=?7 AND v.source_sha256=lower(hex(e.source_sha256)) AND json_extract(v.metadata_json,'$.source_sha256')=lower(hex(e.source_sha256)) AND json_extract(v.metadata_json,'$.config_sha256')=lower(hex(e.config_hash))",
+                    params![version,hash,format!("results/{version}.json"),scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+                ).optional().map_err(db_sql_error)?;
+                let (resource, metadata, source) = data.ok_or_else(|| SasooError::Incomplete("Checkpoint does not belong to this execution".into()))?;
+                if resource != expected_resource || metadata != expected_metadata {
+                    return Err(SasooError::Incomplete("Checkpoint metadata changed before completion".into()));
+                }
+                if source != source_hash { return Err(SasooError::Incomplete("Synthetic source changed before completion".into())); }
+                let newest: Option<String> = tx.query_row(
+                    "SELECT version_id FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND resource_key=?4 AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?5 AND json_extract(metadata_json,'$.publication') IN ('checkpoint','transport_error') ORDER BY created_at_ms DESC,rowid DESC LIMIT 1",
+                    params![scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),resource,scope.generation.0], |r| r.get(0),
+                ).optional().map_err(db_sql_error)?;
+                if newest.as_deref() != Some(version.as_str()) { return Err(SasooError::Incomplete("A newer stage checkpoint exists".into())); }
+                published.push((resource, version));
+            }
+            let source: String = tx.query_row("SELECT lower(hex(source_sha256)) FROM runtime_executions WHERE execution_id=?1",[scope.execution_id.0.to_string()], |r| r.get(0)).map_err(db_sql_error)?;
+            tx.execute("INSERT INTO runtime_artifact_versions(version_id,paper_id,execution_id,attempt_id,resource_key,source_sha256,artifact_sha256,relative_path,state,metadata_json,created_at_ms) VALUES(?1,?2,?3,?4,'analysis/core_completion',?5,?6,?7,'ready',?8,?9)",params![manifest_version.0.to_string(),scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),source,manifest_hash,manifest_relative,serde_json::json!({"publication":"completion_manifest","completion_scope":"analysis_core","generation":scope.generation.0}).to_string(),at]).map_err(db_sql_error)?;
+            for (resource, version) in published {
+                tx.execute("INSERT INTO runtime_latest(paper_id,resource_key,version_id) VALUES(?1,?2,?3) ON CONFLICT(paper_id,resource_key) DO UPDATE SET version_id=excluded.version_id",params![scope.paper_id.0,resource,version]).map_err(db_sql_error)?;
+            }
+            let attempts = tx.execute("UPDATE runtime_attempts SET state='completed' WHERE attempt_id=?1 AND execution_id=?2 AND generation=?3 AND state='running'",params![scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+            let executions = tx.execute("UPDATE runtime_executions SET state='completed' WHERE execution_id=?1 AND current_attempt_id=?2 AND generation=?3 AND state='running'",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+            let runs = tx.execute("UPDATE analysis_runs SET status='completed',current_phase=NULL WHERE paper_id=?1 AND generation=?2 AND status='running'",params![scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
+            if attempts != 1 || executions != 1 || runs != 1 { return Err(SasooError::FenceLost("Completion state changed".into())); }
+            for (path, stamp) in &stamps {
+                if file_stamp(path)? != *stamp { return Err(SasooError::Incomplete("Completion input changed during publication".into())); }
+            }
             tx.commit().map_err(db_sql_error)?;
             Ok(())
         })

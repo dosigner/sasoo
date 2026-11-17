@@ -1,7 +1,7 @@
 use sasoo_backend::{
     cli::{Mode, parse_cli},
     error::{Result, SasooError},
-    http::{ApiState, build_router},
+    http::{ApiState, build_analysis_router, build_router},
 };
 use std::{env, ffi::OsString, path::PathBuf, sync::Arc};
 
@@ -82,14 +82,30 @@ async fn run() -> Result<()> {
             let candidate_enabled = pdf_candidate.is_some();
             #[cfg(not(feature = "pdf-xberg-native"))]
             let candidate_enabled = false;
-            let paper_service = if !candidate_enabled && root.join("sasoo.db").is_file() {
+            let synthetic = match env::var("SASOO_RUST_SYNTHETIC_REPLAY").ok().as_deref() {
+                None | Some("0") => false,
+                Some("1") => true,
+                _ => return Err(SasooError::InvalidInput("SASOO_RUST_SYNTHETIC_REPLAY must be 0 or 1".into())),
+            };
+            if synthetic && (candidate_enabled
+                || env::var("SASOO_ENV").is_ok_and(|value| value == "production")
+                || env::var("SASOO_API_TOKEN").ok().is_none_or(|token| token.is_empty()))
+            {
+                return Err(SasooError::Forbidden("Synthetic replay requires a local API token and excludes production and PDF candidate mode".into()));
+            }
+            let paper_service = if !synthetic && !candidate_enabled && root.join("sasoo.db").is_file() {
                 Some(Arc::new(
                     sasoo_backend::http::papers::PaperService::open_isolated(&root)?,
                 ))
             } else {
                 None
             };
-            let app = build_router(ApiState {
+            let analysis = if synthetic {
+                Some(sasoo_backend::runtime::synthetic_server::open(&root, env::current_exe()?, shutdown_rx.clone())?)
+            } else {
+                None
+            };
+            let state = ApiState {
                 api_token: env::var("SASOO_API_TOKEN").ok(),
                 shutdown_token: env::var("SASOO_SHUTDOWN_TOKEN").ok(),
                 production: env::var("SASOO_ENV").is_ok_and(|s| s == "production"),
@@ -99,7 +115,11 @@ async fn run() -> Result<()> {
                 paper_service,
                 #[cfg(feature = "pdf-xberg-native")]
                 pdf_candidate,
-            });
+            };
+            let app = match analysis {
+                Some(analysis) => build_analysis_router(state, analysis),
+                None => build_router(state),
+            };
             let listener = tokio::net::TcpListener::bind((host, port)).await?;
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {

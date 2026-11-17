@@ -1,7 +1,7 @@
 use sasoo_backend::{
     analysis::config::{ConfigInput, FrozenAgent, PdfIdentity, resolve_config},
     error::SasooError,
-    runtime::accept::{AcceptInput, PdfPreparationReceipt, accept_run},
+    runtime::accept::{AcceptInput, PdfPreparationReceipt, accept_run, accept_synthetic_run},
     storage::{
         db::{Db, DbAccess, open_db},
         migrations::{create_backup, migrate_owned_db},
@@ -303,6 +303,10 @@ async fn worker_cannot_enqueue_and_stale_secret_epoch_is_rejected() {
         accept_run(&worker, accept_input()).await,
         Err(SasooError::Forbidden(_))
     ));
+    assert!(matches!(
+        accept_synthetic_run(&worker, accept_input()).await,
+        Err(SasooError::Forbidden(_))
+    ));
     let conn = rusqlite::Connection::open(paths.db_path).unwrap();
     // Credential epoch is a reference, never the secret bytes.
     conn.execute(
@@ -372,4 +376,129 @@ async fn transaction_failure_rolls_back_execution_queue_and_epoch_before_safe_st
             .unwrap(),
         1
     );
+}
+
+#[tokio::test]
+async fn synthetic_accept_preserves_paper_status_and_queue_guards() {
+    for original in ["pending", "completed", "error", "cancelled"] {
+        let (_dir, paths, db) = fixture();
+        let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
+        conn.execute("UPDATE papers SET status=?1 WHERE id=1", [original])
+            .unwrap();
+        accept_synthetic_run(&db, accept_input()).await.unwrap();
+        assert_eq!(
+            conn.query_row("SELECT status FROM papers WHERE id=1", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            original
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT status FROM analysis_runs WHERE paper_id=1",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            "queued"
+        );
+        assert!(matches!(
+            accept_synthetic_run(&db, accept_input()).await,
+            Err(SasooError::Conflict(_))
+        ));
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM runtime_executions", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            conn.query_row("SELECT status FROM papers WHERE id=1", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            original
+        );
+    }
+}
+
+#[tokio::test]
+async fn synthetic_accept_requires_marker_and_rolls_back_failed_enqueue() {
+    let (dir, paths, db) = fixture();
+    let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
+    conn.execute_batch("CREATE TRIGGER deny_synthetic_insert BEFORE INSERT ON runtime_executions BEGIN SELECT RAISE(ABORT,'injected storage failure'); END;").unwrap();
+    assert!(accept_synthetic_run(&db, accept_input()).await.is_err());
+    assert_eq!(
+        conn.query_row("SELECT status FROM papers WHERE id=1", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "completed"
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM runtime_executions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM analysis_runs", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT paper_epoch FROM runtime_paper_epochs WHERE paper_id=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        3
+    );
+    assert_eq!(
+        conn.query_row(
+            "SELECT cost_usd FROM analysis_results WHERE paper_id=1",
+            [],
+            |r| r.get::<_, f64>(0)
+        )
+        .unwrap(),
+        1.25
+    );
+    conn.execute_batch("DROP TRIGGER deny_synthetic_insert;")
+        .unwrap();
+    std::fs::write(dir.path().join(".sasoo-rust-isolated-fixture"), "invalid\n").unwrap();
+    assert!(matches!(
+        accept_synthetic_run(&db, accept_input()).await,
+        Err(SasooError::Forbidden(_))
+    ));
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM runtime_executions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn synthetic_accept_rejects_active_or_unknown_legacy_paper_status() {
+    for status in ["analyzing", "unknown"] {
+        let (_dir, paths, db) = fixture();
+        let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
+        conn.execute("UPDATE papers SET status=?1 WHERE id=1", [status])
+            .unwrap();
+        assert!(matches!(
+            accept_synthetic_run(&db, accept_input()).await,
+            Err(SasooError::Conflict(_))
+        ));
+        assert_eq!(
+            conn.query_row("SELECT status FROM papers WHERE id=1", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            status
+        );
+        assert_eq!(
+            conn.query_row("SELECT COUNT(*) FROM runtime_executions", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
 }

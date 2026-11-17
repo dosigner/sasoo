@@ -18,7 +18,7 @@ pub(crate) struct NewExecution {
     pub secret_refs: Vec<SecretRef>,
 }
 
-pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution) -> Result<()> {
+pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution, preserve_paper_status: bool) -> Result<()> {
     let owner_id = db.owner_id()?.to_string();
     let created_at_ms = i64::try_from(
         SystemTime::now()
@@ -33,9 +33,10 @@ pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution) -> Result<()
         let Some((current_owner,quiescing,revision))=state else {return Err(SasooError::Unsupported("An owned runtime schema is required before accepting an analysis".into()));};
         if current_owner!=owner_id || quiescing!=0 { return Err(SasooError::Conflict("Server ownership changed or shutdown has begun".into())); }
         if revision!=input.settings_revision { return Err(SasooError::Conflict("Settings changed after PDF preparation; resolve the configuration again".into())); }
-        let paper_exists:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1)",[input.paper_id.0],|row|row.get(0)).map_err(db_sql_error)?;
+        let paper_status:Option<Option<String>>=tx.query_row("SELECT status FROM papers WHERE id=?1",[input.paper_id.0],|row|row.get(0)).optional().map_err(db_sql_error)?;
         let deleted:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)",[input.paper_id.0],|row|row.get(0)).map_err(db_sql_error)?;
-        if !paper_exists || deleted {return Err(SasooError::NotFound("Paper no longer exists".into()));}
+        if paper_status.is_none() || deleted {return Err(SasooError::NotFound("Paper no longer exists".into()));}
+        if preserve_paper_status && !matches!(paper_status.as_ref().and_then(|s|s.as_deref()),Some("pending" | "completed" | "error" | "cancelled")) {return Err(SasooError::Conflict("Synthetic paper status is active or unrecognized".into()));}
         let source:Option<(i64,Option<Vec<u8>>)>=tx.query_row("SELECT paper_epoch,source_sha256 FROM runtime_paper_epochs WHERE paper_id=?1",[input.paper_id.0],|row|Ok((row.get(0)?,row.get(1)?))).optional().map_err(db_sql_error)?;
         if !matches!(source,Some((epoch,Some(ref hash))) if epoch==input.paper_epoch.0 && hash.as_slice()==input.source_sha256) {
             return Err(SasooError::Conflict("Paper source changed after PDF preparation".into()));
@@ -58,8 +59,10 @@ pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution) -> Result<()
         if changed!=1 {return Err(SasooError::Conflict("Prepared paper epoch no longer has write authority".into()));}
         let queued=tx.execute("INSERT INTO analysis_runs(paper_id,status,generation,current_phase,progress_pct,cancel_requested,attempts,pid,error_message,started_at,last_attempt_at,heartbeat_at,updated_at) VALUES(?1,'queued',0,NULL,0,0,0,NULL,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now'),NULL,NULL,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(paper_id) DO UPDATE SET status='queued',current_phase=NULL,progress_pct=0,cancel_requested=0,attempts=0,pid=NULL,error_message=NULL,started_at=excluded.started_at,last_attempt_at=NULL,heartbeat_at=NULL,updated_at=excluded.updated_at WHERE analysis_runs.status NOT IN ('queued','running')",[input.paper_id.0]).map_err(db_sql_error)?;
         if queued!=1 {return Err(SasooError::Conflict("Analysis was accepted by another request".into()));}
-        let changed=tx.execute("UPDATE papers SET status='analyzing' WHERE id=?1",[input.paper_id.0]).map_err(db_sql_error)?;
-        if changed!=1 {return Err(SasooError::NotFound("Paper disappeared during acceptance".into()));}
+        if !preserve_paper_status {
+            let changed=tx.execute("UPDATE papers SET status='analyzing' WHERE id=?1",[input.paper_id.0]).map_err(db_sql_error)?;
+            if changed!=1 {return Err(SasooError::NotFound("Paper disappeared during acceptance".into()));}
+        }
         tx.commit().map_err(db_sql_error)
     }).await
 }

@@ -1,6 +1,6 @@
 //! Synthetic replay input bound to an already registered worker.
 use crate::{
-    analysis::{config::{ConfigInput, resolve_config}, graph::RunContext},
+    analysis::{config::{ConfigInput, resolve_config}, graph::RunContext, visual::VisualSnapshot},
     error::{Result, SasooError},
     http::papers::validate_isolated_root,
     pdf::DocumentArtifact,
@@ -10,7 +10,7 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, fs::{self, File}, io::Read, path::Path, sync::{Arc, Mutex}};
+use std::{collections::HashMap, fs::{self, File}, io::Read, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -19,11 +19,24 @@ pub struct ReplayInput {
     pub full_text: String,
     pub text_sha256: Hash256,
     pub single_attempt: bool,
+    pub pdf_path: Option<PathBuf>,
+    pub visual: Option<(VisualSnapshot, Hash256)>,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ReplayOptions { single_attempt: bool }
+struct ReplayOptions { single_attempt: bool, #[serde(default)] pdf_input: bool }
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyntheticVisual {
+    origin: String,
+    source_sha256: String,
+    document_sha256: String,
+    contract: serde_json::Value,
+    figures: Vec<serde_json::Value>,
+    tables: Vec<serde_json::Value>,
+}
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,11 +162,20 @@ pub fn load_replay_input(db: &Db, root: &Path, scope: &CommitScope, owner: &str,
     {
         return Err(SasooError::Incomplete("Replay options differ from the frozen configuration".into()));
     }
+    let pdf_input = match snapshot.snapshot().limits.get("synthetic_pdf_input").copied().unwrap_or(0) {
+        0 => false,
+        1 => true,
+        _ => return Err(SasooError::InvalidInput("Frozen synthetic_pdf_input must be 0 or 1".into())),
+    };
+    if options.as_ref().is_some_and(|option| option.pdf_input != pdf_input) || (pdf_input && options.is_none()) {
+        return Err(SasooError::Incomplete("Replay PDF option differs from the frozen configuration".into()));
+    }
     let source = bounded_file(&dir, "source.pdf", 128 * 1024 * 1024)?;
     let text_bytes = bounded_file(&dir, "full_text.txt", 32 * 1024 * 1024)?;
     let full_text = String::from_utf8(text_bytes).map_err(|_| SasooError::InvalidInput("Synthetic text must be UTF-8".into()))?;
     if full_text.trim().is_empty() { return Err(SasooError::InvalidInput("Synthetic text is empty".into())); }
-    let document: DocumentArtifact = serde_json::from_slice(&bounded_file(&dir, "document.json", 32 * 1024 * 1024)?)
+    let document_bytes = bounded_file(&dir, "document.json", 32 * 1024 * 1024)?;
+    let document: DocumentArtifact = serde_json::from_slice(&document_bytes)
         .map_err(|_| SasooError::InvalidInput("Synthetic extraction artifact is invalid".into()))?;
     document.validate()?;
     let actual_source: Hash256 = Sha256::digest(&source).into();
@@ -165,11 +187,31 @@ pub fn load_replay_input(db: &Db, root: &Path, scope: &CommitScope, owner: &str,
     {
         return Err(SasooError::Incomplete("Synthetic source or extraction provenance differs from the frozen configuration".into()));
     }
+    let visual = if pdf_input {
+        if !source.starts_with(b"%PDF-") {
+            return Err(SasooError::InvalidInput("Synthetic PDF input is invalid".into()));
+        }
+        let visual_bytes = bounded_file(&dir, "visual.json", 4 * 1024 * 1024)?;
+        let visual: SyntheticVisual = serde_json::from_slice(&visual_bytes)
+            .map_err(|_| SasooError::InvalidInput("Invalid synthetic visual fixture".into()))?;
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        if visual.origin != "synthetic_manual_fixture"
+            || visual.source_sha256 != hex(&actual_source)
+            || visual.document_sha256 != hex(&Sha256::digest(&document_bytes))
+            || visual.contract.get("visual_state").and_then(|v| v.as_str()) != Some("ready")
+            || (visual.figures.is_empty() && visual.tables.is_empty())
+        {
+            return Err(SasooError::Incomplete("Synthetic visual fixture provenance or readiness differs".into()));
+        }
+        Some((VisualSnapshot { contract: visual.contract, figures: visual.figures, tables: visual.tables }, Sha256::digest(&visual_bytes).into()))
+    } else { None };
     let text_sha256 = Sha256::digest(full_text.as_bytes()).into();
     Ok(ReplayInput {
         context: RunContext { scope: scope.clone(), snapshot, document: Arc::new(document), cancel: CancellationToken::new() },
         full_text,
         text_sha256,
         single_attempt,
+        pdf_path: pdf_input.then(|| dir.join("source.pdf")),
+        visual,
     })
 }

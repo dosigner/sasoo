@@ -22,4 +22,5 @@ pub mod review_map;
 
 pub mod pipeline;
 pub mod completion;
+pub mod core_inputs;
 pub mod pipeline_driver;

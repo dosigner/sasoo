@@ -63,6 +63,7 @@ pub struct RealDriver {
     visual: VisualSnapshot,
     text_hash: Hash256,
     single_attempt: bool,
+    synthetic_pdf: Option<(std::path::PathBuf, Hash256)>,
 }
 fn phase_name(phase: AnalysisPhase) -> &'static str {
     use AnalysisPhase::*;
@@ -75,10 +76,22 @@ impl RealDriver {
         validate_chain_providers(&ctx.snapshot.snapshot().provider_roles)?;
         let doc = build_document_context_from_text(&full_text, None, "synthetic-text");
         let text_hash = Sha256::digest(full_text.as_bytes()).into();
-        Ok(Self {ctx, gateway, publisher, full_text, doc, visual, text_hash, single_attempt})
+        Ok(Self {ctx, gateway, publisher, full_text, doc, visual, text_hash, single_attempt, synthetic_pdf:None})
+    }
+    pub fn with_synthetic_pdf(mut self, path: std::path::PathBuf, visual_hash: Hash256) -> Result<Self> {
+        if !path.is_absolute() || self.ctx.snapshot.snapshot().limits.get("synthetic_pdf_input") != Some(&1)
+            || self.ctx.snapshot.snapshot().provider_roles.values().any(|provider| *provider != crate::types::ProviderId::OpenAi)
+        {
+            return Err(SasooError::InvalidInput("Synthetic PDF replay requires frozen OpenAI fixture settings".into()));
+        }
+        self.synthetic_pdf = Some((path, visual_hash));
+        Ok(self)
     }
     pub fn finish_partial(&self, versions: &[crate::types::VersionId]) -> Result<()> {
         self.publisher.finish_partial(&self.ctx.scope, versions)
+    }
+    pub fn finish_completed(&self, versions: &[crate::types::VersionId]) -> Result<()> {
+        self.publisher.finish_completed(&self.ctx.scope, versions)
     }
     fn input(&self, key: &str) -> String {
         self.doc["phase_inputs"][key].as_str().unwrap_or("").to_owned()
@@ -103,7 +116,10 @@ impl RealDriver {
         chain_system_instruction(&persona, &get("research_context", ""), Some(&snapshot.focus), &level, &reader)
     }
     fn source(&self, chained: bool) -> StageSource {
-        StageSource {source: ChainSource::DocText(truncate_text(&self.full_text, OPENAI_DOC_TEXT_CHAR_LIMIT)), pdf_sha256: None, chained}
+        let source = if let Some((path, _)) = &self.synthetic_pdf {
+            ChainSource::OpenAiPdf { path:path.clone(), sha256:self.ctx.document.source_sha256 }
+        } else { ChainSource::DocText(truncate_text(&self.full_text, OPENAI_DOC_TEXT_CHAR_LIMIT)) };
+        StageSource {source, pdf_sha256:self.synthetic_pdf.as_ref().map(|_| self.ctx.document.source_sha256.iter().map(|b| format!("{b:02x}")).collect()), chained}
     }
     fn source_same(&self) -> bool {
         let roles = &self.ctx.snapshot.snapshot().provider_roles;
@@ -117,8 +133,8 @@ impl RealDriver {
         let exec: Arc<dyn PhaseExecutor> = match phase {
             Screening => Arc::new(ScreeningExecutor { screening_input: self.input("screening"), single_attempt: self.single_attempt }),
             Citation => Arc::new(CitationExecutor { sections: Sections::from_json(&self.doc["sections"]).0, citation_body:self.input("citation_body"), citation_references:self.input("citation_references"), paper_authors:String::new() }),
-            Visual => Arc::new(VisualExecutor { visual_input:self.input("visual"), snapshot:visual.ok_or_else(|| SasooError::InvalidInput("Visual snapshot missing".into()))?.clone(), source:source.source, pdf_sha256:None, system_instruction:instruction, single_attempt:self.single_attempt, max_output_tokens:None }),
-            Recipe => Arc::new(RecipeExecutor { recipe_input:self.input("recipe"), source:source.source, pdf_sha256:None, system_instruction:instruction, single_attempt:self.single_attempt, max_output_tokens:None }),
+            Visual => Arc::new(VisualExecutor { visual_input:self.input("visual"), snapshot:visual.ok_or_else(|| SasooError::InvalidInput("Visual snapshot missing".into()))?.clone(), source:source.source, pdf_sha256:source.pdf_sha256, system_instruction:instruction, single_attempt:self.single_attempt, max_output_tokens:None }),
+            Recipe => Arc::new(RecipeExecutor { recipe_input:self.input("recipe"), source:source.source, pdf_sha256:source.pdf_sha256, system_instruction:instruction, single_attempt:self.single_attempt, max_output_tokens:None }),
             DeepDive => Arc::new(DeepDiveExecutor { deep_dive_input:self.input("deep_dive"), source:dd_source, system_instruction:instruction, single_attempt:self.single_attempt, max_output_tokens:None }),
             ReviewMap => Arc::new(ReviewMapExecutor { deep_dive_input:self.input("deep_dive"), source:dd_source, system_instruction:instruction, single_attempt:self.single_attempt }),
             Synthesis => Arc::new(SynthesisExecutor { visualization_input:self.input("visualization"), figures:self.visual.figures.iter().filter_map(|v| Some((v.get("figure_num")?.as_str()?.to_owned(),v.get("caption").and_then(Json::as_str).map(str::to_owned)))).collect(), body_text:self.full_text.clone(), source, system_instruction:instruction, single_attempt:self.single_attempt }),
@@ -129,7 +145,7 @@ impl RealDriver {
     fn provenance(&self, phase: AnalysisPhase, prior: &[PriorStage], visual: Option<&VisualSnapshot>) -> ArtifactProvenance {
         let prior: Vec<_> = prior.iter().map(|p| json!({"phase":phase_name(p.phase),"version_id":p.version_id,"payload":p.payload,"remote_id":p.remote_id,"in_chain":p.in_chain})).collect();
         let visual = visual.map(|v| json!({"contract":v.contract,"figures":v.figures,"tables":v.tables}));
-        let bytes = serde_json::to_vec(&json!({"phase":phase_name(phase),"doc":self.doc,"config_sha256":self.ctx.snapshot.sha256(),"prior":prior,"visual":visual,"single_attempt":self.single_attempt})).expect("JSON is serializable");
+        let bytes = serde_json::to_vec(&json!({"phase":phase_name(phase),"doc":self.doc,"config_sha256":self.ctx.snapshot.sha256(),"prior":prior,"visual":visual,"visual_fixture_sha256":self.synthetic_pdf.as_ref().map(|(_, h)| h),"single_attempt":self.single_attempt})).expect("JSON is serializable");
         ArtifactProvenance {source_sha256:self.ctx.document.source_sha256, config_sha256:self.ctx.snapshot.sha256(), text_sha256:self.text_hash, input_sha256:Sha256::digest(bytes).into()}
     }
     fn publish(&self, phase: AnalysisPhase, output: StageOutput, provenance: ArtifactProvenance) -> Result<PriorStage> {
@@ -193,12 +209,25 @@ impl PipelineDriver for RealDriver {
             let failed_http = Arc::new(AtomicBool::new(false));
             let gateway: Arc<dyn ProviderGateway> = if phase == AnalysisPhase::Synthesis || self.single_attempt { Arc::new(SynthesisProbe {inner:self.gateway.clone(), failed_http:failed_http.clone(), single_attempt:self.single_attempt}) } else { self.gateway.clone() };
             let deps = PipelineDeps {gateway, executors: HashMap::from([(phase, executor)])};
-            let output = run_phase(&deps, phase, &self.ctx, &input).await.map_err(|e| match e {
+            let mut output = run_phase(&deps, phase, &self.ctx, &input).await.map_err(|e| match e {
                 SasooError::ProviderTransport(_) | SasooError::OutcomeUnknown(_) if phase == AnalysisPhase::Synthesis => StageFailure::ProviderTransport(e),
                 _ => StageFailure::Other(e),
             })?;
             if failed_http.load(Ordering::SeqCst) && output.payload.get("model_used").and_then(Json::as_str) == Some("system") {
                 return self.publish_synthesis_error(output.payload, provenance).map_err(StageFailure::Other);
+            }
+            if phase == AnalysisPhase::Visual {
+                if let Some((_, hash)) = &self.synthetic_pdf {
+                    let result = output.payload.get("result").and_then(Json::as_str).ok_or_else(|| StageFailure::Other(SasooError::Incomplete("Visual result is missing".into())))?;
+                    let mut value: Json = serde_json::from_str(result).map_err(|_| StageFailure::Other(SasooError::Incomplete("Visual result is invalid".into())))?;
+                    let object = value.as_object_mut().ok_or_else(|| StageFailure::Other(SasooError::Incomplete("Visual result is invalid".into())))?;
+                    let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                    object.insert("visual_state".into(), json!("ready"));
+                    object.insert("visual_snapshot_sha256".into(), json!(hex(hash)));
+                    object.insert("visual_source_sha256".into(), json!(hex(&self.ctx.document.source_sha256)));
+                    object.insert("visual_snapshot_origin".into(), json!("synthetic_fixture"));
+                    output.payload["result"] = json!(value.to_string());
+                }
             }
             self.publish(phase, output, provenance).map_err(StageFailure::Other)
         })

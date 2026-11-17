@@ -5,5 +5,6 @@ pub mod ledger;
 pub mod replay_input;
 pub mod publish;
 pub mod supervisor;
+pub mod synthetic_server;
 pub mod worker;
 pub mod gateway;

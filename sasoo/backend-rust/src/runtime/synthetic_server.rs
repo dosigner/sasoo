@@ -1,0 +1,407 @@
+//! Explicit synthetic-only server wiring. No live provider transport is used.
+use crate::{
+    analysis::config::{ConfigInput, ConfigSnapshot, resolve_config},
+    error::{Result, SasooError},
+    http::{analysis::AnalysisService, papers::validate_isolated_root},
+    runtime::{
+        accept::{AcceptInput, PdfPreparationReceipt},
+        publish::AnalysisReader,
+        supervisor::{QueuePolicy, claim_next, spawn_replay_claim},
+    },
+    storage::{
+        db::{Db, DbAccess, db_sql_error, open_db},
+        paths::RuntimePaths,
+    },
+    types::{PaperEpoch, PaperId},
+};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use tokio::sync::{Notify, watch};
+use uuid::Uuid;
+
+struct Fixture {
+    config: ConfigSnapshot,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
+    let path = parent.join(name);
+    if create {
+        match fs::create_dir(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    if fs::symlink_metadata(&path)?.file_type().is_symlink()
+        || path.canonicalize()?.parent() != Some(parent)
+        || !path.is_dir()
+    {
+        return Err(SasooError::Forbidden(
+            "Synthetic directory leaves its isolated root".into(),
+        ));
+    }
+    Ok(path)
+}
+
+fn read_file(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
+    let path = dir.join(name);
+    if fs::symlink_metadata(&path)?.file_type().is_symlink()
+        || path.canonicalize()?.parent() != Some(dir)
+    {
+        return Err(SasooError::Forbidden(
+            "Synthetic fixture leaves its directory".into(),
+        ));
+    }
+    let mut data = Vec::new();
+    File::open(path)?.take(limit + 1).read_to_end(&mut data)?;
+    if data.len() as u64 > limit {
+        return Err(SasooError::InvalidInput(
+            "Synthetic fixture exceeds its size limit".into(),
+        ));
+    }
+    Ok(data)
+}
+
+fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
+    let base = child_dir(root, "synthetic", false)?;
+    let papers = child_dir(&base, "papers", false)?;
+    let mut fixtures = HashMap::new();
+    for entry in fs::read_dir(&papers)? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| SasooError::InvalidInput("Invalid synthetic paper directory".into()))?;
+        let paper = name
+            .parse::<i64>()
+            .map_err(|_| SasooError::InvalidInput("Invalid synthetic paper ID".into()))?;
+        if paper <= 0 || name != paper.to_string() {
+            return Err(SasooError::InvalidInput(
+                "Invalid synthetic paper ID".into(),
+            ));
+        }
+        let dir = child_dir(&papers, &name, false)?;
+        let raw = read_file(&dir, "config.json", 1024 * 1024)?;
+        let input: ConfigInput = serde_json::from_slice(&raw)
+            .map_err(|_| SasooError::InvalidInput("Invalid synthetic configuration".into()))?;
+        let config = resolve_config(&input)?;
+        if config.canonical_bytes() != raw {
+            return Err(SasooError::InvalidInput(
+                "Synthetic configuration must be canonical".into(),
+            ));
+        }
+        let mut files = Vec::new();
+        for (name, limit) in [
+            (".synthetic-replay", 64),
+            ("source.pdf", 128 * 1024 * 1024),
+            ("full_text.txt", 32 * 1024 * 1024),
+            ("document.json", 32 * 1024 * 1024),
+            ("responses.json", 32 * 1024 * 1024),
+        ] {
+            files.push((name.to_owned(), read_file(&dir, name, limit)?));
+        }
+        if files[0].1 != b"synthetic-only\n"
+            || <[u8; 32]>::from(Sha256::digest(&files[1].1))
+                != config.snapshot().pdf_identity.source_sha256
+        {
+            return Err(SasooError::InvalidInput(
+                "Synthetic marker or source hash differs".into(),
+            ));
+        }
+        let text = std::str::from_utf8(&files[2].1)
+            .map_err(|_| SasooError::InvalidInput("Synthetic text must be UTF-8".into()))?;
+        if text.trim().is_empty() {
+            return Err(SasooError::InvalidInput("Synthetic text is empty".into()));
+        }
+        let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&files[3].1)
+            .map_err(|_| SasooError::InvalidInput("Invalid synthetic document".into()))?;
+        document.validate()?;
+        let pdf = &config.snapshot().pdf_identity;
+        if document.source_sha256 != pdf.source_sha256
+            || document.engine.name != pdf.engine
+            || document.engine.revision.as_deref() != Some(pdf.engine_revision.as_str())
+            || document.extraction_options_sha256 != Some(pdf.options_hash)
+        {
+            return Err(SasooError::InvalidInput(
+                "Synthetic extraction identity differs".into(),
+            ));
+        }
+        for (name, limit) in [("options.json", 1024), ("visual.json", 32 * 1024 * 1024)] {
+            match fs::symlink_metadata(dir.join(name)) {
+                Ok(_) => files.push((name.to_owned(), read_file(&dir, name, limit)?)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        fixtures.insert(paper, Arc::new(Fixture { config, files }));
+    }
+    if fixtures.is_empty() {
+        return Err(SasooError::InvalidInput(
+            "At least one synthetic fixture is required".into(),
+        ));
+    }
+    Ok(fixtures)
+}
+
+fn owner_takeover(db: &Db) -> Result<()> {
+    let owner = db.owner_id()?.to_owned();
+    db.blocking_call(move |conn| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let unsafe_state: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_executions WHERE state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')) OR EXISTS(SELECT 1 FROM runtime_attempts WHERE state IN ('claimed','spawning','spawned','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')) OR EXISTS(SELECT 1 FROM runtime_requests WHERE state IN ('prepared','dispatched','outcome_unknown','recovery_unknown'))", [], |r| r.get(0)).map_err(db_sql_error)?;
+        if unsafe_state {
+            return Err(SasooError::Conflict("Synthetic runtime contains unresolved work; reconciliation is required".into()));
+        }
+        let changed = tx.execute("UPDATE runtime_server_state SET owner_id=?1 WHERE singleton=1 AND schema_revision=1 AND quiescing=0", [&owner]).map_err(db_sql_error)?;
+        if changed != 1 { return Err(SasooError::Conflict("Synthetic runtime is not ready for ownership".into())); }
+        tx.commit().map_err(db_sql_error)
+    })
+}
+
+fn prepare(db: &Db, fixtures: &HashMap<i64, Arc<Fixture>>, paper: PaperId) -> Result<AcceptInput> {
+    let fixture = fixtures
+        .get(&paper.0)
+        .ok_or_else(|| SasooError::NotFound("No synthetic fixture for paper".into()))?;
+    let id = paper.0;
+    let (epoch, revision): (i64, i64) = db.blocking_call(move |conn| {
+        conn.query_row("SELECT p.paper_epoch,s.settings_revision FROM runtime_paper_epochs p JOIN runtime_server_state s ON s.singleton=1 WHERE p.paper_id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?)))
+            .optional().map_err(db_sql_error)?.ok_or_else(|| SasooError::NotFound("Synthetic paper is not prepared".into()))
+    })?;
+    let config = fixture.config.clone();
+    for reference in &config.snapshot().secret_refs {
+        let key = match reference.provider {
+            crate::types::ProviderId::OpenAi => "openai_api_key",
+            crate::types::ProviderId::Gemini => "gemini_api_key",
+        };
+        let synthetic: bool = db.blocking_call(move |conn| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1 AND value='enc:v1:synthetic')",
+                [key],
+                |r| r.get(0),
+            )
+            .map_err(db_sql_error)
+        })?;
+        if !synthetic {
+            return Err(SasooError::Forbidden(
+                "Synthetic credential marker is required".into(),
+            ));
+        }
+    }
+    let source = config.snapshot().pdf_identity.source_sha256;
+    let extraction_version = config.snapshot().pdf_identity.engine_revision.clone();
+    Ok(AcceptInput {
+        paper_id: paper,
+        pdf_receipt: PdfPreparationReceipt {
+            paper_id: paper,
+            paper_epoch: PaperEpoch(epoch),
+            source_sha256: source,
+            extraction_version,
+            ready: true,
+        },
+        config,
+        settings_revision: revision,
+    })
+}
+
+fn reconcile_child_exit(db: &Db, lease: &crate::runtime::supervisor::Lease) -> Result<()> {
+    let scope = lease.scope.clone();
+    let owner = db.owner_id()?.to_owned();
+    db.blocking_call(move |conn| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let running: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.current_attempt_id=?2 AND e.generation=?3 AND e.state IN ('running','cancelling') AND a.state='running' AND s.owner_id=?4 AND s.quiescing=0)",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner],|r|r.get(0)).map_err(db_sql_error)?;
+        if !running { return Ok(()); }
+        let unknown: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown'))",[scope.attempt_id.0.to_string()],|r|r.get(0)).map_err(db_sql_error)?;
+        let state = if unknown { "needs_reconciliation" } else { "recovery_pending" };
+        tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state='running'",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+        tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+        tx.execute("UPDATE analysis_runs SET status=?1 WHERE paper_id=?2 AND generation=?3 AND status='running'",params![state,scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
+        tx.commit().map_err(db_sql_error)
+    })
+}
+
+fn materialize(root: &Path, fixture: &Fixture, execution: Uuid) -> Result<()> {
+    let base = child_dir(root, "synthetic", false)?;
+    let name = execution.to_string();
+    let dir = base.join(&name);
+    fs::create_dir(&dir)?;
+    if dir.canonicalize()?.parent() != Some(base.as_path()) {
+        return Err(SasooError::Forbidden(
+            "Synthetic execution leaves root".into(),
+        ));
+    }
+    for (name, data) in &fixture.files {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dir.join(name))?;
+        file.write_all(data)?;
+        file.sync_all()?;
+    }
+    File::open(&dir)?.sync_all()?;
+    File::open(&base)?.sync_all()?;
+    Ok(())
+}
+
+fn mark_unstarted(db: &Db, lease: &crate::runtime::supervisor::Lease) -> Result<()> {
+    let scope = lease.scope.clone();
+    let owner = db.owner_id()?.to_owned();
+    db.blocking_call(move |conn| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let changed = tx.execute("UPDATE runtime_attempts SET state='failed' WHERE attempt_id=?1 AND execution_id=?2 AND generation=?3 AND state='claimed' AND EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND owner_id=?4 AND quiescing=0)",params![scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0,owner]).map_err(db_sql_error)?;
+        if changed != 1 { return Err(SasooError::FenceLost("Unstarted synthetic attempt lost its fence".into())); }
+        let changed = tx.execute("UPDATE runtime_executions SET state='failed' WHERE execution_id=?1 AND current_attempt_id=?2 AND generation=?3 AND state='claimed'",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+        if changed != 1 { return Err(SasooError::FenceLost("Unstarted synthetic execution changed".into())); }
+        let changed = tx.execute("UPDATE analysis_runs SET status='failed' WHERE paper_id=?1 AND generation=?2 AND status='running'",params![scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
+        if changed != 1 { return Err(SasooError::FenceLost("Unstarted synthetic analysis changed".into())); }
+        tx.commit().map_err(db_sql_error)
+    })
+}
+
+fn now_ms() -> Result<i64> {
+    i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SasooError::Internal("Clock predates epoch".into()))?
+            .as_millis(),
+    )
+    .map_err(|_| SasooError::Internal("Clock is out of range".into()))
+}
+
+/// The input DB must already have the owned runtime schema and synthetic rows.
+pub fn open(
+    root: &Path,
+    executable: PathBuf,
+    shutdown: watch::Receiver<bool>,
+) -> Result<Arc<AnalysisService>> {
+    let root = validate_isolated_root(root)?;
+    let fixtures = Arc::new(read_fixtures(&root)?);
+    let paths = RuntimePaths {
+        app_data_root: root.clone(),
+        db_path: root.join("sasoo.db"),
+        config_path: root.join("config.json"),
+        default_library_root: root.clone(),
+        library_root: root.clone(),
+        library_search_roots: vec![root.clone()],
+        owner_lock_path: root.join("owner.lock"),
+    };
+    let db = open_db(&paths, DbAccess::ServerOwner)?;
+    owner_takeover(&db)?;
+    let artifacts = child_dir(&root, "analysis-artifacts", true)?;
+    child_dir(&artifacts, "staging", true)?;
+    child_dir(&artifacts, "results", true)?;
+    let reader = AnalysisReader::open(open_db(&paths, DbAccess::ReadOnly)?, artifacts)?;
+    let notify = Arc::new(Notify::new());
+    let prepare_db = db.clone();
+    let prepare_fixtures = fixtures.clone();
+    let prepare = Arc::new(move |paper| prepare(&prepare_db, &prepare_fixtures, paper));
+    let signal = notify.clone();
+    let service =
+        AnalysisService::new(db.clone(), reader, prepare)?.with_synthetic_accept().with_supervisor(Arc::new(move |_| {
+            let signal = signal.clone();
+            Box::pin(async move {
+                signal.notify_one();
+            })
+        }));
+    tokio::spawn(supervise(db, root, executable, fixtures, notify, shutdown));
+    Ok(Arc::new(service))
+}
+
+async fn supervise(
+    db: Db,
+    root: PathBuf,
+    executable: PathBuf,
+    fixtures: Arc<HashMap<i64, Arc<Fixture>>>,
+    notify: Arc<Notify>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let policy = QueuePolicy {
+        max_active: 1,
+        max_attempts: 3,
+        backoff_ms: 1000,
+        lease_ms: 30_000,
+        boot_id: Uuid::new_v4().to_string(),
+    };
+    loop {
+        tokio::select! {
+            _ = notify.notified() => {},
+            _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+            _ = shutdown.changed() => { if *shutdown.borrow() { break; } }
+        }
+        if *shutdown.borrow() {
+            break;
+        }
+        loop {
+            let lease = match now_ms().and_then(|now| Ok(now)) {
+                Ok(now) => match claim_next(&db, now, &policy).await {
+                    Ok(Some(lease)) => lease,
+                    Ok(None) => break,
+                    Err(error) => {
+                        eprintln!("Synthetic claim failed: {error}");
+                        break;
+                    }
+                },
+                Err(error) => {
+                    eprintln!("Synthetic clock failed: {error}");
+                    break;
+                }
+            };
+            let prepared = fixtures
+                .get(&lease.scope.paper_id.0)
+                .ok_or_else(|| SasooError::NotFound("Synthetic fixture is missing".into()))
+                .and_then(|fixture| materialize(&root, fixture, lease.scope.execution_id.0));
+            if let Err(error) = prepared {
+                eprintln!("Synthetic fixture preparation failed: {error}");
+                if let Err(error) = mark_unstarted(&db, &lease) {
+                    eprintln!("Synthetic attempt reconciliation required: {error}");
+                }
+                break;
+            }
+            let mut child = match spawn_replay_claim(&db, &lease, &executable).await {
+                Ok(child) => child,
+                Err(error) => {
+                    eprintln!("Synthetic spawn requires inspection: {error:?}");
+                    break;
+                }
+            };
+            if let Some(mut stderr) = child.stderr.take() {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+                });
+            }
+            let mut stopping = false;
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => break,
+                    Ok(None) => {}
+                    Err(error) => {
+                        eprintln!("Synthetic child status unavailable: {error}");
+                        break;
+                    }
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(50)) => {},
+                    changed = shutdown.changed(), if !stopping => {
+                        if changed.is_err() || *shutdown.borrow() {
+                            stopping = true;
+                            drop(child.stdin.take());
+                        }
+                    }
+                }
+            }
+            if let Err(error) = reconcile_child_exit(&db, &lease) {
+                eprintln!("Synthetic child reconciliation required: {error}");
+            }
+            if stopping || *shutdown.borrow() {
+                return;
+            }
+        }
+    }
+}

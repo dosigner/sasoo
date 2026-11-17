@@ -91,7 +91,7 @@ fn run_synthetic(db: crate::storage::db::Db, root: PathBuf, request: StartReques
 
 fn run_synthetic_inner(db: &crate::storage::db::Db, root: &std::path::Path, request: &StartRequest) -> Result<()> {
     use crate::{
-        analysis::{pipeline::run_pipeline, pipeline_driver::RealDriver, visual::VisualSnapshot},
+        analysis::{completion::validate_stage, graph::{InputCoverage, StageOutput}, pipeline::run_pipeline, pipeline_driver::RealDriver, visual::VisualSnapshot},
         runtime::{gateway::LedgerGateway, ledger::Ledger, publish::AnalysisPublisher, replay_input::{load_replay_input, ReplayTransport}},
         types::ProviderId,
     };
@@ -121,8 +121,15 @@ fn run_synthetic_inner(db: &crate::storage::db::Db, root: &std::path::Path, requ
     let roles = &input.context.snapshot.snapshot().provider_roles;
     let same_provider = roles.get("visual").is_some() && roles.get("visual") == roles.get("deep_dive");
     // shortcut: replay has no visual refresh service, use an explicit unavailable snapshot until connected.
-    let visual = VisualSnapshot { contract: serde_json::json!({"visual_state":"unavailable"}), figures: vec![], tables: vec![] };
-    let driver = RealDriver::new(input.context, gateway, publisher, input.full_text, visual, input.single_attempt)?;
+    let (visual, visual_hash) = match input.visual {
+        Some((visual, hash)) => (visual, Some(hash)),
+        None => (VisualSnapshot { contract: serde_json::json!({"visual_state":"unavailable"}), figures: vec![], tables: vec![] }, None),
+    };
+    let full_pdf_fixture = input.pdf_path.is_some() && visual_hash.is_some();
+    let mut driver = RealDriver::new(input.context, gateway, publisher, input.full_text, visual, input.single_attempt)?;
+    if let (Some(path), Some(hash)) = (input.pdf_path, visual_hash) {
+        driver = driver.with_synthetic_pdf(path, hash)?;
+    }
     let execution = tokio::runtime::Runtime::new()?.block_on(run_pipeline(&driver, &cancel, true, same_provider));
     execution.and_then(|result| {
         if result.visualization_supported { return Err(SasooError::Incomplete("Unexpected visualization replay support".into())); }
@@ -134,7 +141,15 @@ fn run_synthetic_inner(db: &crate::storage::db::Db, root: &std::path::Path, requ
         })?;
         if unresolved { return Err(SasooError::OutcomeUnknown("Replay has unresolved provider requests".into())); }
         let versions = result.stages.iter().map(|stage| stage.version_id).collect::<Vec<_>>();
-        driver.finish_partial(&versions)
+        let all_valid = result.stages.iter().all(|stage| {
+            let reason = crate::analysis::stage::skip_reason(stage.payload.get("result").and_then(|v| v.as_str()).unwrap_or(""));
+            let output = StageOutput {
+                payload: stage.payload.clone(), request_ids: vec![], coverage: InputCoverage::Full, artifact_refs: vec![],
+                skip_reason: (!reason.is_empty()).then_some(reason),
+            };
+            matches!(validate_stage(stage.phase, &output), crate::types::StageVerdict::Valid | crate::types::StageVerdict::SkippedWithReason { .. })
+        });
+        if full_pdf_fixture && all_valid { driver.finish_completed(&versions) } else { driver.finish_partial(&versions) }
     })
 }
 

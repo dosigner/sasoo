@@ -101,7 +101,16 @@ impl ProviderGateway for Capture {
 }
 
 pub async fn prepare(root: &Path, scope: CommitScope, snapshot: ConfigSnapshot) {
-    let source_sha256: [u8; 32] = Sha256::digest(SOURCE).into();
+    prepare_with_source(root, scope, snapshot, SOURCE).await;
+}
+
+pub async fn prepare_with_source(
+    root: &Path,
+    scope: CommitScope,
+    snapshot: ConfigSnapshot,
+    source: &[u8],
+) {
+    let source_sha256: [u8; 32] = Sha256::digest(source).into();
     assert_eq!(
         snapshot.snapshot().pdf_identity.source_sha256,
         source_sha256
@@ -165,7 +174,7 @@ pub async fn prepare(root: &Path, scope: CommitScope, snapshot: ConfigSnapshot) 
         .join(scope.execution_id.0.to_string());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(".synthetic-replay"), b"synthetic-only\n").unwrap();
-    std::fs::write(dir.join("source.pdf"), SOURCE).unwrap();
+    std::fs::write(dir.join("source.pdf"), source).unwrap();
     std::fs::write(dir.join("full_text.txt"), TEXT).unwrap();
     std::fs::write(
         dir.join("document.json"),
