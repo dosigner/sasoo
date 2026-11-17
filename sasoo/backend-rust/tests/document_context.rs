@@ -106,11 +106,10 @@ fn synthetic_cases_match_python() {
 }
 
 #[test]
+#[ignore = "Requires the local M1 corpus oracle"]
 fn corpus_cases_match_python() {
-    let Some(path) = std::env::var_os("SASOO_M1_CORPUS_ORACLE") else {
-        eprintln!("skip: SASOO_M1_CORPUS_ORACLE is not set");
-        return;
-    };
+    let path = std::env::var_os("SASOO_M1_CORPUS_ORACLE")
+        .expect("set SASOO_M1_CORPUS_ORACLE to the corpus oracle JSON");
     let oracle = load(&PathBuf::from(path));
     let mut failures = Vec::new();
     let cases = oracle["cases"].as_array().unwrap();
