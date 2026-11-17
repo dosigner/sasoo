@@ -42,6 +42,8 @@ pub struct PriorStage {
     pub version_id: VersionId,
     pub payload: Json,
     pub remote_id: Option<String>,
+    /// Whether this stage advances the shared provider chain, even when its ID is absent.
+    pub in_chain: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

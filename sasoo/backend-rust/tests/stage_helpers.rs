@@ -1,5 +1,5 @@
 //! Shared stage helpers against Python outputs (tests/stage_helpers_oracle.py).
-use sasoo_backend::analysis::screening::stage;
+use sasoo_backend::analysis::stage;
 use serde_json::Value;
 
 fn fixture() -> Value {

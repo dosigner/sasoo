@@ -101,3 +101,63 @@ async fn synthesis_matches_python_requests_and_rows() {
         gateway.finished();
     }
 }
+
+#[tokio::test]
+async fn synthesis_uses_the_last_participating_stage_id() {
+    use sasoo_backend::{
+        analysis::{graph::ProviderGateway, screening::stage::{ChainSource, previous_results}},
+        error::{Result, SasooError},
+        providers::{transport::BoxFuture, types::{InputPart, NewRequestSpec, ProviderOutcome}},
+        types::{CommitScope, LocalRequestId, ProviderId},
+    };
+    use std::sync::Mutex;
+
+    struct Capture(Mutex<Vec<NewRequestSpec>>, CommitScope);
+    impl ProviderGateway for Capture {
+        fn scope(&self) -> CommitScope {
+            self.1.clone()
+        }
+        fn call(&self, spec: NewRequestSpec) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
+            Box::pin(async move {
+                self.0.lock().unwrap().push(spec);
+                Err(SasooError::Incomplete("captured request".into()))
+            })
+        }
+    }
+
+    let ctx = context("synthesis", ProviderId::OpenAi, &json!({"model": "gpt-4o", "effort": null}));
+    let executor = SynthesisExecutor {
+        visualization_input: "paper excerpt".into(),
+        figures: vec![],
+        body_text: "paper text".into(),
+        source: StageSource { source: ChainSource::DocText("paper text".into()), pdf_sha256: None, chained: true },
+        system_instruction: String::new(),
+    };
+    let deep_text = json!("{\"summary\":\"independent deep dive\"}");
+    for (in_chain, deep_id, recipe_id, expected_id) in [
+        (false, Some("other-provider-id"), Some("recipe-id"), Some("recipe-id")),
+        (false, None, Some("recipe-id"), Some("recipe-id")),
+        (true, Some("deep-id"), Some("recipe-id"), Some("deep-id")),
+        (true, None, Some("recipe-id"), None),
+        (false, None, None, None),
+    ] {
+        let mut deep = prior(AnalysisPhase::DeepDive, &deep_text, deep_id.map(str::to_owned));
+        deep.in_chain = in_chain;
+        let stage = StageInput {
+            prior: vec![
+                prior(AnalysisPhase::Recipe, &json!("{\"parameters\":[]}"), recipe_id.map(str::to_owned)),
+                deep,
+            ],
+            ..input(AnalysisPhase::Synthesis)
+        };
+        assert!(previous_results(&stage).contains(&deep_text.as_str().unwrap().to_owned()));
+        let gateway = Capture(Mutex::new(Vec::new()), ctx.scope.clone());
+        assert!(executor.run(&ctx, &gateway, &stage).await.is_err());
+        let requests = gateway.0.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].previous_id.as_deref(), expected_id);
+        if expected_id.is_none() {
+            assert!(requests[0].input.parts.iter().any(|part| matches!(part, InputPart::Text(text) if text.contains("independent deep dive"))));
+        }
+    }
+}
