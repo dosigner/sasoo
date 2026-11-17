@@ -1,0 +1,664 @@
+warning: constant `MAX_ARTIFACT_BYTES` is never used
+  --> src/pdf/artifacts.rs:18:7
+   |
+18 | const MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `read_bounded` is never used
+  --> src/pdf/artifacts.rs:24:15
+   |
+24 | pub(crate) fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
+   |               ^^^^^^^^^^^^
+
+warning: function `write_new` is never used
+  --> src/pdf/artifacts.rs:46:15
+   |
+46 | pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `contained` is never used
+  --> src/pdf/artifacts.rs:63:15
+   |
+63 | pub(crate) fn contained(root: &Path, path: &Path) -> Result<PathBuf> {
+   |               ^^^^^^^^^
+
+warning: function `component` is never used
+  --> src/pdf/artifacts.rs:73:15
+   |
+73 | pub(crate) fn component(value: &str) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `save_version` is never used
+   --> src/pdf/artifacts.rs:128:15
+    |
+128 | pub(crate) fn save_version(
+    |               ^^^^^^^^^^^^
+
+warning: function `load_version` is never used
+   --> src/pdf/artifacts.rs:174:15
+    |
+174 | pub(crate) fn load_version(
+    |               ^^^^^^^^^^^^
+
+   Compiling sasoo-backend v1.3.0 (/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/backend-rust)
+warning: `sasoo-backend` (lib) generated 7 warnings
+warning: function `checkpoint` is never used
+   --> src/pdf/artifacts.rs:232:15
+    |
+232 | pub(crate) fn checkpoint(name: &str) -> Result<()> {
+    |               ^^^^^^^^^^
+
+warning: `sasoo-backend` (lib test) generated 8 warnings (7 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.90s
+     Running unittests src/lib.rs (sasoo/backend-rust/target/debug/deps/sasoo_backend-7c2e0df46a66ac14)
+
+running 6 tests
+test analysis::citation::citation_analyzer::tests::python_round_ties_to_even ... ok
+test analysis::citation::tests::norm_ref_id_matches_python_examples ... ok
+test analysis::citation::citation_analyzer::tests::superscript_backtracks_like_sre ... ok
+test analysis::pipeline_driver::tests::rejects_provider_changes_inside_main_chain ... ok
+test runtime::worker::tests::replay_output_directory_rejects_symlinks ... ok
+test runtime::worker::tests::replay_errors_preserve_fences_and_distinguish_outcomes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running unittests src/main.rs (sasoo/backend-rust/target/debug/deps/sasoo_backend-8cd6ba1f6fb4873e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/accept_run.rs (sasoo/backend-rust/target/debug/deps/accept_run-ddd4e3fafd316288)
+
+running 9 tests
+test missing_config_or_structured_secret_values_are_rejected ... ok
+test config_is_canonical_and_freezes_every_input_without_secret_plaintext ... ok
+test worker_cannot_enqueue_and_stale_secret_epoch_is_rejected ... ok
+test two_connections_accept_once_and_preserve_paid_results ... ok
+test transaction_failure_rolls_back_execution_queue_and_epoch_before_safe_storage_retry ... ok
+test synthetic_accept_requires_marker_and_rolls_back_failed_enqueue ... ok
+test synthetic_accept_rejects_active_or_unknown_legacy_paper_status ... ok
+test synthetic_accept_preserves_paper_status_and_queue_guards ... ok
+test preparation_races_reject_deleted_changed_or_unready_input_without_enqueue ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/agents_contract.rs (sasoo/backend-rust/target/debug/deps/agents_contract-9fb647f9b41013c4)
+
+running 3 tests
+test reader_profile_and_chain_instruction_match_python ... ok
+test parse_and_persona_match_python ... ok
+test domain_selection_matches_python ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/analysis_http.rs (sasoo/backend-rust/target/debug/deps/analysis_http-b42b8ca06ac7ca4c)
+
+running 2 tests
+test isolated_loopback_accepts_once_and_reads_verified_results ... ok
+test http_to_real_replay_worker_and_back ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+
+     Running tests/artifact_contract.rs (sasoo/backend-rust/target/debug/deps/artifact_contract-1edf9565823516e3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/byte_contract.rs (sasoo/backend-rust/target/debug/deps/byte_contract-1e98fba08192f337)
+
+running 5 tests
+test unicode_has_python_codepoint_and_ascii_escape_semantics ... ok
+test cache_keys_preserve_none_zero_unicode_and_separator ... ok
+test original_system_instruction_is_preserved ... ok
+test serializer_float_notation_and_default_strings_match_python ... ok
+test json_and_schema_bytes_match_python_source_vectors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/chat_context.rs (sasoo/backend-rust/target/debug/deps/chat_context-a374e7fcde67e312)
+
+running 3 tests
+test unrelated_completed_phase_is_not_sent_but_remains_completed ... ok
+test unavailable_pdf_and_failed_phase_are_explicit ... ok
+test sends_excerpts_and_snapshots_metadata_and_analysis_version ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/chat_discussion.rs (sasoo/backend-rust/target/debug/deps/chat_discussion-394da787a16de5dd)
+
+running 9 tests
+test legacy_database_without_context_column_remains_readable_and_unmodified ... ok
+test read_only_cannot_write_and_invalid_usage_is_rejected ... ok
+test transcript_preserves_previous_analysis_ids_without_interrupted_answer ... ok
+test source_metadata_survives_a_new_read_connection ... ok
+test history_survives_reanalysis_and_each_answer_keeps_its_snapshot ... ok
+test interrupted_answers_are_saved_but_not_in_followup_context_and_reset_is_explicit ... ok
+test begin_turn_atomically_records_question_and_loads_only_prior_active_history ... ok
+test assembled_context_and_saved_history_remain_consistent_across_phase_changes ... ok
+test guarded_legacy_context_migration_preserves_rows_and_requires_fresh_backup ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/chat_retrieval.rs (sasoo/backend-rust/target/debug/deps/chat_retrieval-1e08fcd3c0b83589)
+
+running 7 tests
+test frozen_real_paper_page_confirmation_matches_python ... ignored, Requires local PDF text independently extracted from the frozen validation corpus
+test frozen_real_paper_search_ranking_matches_python ... ignored, Requires the local, previously frozen three-paper validation corpus
+test ranks_explicit_table_and_includes_adjacent_table ... ok
+test target_does_not_confuse_subnumber_and_finds_later_occurrence ... ok
+test page_confirmation_uses_independent_physical_text ... ok
+test bare_subsection_and_explicit_missing_target_are_consistent ... ok
+test rejects_unrelated_terms_and_handles_unicode_chunk_boundaries ... ok
+
+test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/chat_selection.rs (sasoo/backend-rust/target/debug/deps/chat_selection-0d075b18a9868ff8)
+
+running 7 tests
+test frozen_pdf_selections_match_python ... ignored, Requires local PDF blocks independently extracted from the frozen validation corpus
+test line_break_hyphen_is_matched_without_changing_source_text ... ok
+test unicode_cross_page_and_invalid_inputs ... ok
+test confirms_unique_selection_and_includes_neighboring_text ... ok
+test duplicate_and_wrong_page_are_never_confirmed ... ok
+test line_hyphen_must_be_present_in_pdf_and_not_a_formula ... ok
+test whitespace_before_wrapped_hyphenation_is_preserved ... ok
+
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/claim_atomic.rs (sasoo/backend-rust/target/debug/deps/claim_atomic-d04f231408c1a158)
+
+running 5 tests
+test concurrent_claims_respect_global_cap_and_advance_legacy_generation ... ok
+test stale_owner_cancel_and_unknown_backoff_never_claim ... ok
+test retry_waits_for_confirmed_spawn_failure_and_backoff ... ok
+test attempt_insert_failure_rolls_back_both_queue_rows ... ok
+test stale_source_and_tombstone_never_claim ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/claim_spawn.rs (sasoo/backend-rust/target/debug/deps/claim_spawn-1e393aaea790ea53)
+
+running 9 tests
+test synthetic_transport_matches_request_hash_and_rejects_reuse ... ok
+test spawned_process_with_failed_identity_record_never_requeues ... ok
+test same_lease_spawns_only_one_real_child_and_records_identity ... ok
+test modified_identity_never_starts_a_child ... ok
+test failed_spawn_is_safe_to_requeue ... ok
+test synthetic_replay_requires_current_identity_and_exact_source_and_config ... ok
+test owner_pipe_eof_stops_child_and_keeps_attempt_unresolved ... ok
+test worker_rejects_forged_pipe_identity_before_registration ... ok
+test synthetic_child_runs_pipeline_and_publishes_partial_results ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.55s
+
+     Running tests/cli_contract.rs (sasoo/backend-rust/target/debug/deps/cli_contract-ee608afa6cb8fa40)
+
+running 4 tests
+test default_and_explicit_server_keep_legacy_flags ... ok
+test invalid_flags_and_secrets_fail_without_echoing_values ... ok
+test legacy_worker_does_not_invent_missing_attempt_identity ... ok
+test binary_worker_and_default_server_cannot_start_a_live_owner ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/completion.rs (sasoo/backend-rust/target/debug/deps/completion-9e0a0a6c4afb106e)
+
+running 2 tests
+test completion_preserves_errors_and_never_claims_unchecked_visualization ... ok
+test completion_rejects_partial_invalid_schema_and_untrusted_skips ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/coordinate_contract.rs (sasoo/backend-rust/target/debug/deps/coordinate_contract-714d798880fddc8e)
+
+running 7 tests
+test pdfjs_effective_crop_is_separate_from_the_engines_raw_crop_frame ... ok
+test pixel_normalized_and_top_left_frames_are_explicit ... ok
+test affine_mapping_checks_all_corners_and_unknown_remains_unknown ... ok
+test nonfinite_singular_or_invalid_units_never_produce_a_verified_bbox ... ok
+test analytical_crop_and_rotation_vectors_match_pdfjs_user_space ... ok
+test finite_values_with_overflow_or_precision_loss_are_rejected ... ok
+test frozen_geometry_fixture_is_analytical_and_source_tagged ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/credentials_compat.rs (sasoo/backend-rust/target/debug/deps/credentials_compat-c37c027996d727d3)
+
+running 15 tests
+test locked_unavailable_invalid_and_missing_are_not_interchangeable ... ok
+test invalid_primary_key_never_replaces_the_store_or_uses_a_file_fallback ... ok
+test failed_persistence_keeps_existing_ciphertext_and_epoch ... ok
+test python_fernet_ciphertext_and_legacy_plaintext_are_readable_without_writes ... ok
+test concurrent_credential_updates_have_one_epoch_cas_winner ... ok
+test explicit_update_uses_epoch_cas_and_clear_does_not_touch_the_key ... ok
+test explicit_legacy_file_read_preserves_bytes_and_locked_store_does_not_fall_back ... ok
+test db_failure_after_cipher_update_rolls_back_cipher_epoch_and_other_settings ... ok
+test db_settings_library_fallback_and_noop_masks_preserve_storage ... ok
+test db_secret_epoch_and_settings_revision_commit_atomically_and_worker_cannot_write ... ok
+test nullable_legacy_secrets_and_unknown_settings_remain_null_on_read ... ok
+test rust_ciphertext_is_decrypted_by_python_without_keychain_or_app_imports ... ok
+test nonowner_repository_commit_keeps_its_final_authorization_check ... ok
+test nonowners_clear_and_settings_are_forbidden_before_file_or_key_access ... ok
+test nonowners_set_is_forbidden_before_key_or_file_access_for_both_constructors ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests/document_context.rs (sasoo/backend-rust/target/debug/deps/document_context-d46bf81c841dcf36)
+
+running 2 tests
+test corpus_cases_match_python ... ignored, Requires the local M1 corpus oracle
+test synthetic_cases_match_python ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests/document_contract.rs (sasoo/backend-rust/target/debug/deps/document_contract-1e88f627586ba4fe)
+
+running 5 tests
+test disabled_native_feature_fails_before_opening_a_source ... ok
+test cancellation_and_unconfigured_engine_do_not_read_or_run_a_pdf ... ok
+test untrusted_bbox_and_asset_paths_cannot_gain_verified_status ... ok
+test source_frame_native_ids_merged_cells_and_unknown_evidence_roundtrip ... ok
+test legacy_response_rejects_wrong_source_engine_and_invalid_page_ids ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/figure_explain.rs (sasoo/backend-rust/target/debug/deps/figure_explain-3f0616044ef672e3)
+
+running 25 tests
+test a_recovered_identity_does_not_allocate_another_request_automatically ... ok
+test immutable_spool_does_not_read_or_overwrite_external_symlink_targets ... ok
+test noncanonical_extra_usage_is_retained_without_claiming_known_counters ... ok
+test review_cached_exceeds_input ... ok
+test repeated_active_identity_keeps_one_producer_across_other_identity_acceptance ... ok
+test concurrent_dispatch_and_publication_grant_authority_exactly_once ... ok
+test db_busy_and_replay_retry_storage_without_creating_a_second_request ... ok
+test immutable_spool_deduplicates_outcomes_and_preserves_conflicting_evidence ... ok
+test restart_replay_ingests_all_conflicts_before_attempting_publication ... ok
+test newer_identity_should_revoke_older_before_first_result ... ok
+test owner_handoff_replays_late_usage_but_never_redispatches_unknown_producers ... ok
+test review_incomplete_flag ... ok
+test review_resource_replacement_revokes_pending_dispatch ... ok
+test cancel_and_delete_commit_before_a_waiting_publication_on_a_second_connection ... ok
+test review_string_cache_write ... ok
+test review_negative_cached ... ok
+test cancelled_or_deleted_work_records_usage_after_producer_finishes ... ok
+test same_identity_two_connections_dispatch_and_publish_exactly_once ... ok
+test source_and_asset_replacement_invalidate_scopes_and_keep_preexisting_latest ... ok
+test schema_upgrade_is_additive_revision_checked_and_preserves_legacy_rows ... ok
+test missing_inputs_and_source_or_asset_mismatch_are_blocked_without_a_request ... ok
+test canonical_partial_usage_keeps_raw_fields_and_rejects_cache_overflow ... ok
+test malformed_incomplete_unknown_and_actual_zero_remain_distinct ... ok
+test every_current_fence_revokes_a_prepared_dispatch ... ok
+test every_publication_fence_rejects_stale_output_but_preserves_late_usage_and_latest ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.37s
+
+     Running tests/files_contract.rs (sasoo/backend-rust/target/debug/deps/files_contract-309df3e912b73d88)
+
+running 7 tests
+test resolved_symlink_cannot_escape_a_library_root ... ok
+test a_pdf_folder_symlink_is_rejected_before_enumerating_an_outside_directory ... ok
+test assets_require_database_folder_and_stay_within_configured_or_legacy_roots ... ok
+test static_unicode_headers_match_the_captured_python_charset_and_etag ... ok
+test private_and_unreferenced_artifacts_are_not_exposed_by_legacy_static_route ... ok
+test pdf_unicode_headers_and_range_match_observed_python_file_response ... ok
+test unsatisfiable_range_invalid_if_range_and_pdf_head_preserve_observed_statuses ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/full_replay.rs (sasoo/backend-rust/target/debug/deps/full_replay-af004602adfa287c)
+
+running 4 tests
+test synthetic_pdf_visual_snapshot_rejects_wrong_source_and_document ... ok
+test review_replay_executes_review_map_and_skips_synthesis ... ok
+test article_replay_executes_chain_using_real_child ... ok
+test article_pdf_fixture_runs_all_analysis_core_stages_in_child ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+     Running tests/http_shell.rs (sasoo/backend-rust/target/debug/deps/http_shell-91878473b8b52883)
+
+running 8 tests
+test preflight_rejects_disallowed_origin_and_method_with_legacy_cors_headers ... ok
+test health_matches_shared_hmac_and_root_requires_auth ... ok
+test missing_production_token_is_503_but_options_and_health_exempt ... ok
+test captured_python_document_bodies_remain_byte_identical ... ok
+test shutdown_requires_both_tokens_and_a_controller ... ok
+test asset_capability_is_path_scoped_decoded_and_not_general_auth ... ok
+test docs_schema_route_coverage_redirect_and_head_contract ... ok
+test every_declared_operation_has_a_deliberate_milestone_response ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/ledger.rs (sasoo/backend-rust/target/debug/deps/ledger-8d7515ceb6b040a4)
+
+running 22 tests
+test gateway_tests::external_transport_cannot_use_synthetic_unbudgeted_gateway ... ok
+test dispatch_is_granted_once ... ok
+test gateway_tests::unknown_outcome_is_never_resent_and_has_its_own_ledger_entry ... ok
+test outcome_before_dispatch_is_rejected_without_spool ... ok
+test different_second_outcome_is_conflicting ... ok
+test gateway_tests::local_http_receive_then_cancel_keeps_unknown_reservation_and_never_resends ... ok
+test gateway_tests::received_response_is_replayed_from_spool_without_provider_recall ... ok
+test identical_outcome_is_idempotent_and_settles ... ok
+test prepare_issues_one_id_and_stores_scope_columns ... ok
+test gateway_tests::another_unreconciled_execution_blocks_live_dispatch ... ok
+test gateway_tests::live_budget_requires_single_attempt_and_frozen_identity ... ok
+test gateway_tests::concurrent_live_admission_grants_exactly_one_permit ... ok
+test gateway_tests::cancellation_during_send_records_unknown_without_resend ... ok
+test gateway_tests::live_budget_reserves_before_dispatch_and_keeps_unknown ... ok
+test gateway_tests::reported_usage_above_reservation_stops_later_live_dispatch ... ok
+test gateway_tests::single_attempt_and_lost_fence_never_resend ... ok
+test gateway_tests::gemini_files_requests_are_counted_before_each_http_send ... ok
+test recovery_unknown_is_not_overwritten ... ok
+test spool_never_contains_request_secrets ... ok
+test replay_records_a_spool_written_before_a_crash ... ok
+test unknown_outcome_and_incomplete_map_to_shared_vocabulary ... ok
+test gateway_tests::retries_explicit_http_failures_with_distinct_ledger_ids ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.32s
+
+     Running tests/legacy_context.rs (sasoo/backend-rust/target/debug/deps/legacy_context-5212ed6da1b55c31)
+
+running 3 tests
+test legacy_manifest_can_supply_full_text_without_rewriting_an_old_context ... ok
+test metadata_compatibility_does_not_invent_a_historical_source_hash ... ok
+test missing_empty_stale_corrupt_and_old_context_are_not_empty_successes ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/legacy_paths.rs (sasoo/backend-rust/target/debug/deps/legacy_paths-77b3fa680366a122)
+
+running 6 tests
+test default_root_is_not_duplicated ... ok
+test development_paths_keep_python_library_and_fallback ... ok
+test production_defaults_and_explicit_app_root_match_python ... ok
+test windows_paths_are_evaluated_as_windows_even_in_posix_fixture ... ok
+test foreign_or_relative_stored_paths_fall_back_without_creating_directories ... ok
+test explicit_root_resolves_symlinks_before_parent_and_keeps_missing_suffix ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/legacy_storage.rs (sasoo/backend-rust/target/debug/deps/legacy_storage-8713e70ac2860d50)
+
+running 3 tests
+test missing_read_only_or_worker_database_is_not_created ... ok
+test connection_policy_latest_tie_and_nullable_legacy_fields_are_preserved ... ok
+test read_only_and_owner_peer_connections_keep_access_and_ownership_boundaries ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/library_http.rs (sasoo/backend-rust/target/debug/deps/library_http-4286dc99bbb74206)
+
+running 5 tests
+test refuses_unmarked_missing_and_escaping_roots ... ok
+test folder_and_asset_symlinks_cannot_escape_the_library ... ok
+test invalid_queries_missing_resources_auth_ranges_and_private_paths ... ok
+test rebases_old_absolute_asset_names_without_opening_the_old_library ... ok
+test reads_existing_data_sources_and_nullable_usage_without_writes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/m1_boundary_contract.rs (sasoo/backend-rust/target/debug/deps/m1_boundary_contract-522f9ae600ac336d)
+
+running 1 test
+test phase_dispatch_uses_injected_replay_gateway_and_rejects_wrong_or_missing_phase ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/migration_compat.rs (sasoo/backend-rust/target/debug/deps/migration_compat-a527fbc524000895)
+
+running 5 tests
+test named_tables_with_incompatible_legacy_columns_do_not_receive_migrations ... ok
+test migration_requires_exclusive_owner_and_verified_unchanged_backup ... ok
+test stale_or_tampered_backup_and_runtime_name_collision_are_rejected ... ok
+test legacy_python_reader_and_writer_preserve_new_audit_rows ... ok
+test owned_revision_does_not_hide_damaged_runtime_schema ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/papers_contract.rs (sasoo/backend-rust/target/debug/deps/papers_contract-3f537973bcb53e9b)
+
+running 8 tests
+test active_queue_prevents_idle_reads_and_patch_without_mutating_original ... ok
+test sort_allowlist_rejects_sql_injection_and_query_bounds_match_legacy ... ok
+test null_patch_is_ignored_empty_strings_clear_and_focus_keeps_python_json_spacing ... ok
+test missing_observation_is_explicit_and_missing_paper_keeps_legacy_detail ... ok
+test search_uses_all_four_legacy_columns_and_counts_the_filtered_population ... ok
+test changed_domain_uses_frozen_catalog_unless_agent_was_explicitly_set ... ok
+test fixed_observation_fixtures_cannot_become_the_http_read_implementation ... ok
+test read_only_services_keep_active_queue_and_runtime_history_guards ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/papers_http.rs (sasoo/backend-rust/target/debug/deps/papers_http-ec7c7fe05850986c)
+
+running 1 test
+test actual_listener_matches_read_only_python_corpus_and_preserves_every_file ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.59s
+
+     Running tests/pdf_candidate_http.rs (sasoo/backend-rust/target/debug/deps/pdf_candidate_http-7306c8036d8be461)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pdf_evaluation_contract.rs (sasoo/backend-rust/target/debug/deps/pdf_evaluation_contract-8eecf6a8eae90169)
+
+running 2 tests
+test stored_evidence_rejects_missing_metrics_and_false_provenance ... ok
+test unmeasured_corpus_keeps_legacy_without_quality_claims ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/pdf_native.rs (sasoo/backend-rust/target/debug/deps/pdf_native-b75ba161694a2591)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pdf_process.rs (sasoo/backend-rust/target/debug/deps/pdf_process-3c9b3f49bf5f5585)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pdf_resources.rs (sasoo/backend-rust/target/debug/deps/pdf_resources-5d67073bd2e37375)
+
+running 2 tests
+test declared_xberg_resources_do_not_imply_deployment_readiness ... ok
+test resource_integrity_rejects_missing_unpinned_and_cross_target_files ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+
+     Running tests/pipeline.rs (sasoo/backend-rust/target/debug/deps/pipeline-636e6b77d1d3a240)
+
+running 7 tests
+test transport_error_does_not_cancel_visualization ... ok
+test review_skips_synthesis_and_runs_review_map_after_deep_dive ... ok
+test ready_idle_executes_both_stages_at_barrier_and_preserves_result_order ... ok
+test article_and_letter_follow_python_stage_order ... ok
+test storage_fence_and_cancel_failures_do_not_become_synthesis_transport_rows ... ok
+test chain_resets_on_missing_id_and_ignores_other_provider ... ok
+test nonready_or_refresh_or_unpinned_rereads_after_citation ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/pipeline_publication.rs (sasoo/backend-rust/target/debug/deps/pipeline_publication-6d821fb55aca653d)
+
+running 1 test
+test synthesis_transport_failure_is_stored_while_injected_visualization_finishes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/pricing_contract.rs (sasoo/backend-rust/target/debug/deps/pricing_contract-09fc34bf2f803cff)
+
+running 3 tests
+test decimal_string_forms_preserve_scale_and_exponent ... ok
+test unknown_is_rejected_and_cache_bound_does_not_double_count_reasoning ... ok
+test frozen_python_prices_and_half_even_ties_match ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/provider_local_http.rs (sasoo/backend-rust/target/debug/deps/provider_local_http-d1dabb9d56f60ba7)
+
+running 1 test
+test openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/provider_wire.rs (sasoo/backend-rust/target/debug/deps/provider_wire-76b1375b9b33fc85)
+
+running 6 tests
+test invalid_requests_are_refused_before_dispatch ... ok
+test generate_maps_transport_errors_to_unknown_outcomes ... ok
+test reported_zero_is_known_and_missing_is_unknown ... ok
+test gemini_upload_matches_the_sdk_and_keeps_korean_names_out_of_headers ... ok
+test responses_parse_to_the_python_result_dict ... ok
+test requests_match_python_wire_bytes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/publish_fencing.rs (sasoo/backend-rust/target/debug/deps/publish_fencing-07119a3d9d6b25eb)
+
+running 16 tests
+test read_only_reader_rejects_changed_artifact_bytes ... ok
+test invalid_result_and_modified_staging_are_rejected ... ok
+test storage_failure_retry_and_tampering_do_not_trigger_publication ... ok
+test checkpoint_only_and_completion_failure_preserve_all_previous_latest ... ok
+test synthesis_transport_error_is_history_and_previous_synthesis_survives_partial_completion ... ok
+test completed_core_rejects_forged_input_identity ... ok
+test completed_core_rejects_changed_prior_even_with_matching_file_hash ... ok
+test completed_core_rejects_modified_source_and_text ... ok
+test completed_analysis_core_atomically_promotes_valid_article_and_review_only ... ok
+test completed_core_rejects_modified_snapshot_and_newer_partial_checkpoint ... ok
+test completed_core_rejects_partial_visual_and_unjustified_skip ... ok
+test completed_core_rechecks_metadata_and_file_stamps_after_waiting_for_db_lock ... ok
+test completed_core_rejects_fence_unresolved_and_transaction_failure_without_losing_latest ... ok
+test cancel_stale_fence_and_missing_checkpoint_cannot_promote_partial_results ... ok
+test database_busy_preserves_previous_and_allows_storage_only_retry ... ok
+test completed_core_database_busy_keeps_previous_latest ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.06s
+
+     Running tests/settings_contract.rs (sasoo/backend-rust/target/debug/deps/settings_contract-b8e3ac80f2910c2a)
+
+running 7 tests
+test credential_display_does_not_imply_available_key ... ok
+test empty_and_all_null_are_rejected_but_mask_only_is_accepted ... ok
+test research_area_storage_matches_python_ascii_and_surrogate_escaping ... ok
+test null_mask_clear_and_provider_mirror_have_distinct_semantics ... ok
+test invalid_engine_or_library_cannot_prepare_any_write ... ok
+test unicode_mask_uses_python_codepoints_and_profile_order_is_preserved ... ok
+test response_keeps_unknown_unreadable_and_selected_provider_separate ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/stage_citation.rs (sasoo/backend-rust/target/debug/deps/stage_citation-dd84344e8d121166)
+
+running 3 tests
+test json_errors_match_cpython_messages ... ok
+test analyzer_matches_python_to_dict ... ok
+test citation_matches_python_requests_and_rows ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/stage_deep_dive.rs (sasoo/backend-rust/target/debug/deps/stage_deep_dive-ccf4d95f93428051)
+
+running 2 tests
+test review_map_propagates_fence_storage_and_cancel_failures ... ok
+test deep_dive_and_review_map_match_python_requests_and_rows ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/stage_helpers.rs (sasoo/backend-rust/target/debug/deps/stage_helpers-5f09de134d46d42d)
+
+running 5 tests
+test compression_ratio_boundary_documents_python_difference ... ok
+test gate_restart_skip_and_error_rows_match_python ... ok
+test degenerate_detection_matches_python ... ok
+test clean_and_defect_match_python ... ok
+test salvage_and_drop_match_python_bytes ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/stage_recipe.rs (sasoo/backend-rust/target/debug/deps/stage_recipe-d5cfa7d2b203e5bd)
+
+running 1 test
+test recipe_matches_python_requests_and_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/stage_screening.rs (sasoo/backend-rust/target/debug/deps/stage_screening-3faa669be99be462)
+
+running 1 test
+test screening_matches_python_requests_and_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/stage_synthesis.rs (sasoo/backend-rust/target/debug/deps/stage_synthesis-b259f98ba90d61ec)
+
+running 5 tests
+test synthesis_uses_the_last_participating_stage_id ... ok
+test numeric_tokens_match_python ... ok
+test synthesis_single_attempt_does_not_retry_malformed_output ... ok
+test validate_and_helpers_match_python ... ok
+test synthesis_matches_python_requests_and_rows ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/stage_visual.rs (sasoo/backend-rust/target/debug/deps/stage_visual-02946420a5725347)
+
+running 1 test
+test visual_matches_python_requests_and_rows ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/synthetic_server_binary.rs (sasoo/backend-rust/target/debug/deps/synthetic_server_binary-d53bc49a20f835b3)
+
+running 16 tests
+test export_react_validation_fixture ... ignored, Manual React validation: exports a synthetic-only root without starting a server
+test synthetic_binary_rejects_unmarked_root ... ok
+test binary_rejects_symlinked_synthetic_source ... ok
+test binary_rejects_non_synthetic_credential_before_enqueue ... ok
+test binary_rejects_duplicate_while_previous_execution_is_unresolved ... ok
+test binary_cancels_only_the_observed_queued_execution_without_a_child ... ok
+test binary_refuses_takeover_while_previous_worker_pid_is_alive ... ok
+test binary_rejects_other_owner_and_unresolved_ledger ... ok
+test binary_shutdown_fences_new_work_and_reaps_owned_worker ... ok
+test binary_cancels_owned_worker_after_dispatch_and_keeps_unknown_outcome ... ok
+test binary_serves_explicit_synthetic_replay_to_completion_or_partial ... ok
+test binary_publishes_a_completed_synthetic_analysis_core ... ok
+test workbench_reads_share_runtime_owner_and_keep_current_status ... ok
+test binary_restarts_after_worker_kill_and_replays_durable_outcome_without_dispatch ... ok
+test binary_cancels_registered_worker_before_fake_dispatch ... ok
+test binary_cancellation_before_publication_preserves_previous_latest ... ok
+
+test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.45s
+
+     Running tests/upload_contract.rs (sasoo/backend-rust/target/debug/deps/upload_contract-d4cc9034221170c2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/validation_input.rs (sasoo/backend-rust/target/debug/deps/validation_input-a97dd27ae1fef803)
+
+running 3 tests
+test approval_config_templates_are_canonical_and_hash_stable ... ok
+test validation_copy_is_distinct_from_synthetic_replay_and_hash_bound ... ok
+test gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+   Doc-tests sasoo_backend
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
