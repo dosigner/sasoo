@@ -64,6 +64,7 @@ pub struct RealDriver {
     text_hash: Hash256,
     single_attempt: bool,
     synthetic_pdf: Option<(std::path::PathBuf, Hash256)>,
+    validation_pdf: Option<ChainSource>,
 }
 fn phase_name(phase: AnalysisPhase) -> &'static str {
     use AnalysisPhase::*;
@@ -76,7 +77,7 @@ impl RealDriver {
         validate_chain_providers(&ctx.snapshot.snapshot().provider_roles)?;
         let doc = build_document_context_from_text(&full_text, None, "synthetic-text");
         let text_hash = Sha256::digest(full_text.as_bytes()).into();
-        Ok(Self {ctx, gateway, publisher, full_text, doc, visual, text_hash, single_attempt, synthetic_pdf:None})
+        Ok(Self {ctx, gateway, publisher, full_text, doc, visual, text_hash, single_attempt, synthetic_pdf:None, validation_pdf:None})
     }
     pub fn with_synthetic_pdf(mut self, path: std::path::PathBuf, visual_hash: Hash256) -> Result<Self> {
         if !path.is_absolute() || self.ctx.snapshot.snapshot().limits.get("synthetic_pdf_input") != Some(&1)
@@ -85,6 +86,26 @@ impl RealDriver {
             return Err(SasooError::InvalidInput("Synthetic PDF replay requires frozen OpenAI fixture settings".into()));
         }
         self.synthetic_pdf = Some((path, visual_hash));
+        Ok(self)
+    }
+    pub fn with_validation_pdf(mut self, source: ChainSource) -> Result<Self> {
+        let expected = self.ctx.document.source_sha256;
+        let provider = self.ctx.snapshot.snapshot().provider_roles.get("visual");
+        match &source {
+            ChainSource::OpenAiPdf {path,sha256} if provider == Some(&crate::types::ProviderId::OpenAi)
+                && path.is_absolute() && *sha256 == expected => {},
+            ChainSource::GeminiFile(file) if provider == Some(&crate::types::ProviderId::Gemini)
+                && file.source_sha256 == expected => {
+                    self.visual.contract["validation_pdf_input"] = json!(true);
+                },
+            _ => return Err(SasooError::InvalidInput("Validation PDF does not match the frozen source/provider".into())),
+        }
+        let pdf = &self.ctx.snapshot.snapshot().pdf_identity;
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        self.doc = build_document_context_from_text(&self.full_text,
+            Some(json!({"pdf_sha256":hex(&expected),"text_sha256":hex(&self.text_hash),"options_sha256":hex(&pdf.options_hash)})),
+            &format!("{}@{}",pdf.engine,pdf.engine_revision));
+        self.validation_pdf = Some(source);
         Ok(self)
     }
     pub fn finish_partial(&self, versions: &[crate::types::VersionId]) -> Result<()> {
@@ -116,10 +137,12 @@ impl RealDriver {
         chain_system_instruction(&persona, &get("research_context", ""), Some(&snapshot.focus), &level, &reader)
     }
     fn source(&self, chained: bool) -> StageSource {
-        let source = if let Some((path, _)) = &self.synthetic_pdf {
+        let source = if let Some(source) = &self.validation_pdf {
+            source.clone()
+        } else if let Some((path, _)) = &self.synthetic_pdf {
             ChainSource::OpenAiPdf { path:path.clone(), sha256:self.ctx.document.source_sha256 }
         } else { ChainSource::DocText(truncate_text(&self.full_text, OPENAI_DOC_TEXT_CHAR_LIMIT)) };
-        StageSource {source, pdf_sha256:self.synthetic_pdf.as_ref().map(|_| self.ctx.document.source_sha256.iter().map(|b| format!("{b:02x}")).collect()), chained}
+        StageSource {source, pdf_sha256:(self.synthetic_pdf.is_some() || self.validation_pdf.is_some()).then(|| self.ctx.document.source_sha256.iter().map(|b| format!("{b:02x}")).collect()), chained}
     }
     fn source_same(&self) -> bool {
         let roles = &self.ctx.snapshot.snapshot().provider_roles;

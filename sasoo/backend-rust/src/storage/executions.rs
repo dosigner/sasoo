@@ -4,6 +4,7 @@ use crate::{
     types::{ExecutionId, Hash256, PaperEpoch, PaperId, ProviderId, SecretRef},
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use serde_json::{Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) struct NewExecution {
@@ -64,5 +65,41 @@ pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution, preserve_pap
             if changed!=1 {return Err(SasooError::NotFound("Paper disappeared during acceptance".into()));}
         }
         tx.commit().map_err(db_sql_error)
+    }).await
+}
+
+/// Cancel only the execution the caller observed. A queued run has no child to collect.
+pub async fn cancel_execution(db: &Db, paper: PaperId, execution_id: &str) -> Result<Value> {
+    let requested = uuid::Uuid::parse_str(execution_id)
+        .map_err(|_| SasooError::InvalidInput("Invalid execution_id".into()))?.to_string();
+    let owner = db.owner_id()?.to_owned();
+    db.call(move |conn| {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let owned: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND owner_id=?1 AND quiescing=0)", [&owner], |r| r.get(0)).map_err(db_sql_error)?;
+        if !owned { return Err(SasooError::FenceLost("Analysis owner changed or shutdown began".into())); }
+        let current: Option<(String, String, bool)> = tx.query_row(
+            "SELECT e.execution_id,e.state,e.cancel_requested FROM runtime_paper_epochs p JOIN runtime_executions e ON e.execution_id=p.current_execution_id AND e.paper_id=p.paper_id AND e.paper_epoch=p.paper_epoch AND e.source_sha256=p.source_sha256 WHERE p.paper_id=?1",
+            [paper.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional().map_err(db_sql_error)?;
+        let Some((current_id, state, already_requested)) = current else { return Err(SasooError::NotFound("Current execution is missing".into())); };
+        if current_id != requested { return Err(SasooError::Conflict("Execution ID is stale".into())); }
+        let (next, cancel_requested) = match state.as_str() {
+            "queued" => {
+                let execution = tx.execute("UPDATE runtime_executions SET state='cancelled',cancel_requested=1 WHERE execution_id=?1 AND state='queued'", [&requested]).map_err(db_sql_error)?;
+                let run = tx.execute("UPDATE analysis_runs SET status='cancelled',cancel_requested=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE paper_id=?1 AND status='queued'", [paper.0]).map_err(db_sql_error)?;
+                if execution != 1 || run != 1 { return Err(SasooError::FenceLost("Queued analysis changed during cancellation".into())); }
+                tx.execute("UPDATE papers SET status='cancelled' WHERE id=?1 AND status='analyzing'", [paper.0]).map_err(db_sql_error)?;
+                ("cancelled", true)
+            }
+            "claimed" | "running" | "cancelling" => {
+                let execution = tx.execute("UPDATE runtime_executions SET state='cancelling',cancel_requested=1 WHERE execution_id=?1 AND state IN ('claimed','running','cancelling')", [&requested]).map_err(db_sql_error)?;
+                let run = tx.execute("UPDATE analysis_runs SET cancel_requested=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE paper_id=?1 AND status='running'", [paper.0]).map_err(db_sql_error)?;
+                if execution != 1 || run != 1 { return Err(SasooError::FenceLost("Active analysis changed during cancellation".into())); }
+                ("cancelling", true)
+            }
+            _ => (state.as_str(), already_requested),
+        };
+        tx.commit().map_err(db_sql_error)?;
+        Ok(json!({"paper_id":paper.0,"execution_id":requested,"runtime_state":next,"cancel_requested":cancel_requested}))
     }).await
 }

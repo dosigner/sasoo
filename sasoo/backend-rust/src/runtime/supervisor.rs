@@ -86,7 +86,7 @@ pub async fn spawn_claim(
     lease: &Lease,
     executable: &std::path::Path,
 ) -> std::result::Result<std::process::Child, SpawnError> {
-    spawn_inner(db, lease, executable, false).await
+    spawn_inner(db, lease, executable, false, None).await
 }
 
 pub async fn spawn_replay_claim(
@@ -94,7 +94,15 @@ pub async fn spawn_replay_claim(
     lease: &Lease,
     executable: &std::path::Path,
 ) -> std::result::Result<std::process::Child, SpawnError> {
-    spawn_inner(db, lease, executable, true).await
+    spawn_inner(db, lease, executable, true, None).await
+}
+
+/// Explicit entrypoint after a reviewed validation manifest is pinned.
+pub async fn spawn_validation_claim(
+    db: &Db, lease: &Lease, executable: &std::path::Path,
+    manifest_sha256: crate::types::Hash256,
+) -> std::result::Result<std::process::Child, SpawnError> {
+    spawn_inner(db, lease, executable, false, Some(manifest_sha256)).await
 }
 
 async fn spawn_inner(
@@ -102,6 +110,7 @@ async fn spawn_inner(
     lease: &Lease,
     executable: &std::path::Path,
     synthetic_replay: bool,
+    validation_manifest_sha256: Option<crate::types::Hash256>,
 ) -> std::result::Result<std::process::Child, SpawnError> {
     use super::{identity::WorkerIdentity, worker::StartRequest};
     use std::{
@@ -118,8 +127,10 @@ async fn spawn_inner(
             SpawnError::NotSpawned(SasooError::InvalidInput("Database root is missing".into()))
         })?
         .to_path_buf();
-    let root =
-        crate::http::papers::validate_isolated_root(&root).map_err(SpawnError::NotSpawned)?;
+    let root = if validation_manifest_sha256.is_some() {
+        crate::runtime::validation_input::validate_validation_root(&root)
+    } else { crate::http::papers::validate_isolated_root(&root) }
+        .map_err(SpawnError::NotSpawned)?;
     let scope = lease.scope.clone();
     let nonce = lease.claim_nonce;
     let boot_id = lease.boot_id.clone();
@@ -190,6 +201,7 @@ async fn spawn_inner(
         boot_id: lease.boot_id.clone(),
         identity: identity.clone(),
         synthetic_replay,
+        validation_manifest_sha256,
     };
     let mut wire = match serde_json::to_vec(&request) {
         Ok(wire) => wire,

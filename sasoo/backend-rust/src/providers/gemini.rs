@@ -18,9 +18,11 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::time::Duration;
 
 pub const INTERACTIONS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
 pub const UPLOAD_URL: &str = "https://generativelanguage.googleapis.com/upload/v1beta/files";
+pub const FILES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/files";
 /// Python caches an upload for 47 h; the server keeps files for 48 h.
 pub const FILE_TTL_MS: i64 = 47 * 3600 * 1000;
 
@@ -250,6 +252,37 @@ pub async fn upload_pdf(
         expires_at: Some(now_ms() + FILE_TTL_MS),
         source_sha256: *source_sha256,
     })
+}
+
+/// Check file readiness with a caller-frozen poll limit. Each GET is an
+/// external request and must be counted in the approved validation manifest.
+pub async fn poll_pdf_ready(
+    name: &str, max_polls: u32, interval: Duration,
+    transport: &dyn Transport, api_key: &SecretString,
+) -> Result<()> {
+    let id = name.strip_prefix("files/").ok_or_else(|| SasooError::InvalidInput("Gemini file name is invalid".into()))?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') || max_polls == 0 {
+        return Err(SasooError::InvalidInput("Gemini file poll name or limit is invalid".into()));
+    }
+    for poll in 0..max_polls {
+        let response = transport.send(HttpRequest {
+            method: "GET".into(), url: format!("{FILES_URL}/{id}"),
+            headers: vec![("x-goog-api-key".into(), api_key.expose_secret().to_owned())], body: vec![],
+        }).await?;
+        if !(200..300).contains(&response.status) {
+            return Err(SasooError::Incomplete(format!("Gemini file status failed: HTTP {}", response.status)));
+        }
+        let body: Json = serde_json::from_slice(&response.body)
+            .map_err(|_| SasooError::Incomplete("Gemini file status is invalid".into()))?;
+        match body.get("state").and_then(Json::as_str) {
+            Some("ACTIVE") => return Ok(()),
+            Some("PROCESSING") if poll + 1 < max_polls => tokio::time::sleep(interval).await,
+            Some("PROCESSING") => return Err(SasooError::Incomplete("Gemini file poll limit reached".into())),
+            Some("FAILED") => return Err(SasooError::Incomplete("Gemini file processing failed".into())),
+            _ => return Err(SasooError::Incomplete("Gemini file state is unknown".into())),
+        }
+    }
+    unreachable!()
 }
 
 fn header(headers: &[(String, String)], name: &str) -> Option<String> {

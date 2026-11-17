@@ -105,17 +105,22 @@ async fn run() -> Result<()> {
             } else {
                 None
             };
+            let library = analysis.as_ref().map(|service| {
+                sasoo_backend::http::library::LibraryReader::with_runtime(&root, service.clone())
+                    .map(Arc::new)
+            }).transpose()?;
             let state = ApiState {
                 api_token: env::var("SASOO_API_TOKEN").ok(),
                 shutdown_token: env::var("SASOO_SHUTDOWN_TOKEN").ok(),
                 production: env::var("SASOO_ENV").is_ok_and(|s| s == "production"),
                 library_path: root.join("library"),
                 shutdown_signal: Some(shutdown_tx),
-                library: None,
+                library,
                 paper_service,
                 #[cfg(feature = "pdf-xberg-native")]
                 pdf_candidate,
             };
+            let analysis_shutdown = analysis.clone();
             let app = match analysis {
                 Some(analysis) => build_analysis_router(state, analysis),
                 None => build_router(state),
@@ -126,7 +131,9 @@ async fn run() -> Result<()> {
                     let _ = shutdown_rx.changed().await;
                 })
                 .await
-                .map_err(SasooError::Io)
+                .map_err(SasooError::Io)?;
+            if let Some(analysis) = analysis_shutdown { analysis.wait_shutdown().await?; }
+            Ok(())
         }
     }
 }

@@ -87,7 +87,9 @@ impl PhaseExecutor for VisualExecutor {
             let (figures, tables) = (&self.snapshot.figures, &self.snapshot.tables);
             let contract = &self.snapshot.contract;
             let state = contract.get("visual_state").and_then(Json::as_str).unwrap_or("");
-            if !openai_pdf && (state != "ready" || (figures.is_empty() && tables.is_empty())) {
+            let validation_gemini_pdf = matches!(self.source, ChainSource::GeminiFile(_))
+                && contract.get("validation_pdf_input").and_then(Json::as_bool) == Some(true);
+            if !openai_pdf && !validation_gemini_pdf && (state != "ready" || (figures.is_empty() && tables.is_empty())) {
                 return self.partial(&choice, source_text);
             }
             let mut figure_desc = String::new();

@@ -6,6 +6,7 @@ use crate::{
     runtime::{
         accept::{AcceptInput, PdfPreparationReceipt},
         publish::AnalysisReader,
+        recovery::recover_owner,
         supervisor::{QueuePolicy, claim_next, spawn_replay_claim},
     },
     storage::{
@@ -152,20 +153,6 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
     Ok(fixtures)
 }
 
-fn owner_takeover(db: &Db) -> Result<()> {
-    let owner = db.owner_id()?.to_owned();
-    db.blocking_call(move |conn| {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
-        let unsafe_state: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_executions WHERE state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')) OR EXISTS(SELECT 1 FROM runtime_attempts WHERE state IN ('claimed','spawning','spawned','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')) OR EXISTS(SELECT 1 FROM runtime_requests WHERE state IN ('prepared','dispatched','outcome_unknown','recovery_unknown'))", [], |r| r.get(0)).map_err(db_sql_error)?;
-        if unsafe_state {
-            return Err(SasooError::Conflict("Synthetic runtime contains unresolved work; reconciliation is required".into()));
-        }
-        let changed = tx.execute("UPDATE runtime_server_state SET owner_id=?1 WHERE singleton=1 AND schema_revision=1 AND quiescing=0", [&owner]).map_err(db_sql_error)?;
-        if changed != 1 { return Err(SasooError::Conflict("Synthetic runtime is not ready for ownership".into())); }
-        tx.commit().map_err(db_sql_error)
-    })
-}
-
 fn prepare(db: &Db, fixtures: &HashMap<i64, Arc<Fixture>>, paper: PaperId) -> Result<AcceptInput> {
     let fixture = fixtures
         .get(&paper.0)
@@ -216,13 +203,15 @@ fn reconcile_child_exit(db: &Db, lease: &crate::runtime::supervisor::Lease) -> R
     let owner = db.owner_id()?.to_owned();
     db.blocking_call(move |conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
-        let running: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.current_attempt_id=?2 AND e.generation=?3 AND e.state IN ('running','cancelling') AND a.state='running' AND s.owner_id=?4 AND s.quiescing=0)",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner],|r|r.get(0)).map_err(db_sql_error)?;
-        if !running { return Ok(()); }
-        let unknown: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown'))",[scope.attempt_id.0.to_string()],|r|r.get(0)).map_err(db_sql_error)?;
-        let state = if unknown { "needs_reconciliation" } else { "recovery_pending" };
-        tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state='running'",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
-        tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+        let active: Option<(String, bool)> = tx.query_row("SELECT e.state,e.cancel_requested FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.current_attempt_id=?2 AND e.generation=?3 AND e.state IN ('claimed','running','cancelling') AND a.state IN ('claimed','spawning','spawned','running') AND s.owner_id=?4",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(db_sql_error)?;
+        let Some((_, cancelled)) = active else { return Ok(()); };
+        let (unknown, dispatched): (bool, bool) = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown')), EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",[scope.attempt_id.0.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+        let state = if unknown || dispatched { "needs_reconciliation" } else if cancelled { "cancelled" } else { "recovery_pending" };
+        tx.execute("UPDATE runtime_requests SET state='settled',terminal='incomplete' WHERE attempt_id=?1 AND state='prepared'",[scope.attempt_id.0.to_string()]).map_err(db_sql_error)?;
+        tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state IN ('claimed','spawning','spawned','running')",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+        tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('claimed','running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
         tx.execute("UPDATE analysis_runs SET status=?1 WHERE paper_id=?2 AND generation=?3 AND status='running'",params![state,scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
+        if state == "cancelled" { tx.execute("UPDATE papers SET status='cancelled' WHERE id=?1 AND status='analyzing'",[scope.paper_id.0]).map_err(db_sql_error)?; }
         tx.commit().map_err(db_sql_error)
     })
 }
@@ -293,7 +282,11 @@ pub fn open(
         owner_lock_path: root.join("owner.lock"),
     };
     let db = open_db(&paths, DbAccess::ServerOwner)?;
-    owner_takeover(&db)?;
+    let spool = child_dir(&root, "replay-spool", true)?;
+    let recovery = recover_owner(&db, &spool)?;
+    if recovery.replayed_outcomes != 0 || recovery.recovered_runs != 0 {
+        eprintln!("Synthetic recovery: {} outcomes, {} runs", recovery.replayed_outcomes, recovery.recovered_runs);
+    }
     let artifacts = child_dir(&root, "analysis-artifacts", true)?;
     child_dir(&artifacts, "staging", true)?;
     child_dir(&artifacts, "results", true)?;
@@ -303,14 +296,18 @@ pub fn open(
     let prepare_fixtures = fixtures.clone();
     let prepare = Arc::new(move |paper| prepare(&prepare_db, &prepare_fixtures, paper));
     let signal = notify.clone();
+    let (done_tx, done_rx) = watch::channel(false);
     let service =
-        AnalysisService::new(db.clone(), reader, prepare)?.with_synthetic_accept().with_supervisor(Arc::new(move |_| {
+        AnalysisService::new(db.clone(), reader, prepare)?.with_synthetic_accept().with_shutdown_done(done_rx).with_supervisor(Arc::new(move |_| {
             let signal = signal.clone();
             Box::pin(async move {
                 signal.notify_one();
             })
         }));
-    tokio::spawn(supervise(db, root, executable, fixtures, notify, shutdown));
+    tokio::spawn(async move {
+        supervise(db, root, executable, fixtures, notify, shutdown).await;
+        let _ = done_tx.send(true);
+    });
     Ok(Arc::new(service))
 }
 
@@ -333,7 +330,7 @@ async fn supervise(
         tokio::select! {
             _ = notify.notified() => {},
             _ = tokio::time::sleep(Duration::from_secs(1)) => {},
-            _ = shutdown.changed() => { if *shutdown.borrow() { break; } }
+            changed = shutdown.changed() => { if changed.is_err() || *shutdown.borrow() { break; } }
         }
         if *shutdown.borrow() {
             break;
@@ -361,6 +358,7 @@ async fn supervise(
                 eprintln!("Synthetic fixture preparation failed: {error}");
                 if let Err(error) = mark_unstarted(&db, &lease) {
                     eprintln!("Synthetic attempt reconciliation required: {error}");
+                    if let Err(error) = reconcile_child_exit(&db, &lease) { eprintln!("Synthetic attempt remains unresolved: {error}"); }
                 }
                 break;
             }
@@ -368,6 +366,7 @@ async fn supervise(
                 Ok(child) => child,
                 Err(error) => {
                     eprintln!("Synthetic spawn requires inspection: {error:?}");
+                    if let Err(error) = reconcile_child_exit(&db, &lease) { eprintln!("Synthetic spawn reconciliation required: {error}"); }
                     break;
                 }
             };
@@ -377,13 +376,30 @@ async fn supervise(
                 });
             }
             let mut stopping = false;
+            let mut cancel_sent = false;
+            let mut stop_at = None;
             loop {
                 match child.try_wait() {
                     Ok(Some(_)) => break,
                     Ok(None) => {}
                     Err(error) => {
                         eprintln!("Synthetic child status unavailable: {error}");
+                        let _ = child.kill();
+                        let _ = child.wait();
                         break;
+                    }
+                }
+                if stop_at.is_some_and(|at: std::time::Instant| at.elapsed() > Duration::from_secs(3)) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break;
+                }
+                if !cancel_sent {
+                    let execution = lease.scope.execution_id.0.to_string();
+                    match db.call(move |conn| conn.query_row("SELECT cancel_requested FROM runtime_executions WHERE execution_id=?1", [execution], |r| r.get::<_, bool>(0)).map_err(db_sql_error)).await {
+                        Ok(true) => { cancel_sent = true; stop_at = Some(std::time::Instant::now()); drop(child.stdin.take()); }
+                        Ok(false) => {}
+                        Err(error) => eprintln!("Synthetic cancellation check failed: {error}"),
                     }
                 }
                 tokio::select! {
@@ -391,6 +407,8 @@ async fn supervise(
                     changed = shutdown.changed(), if !stopping => {
                         if changed.is_err() || *shutdown.borrow() {
                             stopping = true;
+                            if let Err(error) = quiesce(&db).await { eprintln!("Synthetic shutdown fence failed: {error}"); }
+                            stop_at = Some(std::time::Instant::now());
                             drop(child.stdin.take());
                         }
                     }
@@ -404,4 +422,14 @@ async fn supervise(
             }
         }
     }
+    if let Err(error) = quiesce(&db).await { eprintln!("Synthetic shutdown fence failed: {error}"); }
+}
+
+async fn quiesce(db: &Db) -> Result<()> {
+    let owner = db.owner_id()?.to_owned();
+    db.call(move |conn| {
+        let changed = conn.execute("UPDATE runtime_server_state SET quiescing=1 WHERE singleton=1 AND owner_id=?1", [owner]).map_err(db_sql_error)?;
+        if changed != 1 { return Err(SasooError::FenceLost("Shutdown lost server ownership".into())); }
+        Ok(())
+    }).await
 }

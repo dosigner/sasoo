@@ -19,13 +19,15 @@ pub struct ReplayInput {
     pub full_text: String,
     pub text_sha256: Hash256,
     pub single_attempt: bool,
+    pub pre_dispatch_delay_ms: u64,
+    pub pre_publication_delay_ms: u64,
     pub pdf_path: Option<PathBuf>,
     pub visual: Option<(VisualSnapshot, Hash256)>,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ReplayOptions { single_attempt: bool, #[serde(default)] pdf_input: bool }
+struct ReplayOptions { single_attempt: bool, #[serde(default)] pdf_input: bool, #[serde(default)] pre_dispatch_delay_ms: u64, #[serde(default)] pre_publication_delay_ms: u64 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +46,8 @@ struct RecordedResponse {
     request_sha256: String,
     status: u16,
     body: String,
+    #[serde(default)]
+    delay_ms: u64,
 }
 
 pub struct ReplayTransport(Mutex<HashMap<String, RecordedResponse>>);
@@ -68,6 +72,7 @@ impl ReplayTransport {
             if entry.request_sha256.len() != 64
                 || !entry.request_sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
                 || !(100..=599).contains(&entry.status)
+                || entry.delay_ms > 5_000
                 || responses.insert(entry.request_sha256.clone(), entry).is_some()
             {
                 return Err(SasooError::InvalidInput("Invalid or duplicate synthetic request key".into()));
@@ -90,6 +95,7 @@ impl Transport for ReplayTransport {
             let key = Sha256::digest(&req.body).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
             let entry = self.0.lock().map_err(|_| SasooError::Internal("Replay lock failed".into()))?
                 .remove(&key).ok_or_else(|| SasooError::Incomplete("No unused synthetic response matches this request".into()))?;
+            if entry.delay_ms != 0 { tokio::time::sleep(std::time::Duration::from_millis(entry.delay_ms)).await; }
             Ok(HttpResponse { status: entry.status, headers: vec![], body: entry.body.into_bytes() })
         })
     }
@@ -170,6 +176,9 @@ pub fn load_replay_input(db: &Db, root: &Path, scope: &CommitScope, owner: &str,
     if options.as_ref().is_some_and(|option| option.pdf_input != pdf_input) || (pdf_input && options.is_none()) {
         return Err(SasooError::Incomplete("Replay PDF option differs from the frozen configuration".into()));
     }
+    if options.as_ref().is_some_and(|option| option.pre_dispatch_delay_ms > 5_000 || option.pre_publication_delay_ms > 5_000) {
+        return Err(SasooError::InvalidInput("Synthetic replay delay is too long".into()));
+    }
     let source = bounded_file(&dir, "source.pdf", 128 * 1024 * 1024)?;
     let text_bytes = bounded_file(&dir, "full_text.txt", 32 * 1024 * 1024)?;
     let full_text = String::from_utf8(text_bytes).map_err(|_| SasooError::InvalidInput("Synthetic text must be UTF-8".into()))?;
@@ -211,6 +220,8 @@ pub fn load_replay_input(db: &Db, root: &Path, scope: &CommitScope, owner: &str,
         full_text,
         text_sha256,
         single_attempt,
+        pre_dispatch_delay_ms: options.as_ref().map_or(0, |option| option.pre_dispatch_delay_ms),
+        pre_publication_delay_ms: options.as_ref().map_or(0, |option| option.pre_publication_delay_ms),
         pdf_path: pdf_input.then(|| dir.join("source.pdf")),
         visual,
     })

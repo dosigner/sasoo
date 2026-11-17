@@ -2,6 +2,7 @@
 use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
 
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
@@ -31,6 +32,7 @@ pub struct LibraryReader {
     pub(crate) db: Db,
     pub(crate) root: PathBuf,
     pub assets: AssetService,
+    pub(crate) runtime: Option<Arc<super::analysis::AnalysisService>>,
 }
 
 impl LibraryReader {
@@ -70,7 +72,20 @@ impl LibraryReader {
             search_roots: vec![library],
             access: AssetAccess::default(),
         };
-        Ok(Self { db, root, assets })
+        Ok(Self { db, root, assets, runtime: None })
+    }
+
+    pub fn with_runtime(root: &Path, runtime: Arc<super::analysis::AnalysisService>) -> Result<Self> {
+        let root = super::papers::validate_isolated_root(root)?;
+        let db = runtime.db().clone();
+        let library = root.join("library").canonicalize()?;
+        if db.access() != DbAccess::ServerOwner || db.path() != root.join("sasoo.db")
+            || library.parent() != Some(root.as_path())
+        {
+            return Err(SasooError::Forbidden("Runtime library must share its isolated DB owner".into()));
+        }
+        let assets = AssetService { db: db.clone(), search_roots: vec![library], access: AssetAccess::default() };
+        Ok(Self { db, root, assets, runtime: Some(runtime) })
     }
 
     pub(crate) fn paper_row(&self, id: PaperId) -> Result<Map<String, Value>> {
@@ -165,8 +180,15 @@ impl LibraryReader {
         let mut service = self.service();
         service.observations.insert(id, self.observation(&row)?);
         let mut dto = service.present(row)?;
-        dto.fields.insert("read_only".into(), json!(true));
-        if dto.fields["status"] == "analyzing" {
+        dto.fields.insert("read_only".into(), json!(self.runtime.is_none()));
+        if let Some(runtime) = &self.runtime {
+            let status = runtime.status(PaperId(id))?;
+            dto.fields.insert("status".into(), if status["overall_status"] == "running" { json!("analyzing") } else { status["overall_status"].clone() });
+            dto.fields.insert("runtime_state".into(), status["runtime_state"].clone());
+            dto.fields.insert("backend_mode".into(), json!("rust-synthetic"));
+            dto.fields.insert("generation_supported".into(), json!(false));
+            dto.fields.insert("mutation_supported".into(), json!(false));
+        } else if dto.fields["status"] == "analyzing" {
             dto.fields.insert("saved_status".into(), json!("analyzing"));
             dto.fields.insert("status".into(), json!("pending"));
         }
@@ -175,7 +197,8 @@ impl LibraryReader {
 
     pub fn papers(&self, query: PaperQuery) -> Result<Value> {
         let (rows, total, completed, page, page_size) =
-            super::papers::legacy_snapshot_rows(&self.db, query)?;
+            if self.runtime.is_some() { super::papers::runtime_snapshot_rows(&self.db, query)? }
+            else { super::papers::legacy_snapshot_rows(&self.db, query)? };
         let papers = rows
             .into_iter()
             .map(|row| self.present(row))
@@ -210,6 +233,7 @@ impl LibraryReader {
                 &mut secrets.gemini_unreadable,
             ),
         ] {
+            if self.runtime.is_some() { continue; }
             let stored = rows.get(name).map(String::as_str).unwrap_or("");
             *unreadable = stored.starts_with("enc:v1:");
             if !stored.is_empty() && !stored.starts_with("enc:v1:") {
@@ -222,7 +246,44 @@ impl LibraryReader {
         let mut value = serde_json::to_value(dto)
             .map_err(|_| SasooError::Internal("Cannot encode settings".into()))?;
         value["credentials_access"] = json!("disabled_read_only");
+        if self.runtime.is_some() {
+            value["backend_mode"] = json!("rust-synthetic");
+            value["generation_supported"] = json!(false);
+            value["mutation_supported"] = json!(false);
+            value["auto_analyze"] = json!(false);
+        }
         Ok(value)
+    }
+
+    fn agents(&self) -> Result<Value> {
+        if self.runtime.is_none() {
+            return Err(SasooError::Unsupported("Agent catalog is not connected in legacy preview".into()));
+        }
+        let base = self.root.join("synthetic/papers");
+        let mut agents = BTreeMap::new();
+        for entry in std::fs::read_dir(&base)? {
+            let path = entry?.path();
+            let value = read_json(&base, &path.join("config.json"))?;
+            let input: crate::analysis::config::ConfigInput = serde_json::from_value(value)
+                .map_err(|_| SasooError::Incomplete("Invalid frozen agent catalog".into()))?;
+            let config = crate::analysis::config::resolve_config(&input)?;
+            for agent in &config.snapshot().frozen_agent_catalog {
+                let profile = crate::analysis::agents::parse_agent_md(&agent.raw_md)?;
+                agents.insert(agent.name.clone(), json!({"name":agent.name,"display_name":agent.name,"display_name_ko":agent.name,"personality":profile.personality,"quote":"","color":"#64748b","domain":profile.domain,"domain_display":profile.domain,"domain_display_ko":profile.domain,"keywords":agent.keywords,"weighted_keywords":[],"recipe_parameters":[],"model":config.snapshot().models.get("screening"),"enabled":agent.enabled,"builtin":false,"prompts":profile.prompts}));
+            }
+        }
+        Ok(json!(agents.into_values().collect::<Vec<_>>()))
+    }
+
+    fn cost_summary(&self) -> Result<Value> {
+        if self.runtime.is_none() {
+            return Err(SasooError::Unsupported("Runtime cost accounting is not connected".into()));
+        }
+        let (papers, requests): (i64, i64) = self.db.blocking_call(|conn| {
+            conn.query_row("SELECT (SELECT COUNT(*) FROM papers),(SELECT COUNT(*) FROM runtime_requests)", [], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)
+        })?;
+        // Stage estimates are not provider bills; keep unverified requests visible.
+        Ok(json!({"accounting_state":if requests == 0 {"known_empty"} else {"unknown"},"monthly_costs":[],"per_paper_costs":[],"by_model":[],"current_month":{"month":"","cost_usd":if requests == 0 { Some(0) } else { None },"known_cost_usd":0,"unknown_cost_count":requests,"tokens_in":if requests == 0 { Some(0) } else { None },"tokens_out":if requests == 0 { Some(0) } else { None },"papers_analyzed":0},"totals":{"total_papers":papers,"total_cost_usd":if requests == 0 { Some(0) } else { None },"known_cost_usd":0,"unknown_cost_count":requests,"avg_cost_per_paper":0,"total_tokens_in":if requests == 0 { Some(0) } else { None },"total_tokens_out":if requests == 0 { Some(0) } else { None }},"efficiency":{"phase_call_counts":{},"estimated_cached_calls_saved":0,"estimated_cached_cost_usd_saved":0,"uncertain_table_repair_calls":0,"review_required_tables":0}}))
     }
 
     fn rows(
@@ -320,6 +381,26 @@ impl LibraryReader {
 
     pub fn analysis(&self, id: PaperId, resource: &str) -> Result<Value> {
         let paper = self.paper_row(id)?;
+        if let Some(runtime) = &self.runtime {
+            if matches!(resource, "recipe" | "synthesis" | "visualizations") {
+                let response = runtime.results(id)?;
+                if resource == "visualizations" {
+                    return Ok(json!({"paper_id":id.0,"total_count":0,"items":[],"status":"unsupported"}));
+                }
+                let mut current = response["current_results"][resource].clone();
+                if current.is_null() || current["skipped"] == true {
+                    return Err(SasooError::NotFound("No result for the current execution".into()));
+                }
+                if resource == "recipe" {
+                    return Ok(json!({"paper_id":id.0,"recipe":current,"model_used":null,"created_at":null}));
+                }
+                current["paper_id"] = json!(id.0);
+                current["model_used"] = Value::Null;
+                current["cost_usd"] = Value::Null;
+                current["created_at"] = Value::Null;
+                return Ok(current);
+            }
+        }
         if resource == "discussion" {
             let messages = discussion::list_messages(&self.db, id)?;
             let reset = messages
@@ -607,12 +688,19 @@ pub(crate) async fn dispatch(
     }
     let path = path.to_owned();
     let query = query.to_owned();
+    let mode = if reader.runtime.is_some() { "rust-synthetic" } else { "read-only" };
     let response = tokio::task::spawn_blocking(move || {
         if path == "/api/papers" {
             return reader.papers(paper_query(&query)?);
         }
         if path == "/api/settings" {
             return reader.settings();
+        }
+        if path == "/api/settings/cost" {
+            return reader.cost_summary();
+        }
+        if path == "/api/agents" {
+            return reader.agents();
         }
         let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
         if parts.len() == 3 && parts[1] == "papers" {
@@ -633,7 +721,7 @@ pub(crate) async fn dispatch(
     };
     response.headers_mut().insert(
         "x-sasoo-backend-mode",
-        HeaderValue::from_static("read-only"),
+        HeaderValue::from_static(mode),
     );
     Some(response)
 }

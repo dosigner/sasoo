@@ -463,7 +463,7 @@ impl PhaseExecutor for CitationExecutor {
                 let schema = legacy_schema("citation")?;
                 let spec = NewRequestSpec {
                     provider: choice.provider,
-                    single_attempt: false,
+                    single_attempt: ctx.snapshot.snapshot().limits.get("single_attempt") == Some(&1),
                     model: choice.model.clone(),
                     input: ProviderInput {
                         parts: vec![InputPart::Text(citation_prompt(&local, &top_refs, &self.citation_body))],

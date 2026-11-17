@@ -11,12 +11,15 @@ use crate::{
     types::{PaperId, VersionId},
 };
 use axum::{
+    body::{Body, to_bytes},
+    extract::Request,
     Json,
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
 };
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 const PHASES: [&str; 5] = ["screening", "citation", "visual", "recipe", "deep_dive"];
 const RESULT_PHASES: [&str; 6] = [
@@ -43,6 +46,7 @@ pub struct AnalysisService {
     reader: AnalysisReader,
     prepare: Arc<dyn Fn(PaperId) -> Result<AcceptInput> + Send + Sync>,
     synthetic_accept: bool,
+    shutdown_done: Option<watch::Receiver<bool>>,
     supervisor: Option<
         Arc<
             dyn Fn(AcceptedRun) -> crate::providers::transport::BoxFuture<'static, ()>
@@ -53,6 +57,26 @@ pub struct AnalysisService {
 }
 
 impl AnalysisService {
+    pub fn db(&self) -> &Db { &self.db }
+
+    pub fn status(&self, paper: PaperId) -> Result<Value> {
+        self.snapshot(paper).map(|(status, _)| status)
+    }
+
+    pub async fn wait_shutdown(&self) -> Result<()> {
+        if let Some(mut done) = self.shutdown_done.clone() {
+            while !*done.borrow() {
+                done.changed().await.map_err(|_| SasooError::Incomplete("Runtime supervisor stopped before cleanup".into()))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn with_shutdown_done(mut self, done: watch::Receiver<bool>) -> Self {
+        self.shutdown_done = Some(done);
+        self
+    }
+
     /// The caller must provide prepared inputs and run a supervisor for the queue.
     pub fn new(
         db: Db,
@@ -74,6 +98,7 @@ impl AnalysisService {
             reader,
             prepare,
             synthetic_accept: false,
+            shutdown_done: None,
             supervisor: None,
         })
     }
@@ -370,12 +395,12 @@ impl AnalysisService {
         let progress = (settled as f64 * 100.0 / CHECK_PHASES.len() as f64)
             .min(if overall == "completed" { 100.0 } else { 99.0 });
         Ok((
-            json!({"paper_id":paper.0,"overall_status":overall,"runtime_state":state,"analysis_core_status":if core_completed { "completed" } else { "incomplete" },"completion_scope":if core_completed { Some("analysis_core") } else { None },"phases":phases,"completion_checks":checks,"progress_pct":progress,"current_phase":null,"total_cost_usd":if usage_unknown { None } else { Some(cost) },"total_tokens_in":if usage_unknown { None } else { Some(tin) },"total_tokens_out":if usage_unknown { None } else { Some(tout) },"usage_unknown":usage_unknown}),
+            json!({"paper_id":paper.0,"execution_id":execution,"overall_status":overall,"runtime_state":state,"saved_visuals_supported":self.synthetic_accept,"analysis_core_status":if core_completed { "completed" } else { "incomplete" },"completion_scope":if core_completed { Some("analysis_core") } else { None },"phases":phases,"completion_checks":checks,"progress_pct":progress,"current_phase":null,"total_cost_usd":if usage_unknown { None } else { Some(cost) },"total_tokens_in":if usage_unknown { None } else { Some(tin) },"total_tokens_out":if usage_unknown { None } else { Some(tout) },"usage_unknown":usage_unknown}),
             rows,
         ))
     }
 
-    fn results(&self, paper: PaperId) -> Result<Value> {
+    pub fn results(&self, paper: PaperId) -> Result<Value> {
         let (status, rows) = self.snapshot(paper)?;
         let mut result = serde_json::Map::new();
         result.insert("paper_id".into(), paper.0.into());
@@ -441,11 +466,11 @@ fn error_response(error: SasooError) -> Response {
 pub(crate) async fn dispatch(
     service: Arc<AnalysisService>,
     path: &str,
-    method: &Method,
+    req: &mut Request,
 ) -> Option<Response> {
     let rest = path.strip_prefix("/api/analysis/")?;
     let (id, action) = rest.split_once('/')?;
-    if !matches!(action, "run" | "status" | "results") {
+    if !matches!(action, "run" | "status" | "results" | "cancel") {
         return None;
     }
     let id = match id.parse::<i64>() {
@@ -456,13 +481,27 @@ pub(crate) async fn dispatch(
             )));
         }
     };
-    let result = match (method, action) {
+    let result = match (req.method(), action) {
         (&Method::POST, "run") => service
             .run(id)
             .await
             .map(|v| (StatusCode::ACCEPTED, Json(v)).into_response()),
-        (&Method::GET, "status") => service.snapshot(id).map(|(v, _)| Json(v).into_response()),
+        (&Method::GET, "status") => service.status(id).map(|v| Json(v).into_response()),
         (&Method::GET, "results") => service.results(id).map(|v| Json(v).into_response()),
+        (&Method::POST, "cancel") => {
+            let body = std::mem::replace(req.body_mut(), Body::empty());
+            let bytes = match to_bytes(body, 1024).await {
+                Ok(bytes) => bytes,
+                Err(_) => return Some(error_response(SasooError::InvalidInput("Invalid cancel request size".into()))),
+            };
+            let execution: Option<String> = serde_json::from_slice::<Value>(&bytes).ok()
+                .and_then(|value| value.get("execution_id").and_then(Value::as_str).map(str::to_owned));
+            let Some(execution) = execution else {
+                return Some(error_response(SasooError::InvalidInput("Cancel requires execution_id".into())));
+            };
+            crate::storage::executions::cancel_execution(&service.db, id, &execution).await
+                .map(|v| Json(v).into_response())
+        }
         _ => return None,
     };
     Some(result.unwrap_or_else(error_response))

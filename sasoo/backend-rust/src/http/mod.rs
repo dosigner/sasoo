@@ -274,7 +274,7 @@ async fn boundary(State(state): State<ApiState>, req: Request, next: Next) -> Re
     }
     with_cors(next.run(req).await, origin.as_deref())
 }
-async fn dispatch(State(state): State<ApiState>, req: Request) -> Response {
+async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
     let path = decoded_path(&req);
     let Some(methods) = methods_for(&path) else {
         let trimmed = path.trim_end_matches('/');
@@ -304,8 +304,8 @@ async fn dispatch(State(state): State<ApiState>, req: Request) -> Response {
             .insert("allow", HeaderValue::from_str(&methods.join(", ")).unwrap());
         return response;
     }
-    if let Some(service) = req.extensions().get::<Arc<analysis::AnalysisService>>() {
-        if let Some(response) = analysis::dispatch(service.clone(), &path, req.method()).await {
+    if let Some(service) = req.extensions().get::<Arc<analysis::AnalysisService>>().cloned() {
+        if let Some(response) = analysis::dispatch(service, &path, &mut req).await {
             return response;
         }
     }

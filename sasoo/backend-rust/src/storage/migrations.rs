@@ -234,11 +234,10 @@ pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
         .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
     // A Rust owner lock cannot attest that the legacy Python owner has stopped.
     if std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
-        .ok()
-        .as_deref()
-        != Some(ISOLATION_MARKER)
+        .ok().as_deref() != Some(ISOLATION_MARKER)
+        && crate::runtime::validation_input::validate_validation_root(root).is_err()
     {
-        return Err(SasooError::Forbidden("Live backup/migration requires D03 frozen-writes evidence; this milestone accepts synthetic fixtures only".into()));
+        return Err(SasooError::Forbidden("Backup/migration requires an isolated synthetic or validation root; live roots need frozen-writes evidence".into()));
     }
     let parent = destination
         .parent()

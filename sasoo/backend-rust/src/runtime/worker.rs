@@ -7,6 +7,7 @@ use crate::{
         paths::RuntimePaths,
     },
     types::CommitScope,
+    types::Hash256,
 };
 use serde::{Deserialize, Serialize};
 use rusqlite::{params, TransactionBehavior};
@@ -26,6 +27,8 @@ pub(crate) struct StartRequest {
     pub identity: WorkerIdentity,
     #[serde(default)]
     pub synthetic_replay: bool,
+    #[serde(default)]
+    pub validation_manifest_sha256: Option<Hash256>,
 }
 
 pub fn child_main() -> Result<()> {
@@ -38,7 +41,12 @@ pub fn child_main() -> Result<()> {
     }
     let request: StartRequest = serde_json::from_str(&line)
         .map_err(|_| SasooError::InvalidInput("Invalid worker start message".into()))?;
-    let root = validate_isolated_root(&request.root)?;
+    if request.synthetic_replay && request.validation_manifest_sha256.is_some() {
+        return Err(SasooError::InvalidInput("Synthetic replay and provider validation are separate modes".into()));
+    }
+    let root = if request.validation_manifest_sha256.is_some() {
+        crate::runtime::validation_input::validate_validation_root(&request.root)?
+    } else { validate_isolated_root(&request.root)? };
     let paths = RuntimePaths {
         app_data_root: root.clone(),
         db_path: root.join("sasoo.db"),
@@ -64,6 +72,10 @@ pub fn child_main() -> Result<()> {
         drop(stdin);
         return run_synthetic(db, root, request);
     }
+    if let Some(manifest_hash) = request.validation_manifest_sha256 {
+        drop(stdin);
+        return run_validation(db, root, request, manifest_hash);
+    }
     // shortcut: the analysis graph is not connected, stop on owner EOF until worker execution is wired.
     let mut remaining = [0u8; 1];
     while stdin.read(&mut remaining)? != 0 {}
@@ -79,6 +91,65 @@ pub fn child_main() -> Result<()> {
         Ok(())
     })?;
     Ok(())
+}
+
+fn run_validation(db: crate::storage::db::Db, root: PathBuf, request: StartRequest, manifest_hash: Hash256) -> Result<()> {
+    let result = run_validation_inner(&db, &root, &request, manifest_hash);
+    if let Err(error) = &result { finish_replay(&db, &request, error)?; }
+    result
+}
+
+fn run_validation_inner(db: &crate::storage::db::Db, root: &std::path::Path, request: &StartRequest, manifest_hash: Hash256) -> Result<()> {
+    use crate::{analysis::{pipeline::run_pipeline, pipeline_driver::RealDriver, stage::ChainSource},
+        providers::{gemini, transport::HttpsTransport}, runtime::{gateway::{GeminiFilesTransport, LedgerGateway}, ledger::Ledger, publish::AnalysisPublisher, validation_input::load_validation_input},
+        storage::credentials::{CredentialManager, OsKeyStore}, types::ProviderId};
+    use std::{collections::HashMap, sync::Arc, time::Duration};
+    let input = load_validation_input(db, root, &request.scope, &request.identity.owner_id, request.identity.instance_id, manifest_hash)?;
+    let cancel = input.context.cancel.clone();
+    let owner_cancel = cancel.clone();
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin().lock();
+        let mut buf = [0u8; 1];
+        loop { match stdin.read(&mut buf) { Ok(0) | Err(_) => { owner_cancel.cancel(); break; }, Ok(_) => {} } }
+    });
+    let provider = input.budget.provider;
+    let reference = input.context.snapshot.snapshot().secret_refs.iter().find(|r| r.provider == provider)
+        .ok_or_else(|| SasooError::CredentialUnavailable("Frozen credential reference is missing".into()))?;
+    // A credential is opened only in the explicit validation worker, after all input hashes match.
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    if credentials.epoch(provider)? != reference.epoch {
+        return Err(SasooError::CredentialUnavailable("Frozen credential epoch changed".into()));
+    }
+    let key = credentials.read_secret(provider)?.ok_or_else(|| SasooError::CredentialUnavailable("Approved provider credential is unavailable".into()))?;
+    let transport = Arc::new(HttpsTransport::new()?);
+    let ledger = Arc::new(Ledger::open(db.clone(), isolated_child_dir(root,"validation-spool")?)?);
+    let gateway = Arc::new(LedgerGateway {ledger,scope:request.scope.clone(),transport:transport.clone(),keys:HashMap::from([(provider,key.clone())]),
+        cancel:cancel.clone(),owner_id:request.identity.owner_id.clone(),worker_instance_id:request.identity.instance_id,live_budget:Some(input.budget.clone())});
+    let source = match provider {
+        ProviderId::OpenAi => ChainSource::OpenAiPdf {path:input.pdf_path.clone(),sha256:input.budget.source_sha256},
+        ProviderId::Gemini => {
+            let files = GeminiFilesTransport::new(gateway.clone(),input.max_upload_requests,input.max_poll_requests)?;
+            let file = tokio::runtime::Runtime::new()?.block_on(async {
+                let file = gemini::upload_pdf(&input.pdf_path,&input.budget.source_sha256,&files,&key).await?;
+                let id = file.uri.rsplit("/files/").next().filter(|_| file.uri.contains("/files/"))
+                    .or_else(|| file.uri.strip_prefix("files/"))
+                    .ok_or_else(|| SasooError::Incomplete("Gemini uploaded file URI has no file identity".into()))?;
+                gemini::poll_pdf_ready(&format!("files/{id}"),input.max_poll_requests,Duration::from_secs(5),&files,&key).await?;
+                Ok::<_,SasooError>(file)
+            })?;
+            ChainSource::GeminiFile(file)
+        }
+    };
+    let publisher = AnalysisPublisher::open(db.clone(),isolated_child_dir(root,"analysis-artifacts")?,request.identity.owner_id.clone(),request.identity.instance_id)?;
+    let driver = RealDriver::new(input.context,gateway,publisher,input.full_text,input.visual,true)?.with_validation_pdf(source)?;
+    let result = tokio::runtime::Runtime::new()?.block_on(run_pipeline(&driver,&cancel,true,true))?;
+    if cancel.is_cancelled() { return Err(SasooError::Conflict("Analysis cancellation was requested".into())); }
+    let attempt = request.scope.attempt_id.0.to_string();
+    let unresolved: bool = db.blocking_call(move |conn| conn.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('dispatched','outcome_unknown','recovery_unknown'))",[&attempt],|r| r.get(0)).map_err(crate::storage::db::db_sql_error))?;
+    if unresolved { return Err(SasooError::OutcomeUnknown("Provider validation has unresolved requests".into())); }
+    let versions = result.stages.iter().map(|stage| stage.version_id).collect::<Vec<_>>();
+    // Full core completion currently verifies synthetic visual provenance only.
+    driver.finish_partial(&versions)
 }
 
 fn run_synthetic(db: crate::storage::db::Db, root: PathBuf, request: StartRequest) -> Result<()> {
@@ -110,12 +181,17 @@ fn run_synthetic_inner(db: &crate::storage::db::Db, root: &std::path::Path, requ
             }
         }
     });
+    if input.pre_dispatch_delay_ms != 0 {
+        std::thread::sleep(std::time::Duration::from_millis(input.pre_dispatch_delay_ms));
+        if cancel.is_cancelled() { return Err(SasooError::Conflict("Analysis cancellation was requested".into())); }
+    }
     let transport = Arc::new(ReplayTransport::open(root, &request.scope)?);
     let ledger = Arc::new(Ledger::open(db.clone(), isolated_child_dir(root, "replay-spool")?)?);
     let gateway = Arc::new(LedgerGateway {
         ledger, scope: request.scope.clone(), transport: transport.clone(),
         keys: HashMap::from([(ProviderId::OpenAi, SecretString::from("synthetic")), (ProviderId::Gemini, SecretString::from("synthetic"))]),
         cancel: cancel.clone(), owner_id: request.identity.owner_id.clone(), worker_instance_id: request.identity.instance_id,
+        live_budget: None,
     });
     let publisher = AnalysisPublisher::open(db.clone(), isolated_child_dir(root, "analysis-artifacts")?, request.identity.owner_id.clone(), request.identity.instance_id)?;
     let roles = &input.context.snapshot.snapshot().provider_roles;
@@ -126,6 +202,7 @@ fn run_synthetic_inner(db: &crate::storage::db::Db, root: &std::path::Path, requ
         None => (VisualSnapshot { contract: serde_json::json!({"visual_state":"unavailable"}), figures: vec![], tables: vec![] }, None),
     };
     let full_pdf_fixture = input.pdf_path.is_some() && visual_hash.is_some();
+    let pre_publication_delay_ms = input.pre_publication_delay_ms;
     let mut driver = RealDriver::new(input.context, gateway, publisher, input.full_text, visual, input.single_attempt)?;
     if let (Some(path), Some(hash)) = (input.pdf_path, visual_hash) {
         driver = driver.with_synthetic_pdf(path, hash)?;
@@ -134,6 +211,7 @@ fn run_synthetic_inner(db: &crate::storage::db::Db, root: &std::path::Path, requ
     execution.and_then(|result| {
         if result.visualization_supported { return Err(SasooError::Incomplete("Unexpected visualization replay support".into())); }
         transport.assert_exhausted()?;
+        if pre_publication_delay_ms != 0 { std::thread::sleep(std::time::Duration::from_millis(pre_publication_delay_ms)); }
         if cancel.is_cancelled() { return Err(SasooError::Conflict("Analysis cancellation was requested".into())); }
         let attempt = request.scope.attempt_id.0.to_string();
         let unresolved: bool = db.blocking_call(move |conn| {
@@ -181,6 +259,8 @@ fn finish_replay(db: &crate::storage::db::Db, request: &StartRequest, error: &Sa
         let cancelled: Option<bool> = tx.query_row("SELECT e.cancel_requested OR ar.cancel_requested FROM runtime_executions e JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id AND a.execution_id=e.execution_id AND a.generation=e.generation JOIN analysis_runs ar ON ar.paper_id=e.paper_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.paper_id=?1 AND e.execution_id=?2 AND e.current_attempt_id=?3 AND e.generation=?4 AND e.state IN ('running','cancelling') AND a.state='running' AND ar.status='running' AND ar.generation=e.generation AND ar.pid=?5 AND s.owner_id=?6 AND s.quiescing=0 AND CASE WHEN json_valid(a.worker_identity_json) THEN json_extract(a.worker_identity_json,'$.owner_id')=?6 AND json_extract(a.worker_identity_json,'$.pid')=?5 AND json_extract(a.worker_identity_json,'$.instance_id')=?7 ELSE 0 END AND NOT EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id)",params![scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,pid,owner,instance],|r| r.get(0)).optional().map_err(crate::storage::db::db_sql_error)?;
         let cancelled = cancelled.ok_or_else(|| SasooError::FenceLost("Replay completion lost its worker fence".into()))?;
         if fence_lost && !cancelled { return Err(SasooError::FenceLost("Replay completion lost its worker fence".into())); }
+        // The supervisor owns the child until wait confirms exit.
+        if cancelled { return tx.commit().map_err(crate::storage::db::db_sql_error); }
         let (unknown, dispatched): (bool,bool) = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown')), EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",[scope.attempt_id.0.to_string()],|r| Ok((r.get(0)?,r.get(1)?))).map_err(crate::storage::db::db_sql_error)?;
         let state = if unknown { "needs_reconciliation" } else if dispatched { "recovery_pending" } else if cancelled { "cancelled" } else if known_failure { "failed" } else { "recovery_pending" };
         tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state='running'",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(crate::storage::db::db_sql_error)?;
@@ -225,7 +305,7 @@ mod tests {
             c.execute("UPDATE analysis_runs SET pid=?1", [std::process::id()]).unwrap();
             Ok(())
         }).unwrap();
-        let request = super::StartRequest { root, scope:lease.scope, claim_nonce:lease.claim_nonce, boot_id:lease.boot_id, identity, synthetic_replay:true };
+        let request = super::StartRequest { root, scope:lease.scope, claim_nonce:lease.claim_nonce, boot_id:lease.boot_id, identity, synthetic_replay:true, validation_manifest_sha256:None };
         (dir, db, request)
     }
 
@@ -238,7 +318,7 @@ mod tests {
         let (_dir, db, request) = running();
         db.blocking_call(|c| { c.execute("UPDATE runtime_executions SET cancel_requested=1,state='cancelling'", []).unwrap(); c.execute("UPDATE analysis_runs SET cancel_requested=1", []).unwrap(); Ok(()) }).unwrap();
         super::finish_replay(&db, &request, &SasooError::FenceLost("cancel".into())).unwrap();
-        assert_eq!(states(&db), ("cancelled".into(),"cancelled".into(),"cancelled".into()));
+        assert_eq!(states(&db), ("cancelling".into(),"running".into(),"running".into()));
 
         let (_dir, db, request) = running();
         super::finish_replay(&db, &request, &SasooError::InvalidInput("fixture".into())).unwrap();

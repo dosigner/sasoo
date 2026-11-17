@@ -284,7 +284,7 @@ impl PaperService {
         self.db.blocking_call(move |conn| {
             let tx = conn.transaction().map_err(db_sql_error)?;
             ensure_idle(&tx)?;
-            let page = read_page(&tx, query)?;
+            let page = read_page(&tx, query, "papers")?;
             tx.commit().map_err(db_sql_error)?;
             Ok(page)
         })
@@ -434,12 +434,33 @@ pub(crate) type PaperPageRows = (Vec<Map<String, Value>>, i64, i64, u64, i64);
 pub(crate) fn legacy_snapshot_rows(db: &Db, query: PaperQuery) -> Result<PaperPageRows> {
     db.blocking_call(move |conn| {
         let tx = conn.transaction().map_err(db_sql_error)?;
-        let rows = read_page(&tx, query)?;
+        let rows = read_page(&tx, query, "papers")?;
         tx.commit().map_err(db_sql_error)?;
         Ok(rows)
     })
 }
-fn read_page(conn: &rusqlite::Connection, query: PaperQuery) -> Result<PaperPageRows> {
+pub(crate) fn runtime_snapshot_rows(db: &Db, query: PaperQuery) -> Result<PaperPageRows> {
+    if db.access() != DbAccess::ServerOwner {
+        return Err(SasooError::Forbidden("Runtime reads require the existing server owner".into()));
+    }
+    db.blocking_call(move |conn| {
+        let tx = conn.transaction().map_err(db_sql_error)?;
+        // Filter and count the current execution, not the previous paper success.
+        let source = "(SELECT p.id,p.title,p.authors,p.year,p.journal,p.doi,p.domain,p.agent_used,p.folder_name,p.tags,p.analyzed_at,p.notes,p.created_at,p.explanation_level,p.analysis_focus,p.pdf_file_uri,p.pdf_file_expires_at,p.openalex_subfield_id,
+            CASE WHEN COALESCE(e.state,p.status) IN ('queued','claimed','running','cancelling') THEN 'analyzing'
+                 WHEN COALESCE(e.state,p.status)='completed' THEN 'partial'
+                 WHEN COALESCE(e.state,p.status) IN ('failed','error') THEN 'error'
+                 WHEN COALESCE(e.state,p.status) IN ('pending','partial','cancelled') THEN COALESCE(e.state,p.status)
+                 ELSE 'unknown' END AS status
+            FROM papers p LEFT JOIN runtime_paper_epochs r ON r.paper_id=p.id
+            LEFT JOIN runtime_executions e ON e.execution_id=r.current_execution_id AND e.paper_id=p.id)";
+        let rows = read_page(&tx, query, source)?;
+        tx.commit().map_err(db_sql_error)?;
+        Ok(rows)
+    })
+}
+
+fn read_page(conn: &rusqlite::Connection, query: PaperQuery, source: &str) -> Result<PaperPageRows> {
     if query.page < 1 || !(1..=100).contains(&query.page_size) {
         return Err(SasooError::InvalidInput(
             "page must be at least 1; page_size must be between 1 and 100".into(),
@@ -488,10 +509,10 @@ fn read_page(conn: &rusqlite::Connection, query: PaperQuery) -> Result<PaperPage
         format!("WHERE {}", clauses.join(" AND "))
     };
     let count_sql = format!(
-        "SELECT COUNT(*), COALESCE(SUM(status = 'completed'), 0) FROM papers {where_clause}"
+        "SELECT COUNT(*), COALESCE(SUM(status = 'completed'), 0) FROM {source} {where_clause}"
     );
     let page_sql = format!(
-        "SELECT * FROM papers {where_clause} ORDER BY {sort_by} {sort_order} LIMIT ? OFFSET ?"
+        "SELECT * FROM {source} {where_clause} ORDER BY {sort_by} {sort_order} LIMIT ? OFFSET ?"
     );
     let (total, completed): (i64, i64) = conn
         .query_row(&count_sql, params_from_iter(values.iter()), |row| {

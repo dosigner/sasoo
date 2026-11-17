@@ -12,6 +12,7 @@ use crate::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -27,6 +28,44 @@ pub type RequestScope = PublicationScope;
 
 pub struct PreparedRequest {
     pub spec: RequestSpec,
+}
+
+/// Frozen app-side ceiling for one approved validation run. PDF and image tokens
+/// must be included in max_input_tokens before this policy can be used.
+#[derive(Clone, Debug)]
+pub struct LiveBudget {
+    pub policy_version: String,
+    pub config_sha256: [u8; 32],
+    pub source_sha256: [u8; 32],
+    pub provider: crate::types::ProviderId,
+    pub model: String,
+    pub max_requests: u32,
+    pub max_input_tokens: u64,
+    pub max_output_tokens: u32,
+    pub input_usd_per_million: Decimal,
+    pub output_usd_per_million: Decimal,
+    pub max_usd: Decimal,
+}
+
+impl LiveBudget {
+    fn reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
+        if !spec.single_attempt || spec.provider != self.provider || spec.model != self.model || spec.service_tier.is_some()
+            || spec.max_output_tokens.is_none_or(|n| n == 0 || n > self.max_output_tokens)
+            || self.max_requests == 0 || self.max_input_tokens == 0 || self.max_output_tokens == 0
+            || self.policy_version.len() != 64 || !self.policy_version.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || self.input_usd_per_million < Decimal::ZERO || self.output_usd_per_million < Decimal::ZERO
+            || self.max_usd <= Decimal::ZERO
+        {
+            return Err(SasooError::BudgetBlocked("Live request is outside the frozen budget policy".into()));
+        }
+        let input = Decimal::from(self.max_input_tokens).checked_mul(self.input_usd_per_million)
+            .ok_or_else(|| SasooError::BudgetBlocked("Input reservation overflows".into()))?;
+        let output = Decimal::from(self.max_output_tokens).checked_mul(self.output_usd_per_million)
+            .ok_or_else(|| SasooError::BudgetBlocked("Output reservation overflows".into()))?;
+        input.checked_add(output).and_then(|n| n.checked_div(Decimal::from(1_000_000)))
+            .filter(|n| *n > Decimal::ZERO)
+            .ok_or_else(|| SasooError::BudgetBlocked("Live reservation is unavailable".into()))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +149,92 @@ impl Ledger {
         Ok(PreparedRequest {
             spec: RequestSpec { id, new: spec },
         })
+    }
+
+    /// Insert, reserve, validate ownership, and dispatch in one SQLite transaction.
+    /// Reservations remain charged after settlement; unknown usage is never released.
+    pub fn prepare_admit_live(
+        &self, scope: &crate::types::CommitScope, owner: &str, worker_instance: Uuid,
+        spec: NewRequestSpec, budget: &LiveBudget, wire_sha256: [u8;32],
+    ) -> Result<PreparedRequest> {
+        let reserve = budget.reservation(&spec)?;
+        let id = LocalRequestId(Uuid::new_v4());
+        let request = id.0.to_string();
+        let scope_json = PublicationScope::Analysis(scope.clone());
+        let wire_hex = wire_sha256.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let spec_json = serde_json::to_string(&json!({"scope": scope_json, "spec": &spec, "request_sha256":wire_hex,
+            "reservation_usd":reserve.to_string(),"input_usd_per_million":budget.input_usd_per_million.to_string(),
+            "output_usd_per_million":budget.output_usd_per_million.to_string()}))
+            .map_err(|_| SasooError::InvalidInput("Request spec cannot be encoded".into()))?;
+        let scope = scope.clone();
+        let owner = owner.to_owned();
+        let instance = worker_instance.to_string();
+        let policy = budget.clone();
+        let created = now()?;
+        self.db.blocking_call(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+            let valid: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id JOIN analysis_runs ar ON ar.paper_id=e.paper_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.paper_id=?2 AND e.current_attempt_id=?3 AND e.generation=?4 AND e.state='running' AND e.cancel_requested=0 AND e.config_hash=?5 AND e.source_sha256=?6 AND a.execution_id=e.execution_id AND a.paper_id=e.paper_id AND a.generation=e.generation AND a.state='running' AND json_valid(a.worker_identity_json) AND json_extract(a.worker_identity_json,'$.owner_id')=?7 AND json_extract(a.worker_identity_json,'$.pid')=?8 AND json_extract(a.worker_identity_json,'$.instance_id')=?9 AND ar.generation=e.generation AND ar.status='running' AND ar.cancel_requested=0 AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 AND s.owner_id=?7 AND s.quiescing=0 AND NOT EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id))",
+                params![scope.execution_id.0.to_string(),scope.paper_id.0,scope.attempt_id.0.to_string(),scope.generation.0,policy.config_sha256.as_slice(),policy.source_sha256.as_slice(),owner,std::process::id(),instance],
+                |row| row.get(0),
+            ).map_err(db_sql_error)?;
+            if !valid { return Err(SasooError::FenceLost("Live admission lost execution ownership or frozen identity".into())); }
+            let active: i64 = tx.query_row("SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')", [], |r| r.get(0)).map_err(db_sql_error)?;
+            if active != 1 { return Err(SasooError::BudgetBlocked("Live validation allows one active execution".into())); }
+            let execution = scope.execution_id.0.to_string();
+            let blocked: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.execution_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown') OR p.state='over_budget'))",[&execution],|r|r.get(0)).map_err(db_sql_error)?;
+            if blocked { return Err(SasooError::BudgetBlocked("Live validation has an unknown or over-budget request".into())); }
+            let mut stmt = tx.prepare("SELECT p.reservation_decimal,p.policy_version FROM runtime_permits p JOIN runtime_requests r ON r.request_id=p.request_id WHERE r.execution_id=?1").map_err(db_sql_error)?;
+            let existing = stmt.query_map([&execution], |r| Ok((r.get::<_, Option<String>>(0)?,r.get::<_,String>(1)?))).map_err(db_sql_error)?
+                .collect::<rusqlite::Result<Vec<_>>>().map_err(db_sql_error)?;
+            drop(stmt);
+            if existing.len() >= policy.max_requests as usize { return Err(SasooError::BudgetBlocked("Live request count limit reached".into())); }
+            let mut spent = Decimal::ZERO;
+            for (amount, version) in existing {
+                if version != policy.policy_version { return Err(SasooError::BudgetBlocked("Live budget policy changed during this execution".into())); }
+                let amount = amount.ok_or_else(|| SasooError::BudgetBlocked("Existing live reservation is unknown".into()))?
+                    .parse::<Decimal>().map_err(|_| SasooError::BudgetBlocked("Existing live reservation is invalid".into()))?;
+                spent = spent.checked_add(amount).ok_or_else(|| SasooError::BudgetBlocked("Live budget sum overflows".into()))?;
+            }
+            if spent.checked_add(reserve).is_none_or(|total| total > policy.max_usd) {
+                return Err(SasooError::BudgetBlocked("Next live request exceeds the approved USD ceiling".into()));
+            }
+            tx.execute("INSERT INTO runtime_requests(request_id,paper_id,execution_id,attempt_id,generation,state,spec_json,created_at_ms,dispatched_at_ms) VALUES(?1,?2,?3,?4,?5,'dispatched',?6,?7,?7)",
+                params![request,scope.paper_id.0,execution,scope.attempt_id.0.to_string(),scope.generation.0,spec_json,created]).map_err(db_sql_error)?;
+            tx.execute("INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms) VALUES(?1,?2,'live_validation',?3,?4,'reserved',?5)",
+                params![request,format!("{:?}",policy.provider).to_ascii_lowercase(),reserve.to_string(),policy.policy_version,created]).map_err(db_sql_error)?;
+            tx.commit().map_err(db_sql_error)
+        })?;
+        Ok(PreparedRequest { spec: RequestSpec { id, new: spec } })
+    }
+
+    /// Keep the original reservation and the reported usage as separate durable
+    /// records. A reported excess blocks every later request in this execution.
+    pub fn settle_live_permit(&self, id: LocalRequestId, outcome: &ProviderOutcome, budget: &LiveBudget) -> Result<()> {
+        let request = id.0.to_string();
+        let state = match &outcome.usage {
+            UsageState::Known(usage) => {
+                let actual = Decimal::from(usage.tokens_in).checked_mul(budget.input_usd_per_million)
+                    .and_then(|n| Decimal::from(usage.tokens_out).checked_mul(budget.output_usd_per_million).and_then(|o| n.checked_add(o)))
+                    .and_then(|n| n.checked_div(Decimal::from(1_000_000)))
+                    .ok_or_else(|| SasooError::BudgetBlocked("Reported live usage cost overflows".into()))?;
+                let reserved = Decimal::from(budget.max_input_tokens).checked_mul(budget.input_usd_per_million)
+                    .and_then(|n| Decimal::from(budget.max_output_tokens).checked_mul(budget.output_usd_per_million).and_then(|o| n.checked_add(o)))
+                    .and_then(|n| n.checked_div(Decimal::from(1_000_000)))
+                    .ok_or_else(|| SasooError::BudgetBlocked("Live reservation overflows".into()))?;
+                if usage.tokens_in > budget.max_input_tokens || usage.tokens_out > u64::from(budget.max_output_tokens) || actual > reserved { "over_budget" } else { "settled_known" }
+            }
+            _ if outcome.terminal == RequestOutcome::OutcomeUnknown => "remote_unknown",
+            _ => "settled_usage_unknown",
+        };
+        let target = state.to_owned();
+        self.db.blocking_call(move |conn| {
+            let changed = conn.execute("UPDATE runtime_permits SET state=?1 WHERE request_id=?2 AND class='live_validation' AND state='reserved'",params![target,request]).map_err(db_sql_error)?;
+            if changed != 1 { return Err(SasooError::Conflict("Live permit was already settled or is missing".into())); }
+            Ok(())
+        })?;
+        if state == "over_budget" { return Err(SasooError::BudgetBlocked("Provider reported usage above the live reservation; stop further requests".into())); }
+        Ok(())
     }
 
     /// Grants the single dispatch. A second call is a conflict, never a re-send.

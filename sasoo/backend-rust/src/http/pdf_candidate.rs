@@ -65,6 +65,7 @@ pub(crate) fn reader(service: &PdfCandidate) -> super::library::LibraryReader {
         db: service.db.clone(),
         root: service.db.path().parent().unwrap().into(),
         assets: service.assets(),
+        runtime: None,
     }
 }
 
