@@ -1,0 +1,146 @@
+{
+  "evidence": "actual OpenAI validation worker, one approved run",
+  "execution": [
+    [
+      "4cf73d6a-95a6-4568-88cf-e5d8da4a7554",
+      "partial"
+    ]
+  ],
+  "request_count": 6,
+  "requests": [
+    {
+      "request_id": "144a3616-d888-4abb-98f0-d41659512b4f",
+      "state": "settled",
+      "terminal": "complete",
+      "model_requested": "gpt-6-luna",
+      "model_returned": "gpt-6-luna",
+      "response_id": "resp_0d23b6d2b5ea248d016afc560246d887d2a4d960bd55327891",
+      "response_status": "completed",
+      "request_sha256": "2f0361d21881752a9691dcf42743e8a36dc8b9270d4c5dbff5daa5678e909e74",
+      "usage_state": "reported",
+      "tokens_in": 1052,
+      "tokens_out": 714,
+      "tokens_cached": 0,
+      "estimated_cost_usd": "0.0004622"
+    },
+    {
+      "request_id": "59efd4db-2daf-46b9-8e52-9b9db696d48a",
+      "state": "settled",
+      "terminal": "complete",
+      "model_requested": "gpt-6-luna",
+      "model_returned": "gpt-6-luna",
+      "response_id": "resp_0bf0aaa0b82458eb016afc560cddd087d2911985944a656d7d",
+      "response_status": "completed",
+      "request_sha256": "7cb8371775facbb62d5300223ec602fe216c62800381a5770ee1fa7ae2d86c59",
+      "usage_state": "reported",
+      "tokens_in": 2865,
+      "tokens_out": 1710,
+      "tokens_cached": 0,
+      "estimated_cost_usd": "0.0011415"
+    },
+    {
+      "request_id": "8fee9354-be28-4001-8349-4188299e42da",
+      "state": "settled",
+      "terminal": "complete",
+      "model_requested": "gpt-6-luna",
+      "model_returned": "gpt-6-luna",
+      "response_id": "resp_04c2e83f2ea54ee7006afc5623b65c87d29e04e8413b34ab02",
+      "response_status": "completed",
+      "request_sha256": "7985445ef5287b12f7664c6e886eff96de7da15d8f9c14b5d280aaedb5e4c81a",
+      "usage_state": "reported",
+      "tokens_in": 14421,
+      "tokens_out": 1194,
+      "tokens_cached": 0,
+      "estimated_cost_usd": "0.0020391"
+    },
+    {
+      "request_id": "fdc8977e-6115-4221-a3ee-01377b7ef851",
+      "state": "settled",
+      "terminal": "complete",
+      "model_requested": "gpt-6-luna",
+      "model_returned": "gpt-6-luna",
+      "response_id": "resp_04c2e83f2ea54ee7006afc563450a087d2b14a1581c95f7df5",
+      "response_status": "completed",
+      "request_sha256": "e499f94d37550fcd0f84367a587289f85b6abd257ec3c70c00cd8c62691d1431",
+      "usage_state": "reported",
+      "tokens_in": 16862,
+      "tokens_out": 8213,
+      "tokens_cached": 0,
+      "estimated_cost_usd": "0.0057927"
+    },
+    {
+      "request_id": "fb4627c7-f1fd-4ad1-9b9f-5cae26aab969",
+      "state": "settled",
+      "terminal": "complete",
+      "model_requested": "gpt-6-luna",
+      "model_returned": "gpt-6-luna",
+      "response_id": "resp_04c2e83f2ea54ee7006afc56777a4087d2a8fbd63e0e4a7002",
+      "response_status": "completed",
+      "request_sha256": "df573ed5f1c5602912e40cabc4d2ae0fa482553f8b6586e1ff647c4da33de980",
+      "usage_state": "reported",
+      "tokens_in": 26673,
+      "tokens_out": 4743,
+      "tokens_cached": 0,
+      "estimated_cost_usd": "0.0050388"
+    },
+    {
+      "request_id": "9f84b297-40d4-475e-ba07-90270482b2ce",
+      "state": "settled",
+      "terminal": "complete",
+      "model_requested": "gpt-6-luna",
+      "model_returned": "gpt-6-luna",
+      "response_id": "resp_04c2e83f2ea54ee7006afc56a5729087d286254fa0cd053de8",
+      "response_status": "completed",
+      "request_sha256": "b2291be575d97e45d7078e9355c587dd0a82a1b4ef1123f67e3c544b9693c524",
+      "usage_state": "reported",
+      "tokens_in": 31831,
+      "tokens_out": 1418,
+      "tokens_cached": 0,
+      "estimated_cost_usd": "0.0038921"
+    }
+  ],
+  "unknown_usage_count": 0,
+  "usage_based_estimated_cost_usd": "0.0183664",
+  "provider_invoice_verified": false,
+  "reservation_usd": [
+    "0.2280",
+    "0.2280",
+    "0.2280",
+    "0.2280",
+    "0.2280",
+    "0.2280"
+  ],
+  "artifacts": [
+    {
+      "resource_key": "analysis/screening",
+      "sha256": "04d2b5741385f0361acbf4856bbf942e72ccd42e6cc3b5e914561ea2fbf59cb8",
+      "verdict": "Valid"
+    },
+    {
+      "resource_key": "analysis/citation",
+      "sha256": "dfceb951be3e9fb227bb40afce228b28066cb949639ce42724b03db5af7cf648",
+      "verdict": "Valid"
+    },
+    {
+      "resource_key": "analysis/visual",
+      "sha256": "6544f327e4f3db6d03db4f8d898ae20cf57026c48e6c6ddbdc77c449e7a85da4",
+      "verdict": "Valid"
+    },
+    {
+      "resource_key": "analysis/recipe",
+      "sha256": "cbffd0fca83ce2d43922181f5e8e298dfcd4fa2dd93f3d01cc64b5dd035e4cb4",
+      "verdict": "Valid"
+    },
+    {
+      "resource_key": "analysis/deep_dive",
+      "sha256": "1c8e683b44263f01e1f19eb84c66f41456c233cec777e2e30320f246382a21fe",
+      "verdict": "Valid"
+    },
+    {
+      "resource_key": "analysis/synthesis",
+      "sha256": "ad88ec59498f42358caaed7ca0c7d7a037c2c66be4a05222f7facefaad701daf",
+      "verdict": "Valid"
+    }
+  ],
+  "latest_count": 0
+}
