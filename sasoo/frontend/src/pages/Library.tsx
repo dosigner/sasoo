@@ -1,4 +1,4 @@
-import { useState, useCallback, type KeyboardEvent } from 'react';
+import { useState, useCallback, useEffect, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
 import {
   ChevronLeft,
@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { usePapers } from '@/hooks/usePapers';
 import { usePendingDelete } from '@/hooks/usePendingDelete';
-import { type Paper, type PaperStatus } from '@/lib/api';
+import { getSettings, type Paper, type PaperStatus } from '@/lib/api';
 import { getAllAgents } from '@/lib/agents';
 import { LEVEL_LABELS, type LevelKey } from '@/components/LevelSlider';
 import { S } from '@/lib/strings';
@@ -39,6 +39,12 @@ function statusLabel(status: PaperStatus): string {
       return S.status.pending;
     case 'error':
       return S.status.error;
+    case 'partial':
+      return 'Partial';
+    case 'unknown':
+      return 'Reconciliation required';
+    case 'cancelled':
+      return 'Cancelled';
     default:
       return status;
   }
@@ -139,9 +145,10 @@ interface PaperTableRowProps {
   paper: Paper;
   onOpen: (id: string) => void;
   onDelete: (id: string, title: string) => void;
+  canDelete: boolean;
 }
 
-function PaperTableRow({ paper, onOpen, onDelete }: PaperTableRowProps) {
+function PaperTableRow({ paper, onOpen, onDelete, canDelete }: PaperTableRowProps) {
   const tone = statusTone(paper.status);
 
   return (
@@ -175,7 +182,7 @@ function PaperTableRow({ paper, onOpen, onDelete }: PaperTableRowProps) {
       <td className="library-cell-num">{paper.year || '—'}</td>
       <td className="library-cell-num">{activityLabel(paper)}</td>
       <td>
-        <button
+        {canDelete && <button
           onClick={(e) => {
             e.stopPropagation();
             onDelete(String(paper.id), paper.title);
@@ -185,13 +192,13 @@ function PaperTableRow({ paper, onOpen, onDelete }: PaperTableRowProps) {
           aria-label={`${paper.title} ${S.library.delete}`}
         >
           <AppIcon name="delete" className="h-4 w-4" />
-        </button>
+        </button>}
       </td>
     </tr>
   );
 }
 
-function PaperArchiveCard({ paper, onOpen, onDelete }: PaperTableRowProps) {
+function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowProps) {
   const tone = statusTone(paper.status);
 
   return (
@@ -231,7 +238,7 @@ function PaperArchiveCard({ paper, onOpen, onDelete }: PaperTableRowProps) {
           <span className="h-1 w-1 shrink-0 rounded-full bg-border" />
           <span className="library-cell-num truncate">{activityLabel(paper)}</span>
         </div>
-        <button
+        {canDelete && <button
           onClick={(e) => {
             e.stopPropagation();
             onDelete(String(paper.id), paper.title);
@@ -241,7 +248,7 @@ function PaperArchiveCard({ paper, onOpen, onDelete }: PaperTableRowProps) {
           aria-label={`${paper.title} ${S.library.delete}`}
         >
           <AppIcon name="delete" className="h-4 w-4" />
-        </button>
+        </button>}
       </div>
     </article>
   );
@@ -253,6 +260,7 @@ export default function Library() {
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showFilters, setShowFilters] = useState(false);
   const [searchValue, setSearchValue] = useState('');
+  const [canMutate, setCanMutate] = useState(false);
   const [deleteModal, setDeleteModal] = useState<{
     show: boolean;
     paperId: string | null;
@@ -264,6 +272,14 @@ export default function Library() {
   });
 
   const pendingDelete = usePendingDelete();
+
+  useEffect(() => {
+    let cancelled = false;
+    getSettings().then((settings) => {
+      if (!cancelled) setCanMutate(settings.mutation_supported !== false);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const {
     papers,
@@ -294,12 +310,13 @@ export default function Library() {
   );
 
   const handleDeletePaper = useCallback(async (id: string, title: string) => {
+    if (!canMutate) return;
     setDeleteModal({
       show: true,
       paperId: id,
       paperTitle: title,
     });
-  }, []);
+  }, [canMutate]);
 
   const confirmDelete = useCallback(() => {
     const { paperId, paperTitle } = deleteModal;
@@ -528,6 +545,9 @@ export default function Library() {
                   { value: 'pending', label: S.status.pending },
                   { value: 'analyzing', label: S.status.analyzing },
                   { value: 'completed', label: S.status.analyzed },
+                  { value: 'partial', label: 'Partial' },
+                  { value: 'unknown', label: 'Reconciliation required' },
+                  { value: 'cancelled', label: 'Cancelled' },
                   { value: 'error', label: S.status.error },
                 ].map((option) => (
                   <button
@@ -625,7 +645,7 @@ export default function Library() {
             >
               {S.library.clearFilters}
             </button>
-          ) : (
+          ) : canMutate ? (
             <button
               onClick={handleGoUpload}
               className="btn-primary"
@@ -633,6 +653,8 @@ export default function Library() {
               <AppIcon name="upload" className="w-4 h-4" />
               {S.library.emptyCta}
             </button>
+          ) : (
+            <p className="text-sm text-fg-muted">Unsupported: 이 격리 실행 모드에서는 업로드할 수 없어요.</p>
           )}
         </div>
       )}
@@ -678,6 +700,7 @@ export default function Library() {
                   paper={paper}
                   onOpen={handleOpenPaper}
                   onDelete={handleDeletePaper}
+                  canDelete={canMutate && paper.mutation_supported !== false}
                 />
               ))}
             </tbody>
@@ -693,6 +716,7 @@ export default function Library() {
               paper={paper}
               onOpen={handleOpenPaper}
               onDelete={handleDeletePaper}
+              canDelete={canMutate && paper.mutation_supported !== false}
             />
           ))}
         </section>

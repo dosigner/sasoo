@@ -35,11 +35,12 @@ const L = {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function formatCurrency(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+function formatCurrency(amount: number | null): string {
+  return amount === null ? 'Unknown' : `$${amount.toFixed(2)}`;
 }
 
-function formatTokens(n: number): string {
+function formatTokens(n: number | null): string {
+  if (n === null) return 'Unknown';
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
@@ -84,7 +85,7 @@ function MonthBars({
   gapClass,
   showLabels = false,
 }: MonthBarsProps) {
-  const maxCost = Math.max(...months.map((m) => m.total_usd), 0.01);
+  const maxCost = Math.max(...months.map((m) => m.total_usd ?? 0), 0.01);
 
   return (
     <div className={`flex items-end ${gapClass} ${maxHeightClass}`}>
@@ -104,7 +105,7 @@ function MonthBars({
                     ? 'bg-accent group-hover:bg-accent-hover'
                     : 'bg-fg-muted/30 group-hover:bg-fg-muted/50'
                 }`}
-                style={{ height: `${getBarHeight(month.total_usd, maxCost)}%` }}
+                style={{ height: `${getBarHeight(month.total_usd ?? 0, maxCost)}%` }}
               />
             </div>
             {showLabels && (
@@ -218,11 +219,11 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
 
     const currentCost = costData.current_month.cost_usd;
     const papersThisMonth = costData.current_month.papers_analyzed;
-    const avgThisMonth = papersThisMonth > 0 ? currentCost / papersThisMonth : 0;
+    const avgThisMonth = currentCost === null ? null : papersThisMonth > 0 ? currentCost / papersThisMonth : 0;
 
     let deltaKind: 'down' | 'up' | 'flat' | null = null;
     let deltaPctAbs = 0;
-    if (previousEntry && previousEntry.total_usd > 0) {
+    if (currentCost !== null && previousEntry && previousEntry.total_usd !== null && previousEntry.total_usd > 0) {
       const rawPct =
         ((currentCost - previousEntry.total_usd) / previousEntry.total_usd) * 100;
       const rounded = Math.round(rawPct);
@@ -272,7 +273,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
   const unknownTotal = costData.totals.unknown_cost_count ?? 0;
   const unknownThisMonth = costData.current_month.unknown_cost_count ?? 0;
   const hasData =
-    costData.totals.total_cost_usd > 0 || costData.totals.total_tokens_in > 0 || unknownTotal > 0;
+    (costData.totals.total_cost_usd ?? 0) > 0 || (costData.totals.total_tokens_in ?? 0) > 0 || unknownTotal > 0;
 
   if (!hasData) {
     return (
@@ -300,7 +301,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
             </div>
             <div className="mt-1 flex items-baseline gap-2 flex-wrap">
               <span className="font-mono tabular-nums text-3xl font-semibold text-fg">
-                {formatCurrency(hero.currentCost)}
+                {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.currentCost)}
               </span>
               {hero.deltaKind === 'down' && (
                 <span className="text-xs font-mono tabular-nums text-success-fg">
@@ -321,7 +322,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
               <span className="font-mono tabular-nums">{hero.papersThisMonth}</span>
               {L.subtitlePapersMid}
               <span className="font-mono tabular-nums">
-                {formatCurrency(hero.avgThisMonth)}
+                {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.avgThisMonth)}
               </span>
             </div>
             {unknownThisMonth > 0 && (
@@ -407,7 +408,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
                       {formatTokens(costData.totals.total_tokens_out)}
                     </td>
                     <td className="py-2 pl-2 text-right text-accent font-mono tabular-nums font-semibold">
-                      {formatCurrency(costData.totals.total_cost_usd)}
+                      {unknownTotal > 0 ? 'Unknown' : formatCurrency(costData.totals.total_cost_usd)}
                       {unknownTotal > 0 && (
                         <span className="block text-2xs font-normal text-warning-fg">{S.cost.unknownCostCount(unknownTotal)}</span>
                       )}

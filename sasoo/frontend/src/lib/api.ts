@@ -31,6 +31,10 @@ export interface Paper {
   visual_state: VisualState;
   visual_error: string | null;
   artifacts_ready: boolean;
+  backend_mode?: string;
+  generation_supported?: boolean;
+  mutation_supported?: boolean;
+  read_only?: boolean;
   /** OpenAlex primary_topic 소분야 ID. DOI가 없거나 조회하지 못한 논문은 null. */
   openalex_subfield_id?: number | null;
   /** 소분야의 영문 대분야명(예: "Materials Science"). */
@@ -44,7 +48,9 @@ export type PaperStatus =
   | 'analyzing'
   | 'completed'
   | 'error'
-  | 'cancelled';
+  | 'cancelled'
+  | 'partial'
+  | 'unknown';
 
 export interface PaperFilters {
   domain?: string;
@@ -116,6 +122,8 @@ export interface AnalysisStatus {
   total_tokens_in: number | null;
   total_tokens_out: number | null;
   runtime_state?: string;
+  execution_id?: string | null;
+  saved_visuals_supported?: boolean;
   analysis_core_status?: 'completed' | 'incomplete';
   completion_scope?: 'analysis_core' | null;
   usage_unknown?: boolean;
@@ -416,6 +424,9 @@ export interface SynthesisResult {
 
 // Settings types
 export interface Settings {
+  backend_mode?: string;
+  mutation_supported?: boolean;
+  generation_supported?: boolean;
   gemini_api_key: string;
   gemini_key_unreadable: boolean;
   openai_api_key: string;
@@ -458,7 +469,7 @@ export interface ModelStats {
 export interface CostSummary {
   monthly_costs: {
     month: string;
-    total_usd: number;
+    total_usd: number | null;
     unknown_cost_count?: number;
     papers_analyzed: number;
     tokens_in: number;
@@ -479,20 +490,20 @@ export interface CostSummary {
   by_model: ModelStats[];
   current_month: {
     month: string;
-    cost_usd: number;
+    cost_usd: number | null;
     unknown_cost_count?: number;
-    tokens_in: number;
-    tokens_out: number;
+    tokens_in: number | null;
+    tokens_out: number | null;
     papers_analyzed: number;
   };
   totals: {
     total_papers: number;
-    total_cost_usd: number;
+    total_cost_usd: number | null;
     /** Known costs only: this many requests are not in total_cost_usd. */
     unknown_cost_count?: number;
     avg_cost_per_paper: number;
-    total_tokens_in: number;
-    total_tokens_out: number;
+    total_tokens_in: number | null;
+    total_tokens_out: number | null;
   };
   efficiency: EfficiencyMetrics;
 }
@@ -743,9 +754,10 @@ export async function getAnalysisResults(
   return request<AnalysisResults>(`/analysis/${paperId}/results`);
 }
 
-export async function cancelAnalysis(paperId: string): Promise<void> {
+export async function cancelAnalysis(paperId: string, executionId?: string): Promise<void> {
   return request<void>(`/analysis/${paperId}/cancel`, {
     method: 'POST',
+    ...(executionId ? { body: JSON.stringify({ execution_id: executionId }) } : {}),
   });
 }
 

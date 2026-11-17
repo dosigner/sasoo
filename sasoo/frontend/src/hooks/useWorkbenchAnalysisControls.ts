@@ -22,6 +22,10 @@ export function useWorkbenchAnalysisControls({
   const autoStartedRef = useRef(false);
   const [showAnalysisConfirm, setShowAnalysisConfirm] = useState(false);
   const [terminalState, setTerminalState] = useState<AnalysisTerminalState>(null);
+  const [cancelPendingExecution, setCancelPendingExecution] = useState<string | null>(null);
+  const cancelPending = cancelPendingExecution !== null
+    && status?.execution_id === cancelPendingExecution
+    && ['queued', 'claimed', 'running', 'cancelling'].includes(status?.runtime_state ?? '');
 
   const openAnalysisConfirm = useCallback(() => {
     setShowAnalysisConfirm(true);
@@ -30,16 +34,34 @@ export function useWorkbenchAnalysisControls({
   const handleStartAnalysis = useCallback(async (): Promise<boolean> => {
     if (status && analysisNeedsReconciliation(status)) return false;
     setTerminalState(null);
+    setCancelPendingExecution(null);
     setShowAnalysisConfirm(false);
     return startAnalysis();
   }, [startAnalysis, status]);
 
   const handleCancelAnalysis = useCallback(async () => {
     if (!paperId) return;
-    if (status?.runtime_state !== undefined) throw new Error('이 Rust 실행 모드에서는 취소 요청을 지원하지 않아요.');
-    await cancelAnalysis(paperId);
-    setTerminalState('cancelled');
+    if (status?.runtime_state !== undefined) {
+      if (!status.execution_id) throw new Error('취소할 실행 ID를 확인할 수 없어요. 상태를 새로고침해 주세요.');
+      const executionId = status.execution_id;
+      setCancelPendingExecution(executionId);
+      try {
+        await cancelAnalysis(paperId, executionId);
+      } catch (error) {
+        setCancelPendingExecution((pending) => pending === executionId ? null : pending);
+        throw error;
+      }
+    } else {
+      await cancelAnalysis(paperId);
+      setTerminalState('cancelled');
+    }
   }, [paperId, status]);
+
+  useEffect(() => {
+    if (status?.runtime_state && !['queued', 'claimed', 'running', 'cancelling'].includes(status.runtime_state)) {
+      setCancelPendingExecution(null);
+    }
+  }, [status?.runtime_state]);
 
   // 백엔드는 completed/error/cancelled 상태 모두 재분석을 허용한다(run이 terminal이면
   // upsert_queued가 원자적으로 queued 리셋을 허용) — cancelled를 빠뜨리면 취소된 논문을
@@ -80,6 +102,7 @@ export function useWorkbenchAnalysisControls({
     autoStartedRef.current = false;
     setShowAnalysisConfirm(false);
     setTerminalState(null);
+    setCancelPendingExecution(null);
   }, [paperId]);
 
   return {
@@ -90,6 +113,7 @@ export function useWorkbenchAnalysisControls({
     handleCancelAnalysis,
     canStartAnalysis,
     terminalState,
+    cancelPending,
     setTerminalState,
   };
 }

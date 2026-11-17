@@ -63,7 +63,7 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'recovery_pending', 'nee
   },
 );
 
-it('does not offer a restart or an unsupported cancel for an unresolved Rust execution', async () => {
+it('does not restart an unresolved Rust execution or cancel without its execution ID', async () => {
   const start = vi.fn(async () => true);
   let controls: ReturnType<typeof useWorkbenchAnalysisControls> | undefined;
   function Probe() {
@@ -80,5 +80,65 @@ it('does not offer a restart or an unsupported cancel for an unresolved Rust exe
   expect(controls?.canStartAnalysis).toBe(false);
   expect(await controls?.handleStartAnalysis()).toBe(false);
   expect(start).not.toHaveBeenCalled();
-  await expect(controls?.handleCancelAnalysis()).rejects.toThrow('취소 요청을 지원하지');
+  await expect(controls?.handleCancelAnalysis()).rejects.toThrow('취소할 실행 ID를 확인할 수 없어요');
+});
+
+it('sends the observed Rust execution ID and waits for terminal status', async () => {
+  const executionId = '8920e243-103d-4d66-96e2-98012aae20b5';
+  const send = vi.fn(async (_url: string, _init: RequestInit) => ({
+    ok: true, status: 200, json: async () => ({ paper_id: 1, execution_id: executionId, runtime_state: 'cancelling', cancel_requested: true }),
+  }));
+  vi.stubGlobal('fetch', send);
+  let current = { ...status('running'), execution_id: executionId };
+  let controls: ReturnType<typeof useWorkbenchAnalysisControls> | undefined;
+  function Probe() {
+    controls = useWorkbenchAnalysisControls({ paperId: '1', paper: {
+      id: 1, title: 'synthetic', status: 'analyzing', authors: null, year: null, journal: null, doi: null,
+      domain: 'optics', agent_used: 'synthetic', folder_name: 'one', tags: null, analyzed_at: null,
+      notes: null, created_at: null, text_ready: true, visual_ready: false, visual_state: 'partial',
+      visual_error: null, artifacts_ready: false,
+    }, status: current, isRunning: true, startAnalysis: async () => false });
+    return null;
+  }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  await act(async () => { await controls?.handleCancelAnalysis(); });
+  expect(send).toHaveBeenCalledWith('/api/analysis/1/cancel', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ execution_id: executionId }),
+  }));
+  expect(controls?.cancelPending).toBe(true);
+  expect(controls?.terminalState).toBeNull();
+  current = { ...current, runtime_state: 'cancelled' };
+  await act(async () => root?.render(<Probe />));
+  expect(controls?.cancelPending).toBe(false);
+});
+
+it('does not return to Cancelling when the HTTP response arrives after terminal polling', async () => {
+  const executionId = '8920e243-103d-4d66-96e2-98012aae20b5';
+  let resolveResponse!: (value: { ok: boolean; status: number; json: () => Promise<unknown> }) => void;
+  vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { resolveResponse = resolve; })));
+  let current = { ...status('running'), execution_id: executionId };
+  let controls: ReturnType<typeof useWorkbenchAnalysisControls> | undefined;
+  function Probe() {
+    controls = useWorkbenchAnalysisControls({ paperId: '1', paper: {
+      id: 1, title: 'synthetic', status: 'analyzing', authors: null, year: null, journal: null, doi: null,
+      domain: 'optics', agent_used: 'synthetic', folder_name: 'one', tags: null, analyzed_at: null,
+      notes: null, created_at: null, text_ready: true, visual_ready: false, visual_state: 'partial',
+      visual_error: null, artifacts_ready: false,
+    }, status: current, isRunning: true, startAnalysis: async () => false });
+    return null;
+  }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  let cancel!: Promise<void>;
+  await act(async () => { cancel = controls!.handleCancelAnalysis(); await Promise.resolve(); });
+  expect(controls?.cancelPending).toBe(true);
+  current = { ...current, runtime_state: 'cancelled' };
+  await act(async () => root?.render(<Probe />));
+  expect(controls?.cancelPending).toBe(false);
+  await act(async () => {
+    resolveResponse({ ok: true, status: 200, json: async () => ({ runtime_state: 'cancelling' }) });
+    await cancel;
+  });
+  expect(controls?.cancelPending).toBe(false);
 });

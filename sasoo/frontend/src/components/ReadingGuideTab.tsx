@@ -19,6 +19,7 @@ const INLINE_MARKDOWN = { p: ({ children }: { children?: ReactNode }) => <>{chil
 
 interface ReadingGuideTabProps {
   paperId: string | null;
+  generationSupported?: boolean;
   onJumpToPage?: (page: number) => void;
   onSearchInPdf?: (term: string, page: number | null) => void;
   sectionAnswers?: readonly SectionAnswer[];
@@ -220,6 +221,7 @@ function SectionAccordion({
 
 export default function ReadingGuideTab({
   paperId,
+  generationSupported = true,
   onJumpToPage,
   onSearchInPdf,
   sectionAnswers,
@@ -242,6 +244,7 @@ export default function ReadingGuideTab({
       <div className="flex gap-2">
         <button
           type="button"
+          disabled={!generationSupported}
           onClick={() => {
             setConfirmOpen(false);
             void generate();
@@ -318,13 +321,13 @@ export default function ReadingGuideTab({
             </div>
             <p className="mt-1 font-normal text-fg">{S.readingGuide.intro}</p>
           </div>
-          <button type="button" onClick={() => setConfirmOpen(true)} disabled={!paperId}
+          <button type="button" onClick={() => setConfirmOpen(true)} disabled={!paperId || !generationSupported}
             className="btn-primary shrink-0 px-3 py-1.5 text-xs">{S.readingGuide.generate}</button>
         </div>
         <div className="workbench-empty-state mt-4 gap-2">
           <AppIcon name="library" className="h-7 w-7 text-accent" />
           <p className="text-sm font-medium text-fg">{S.readingGuide.emptyTitle}</p>
-          <p className="max-w-sm text-xs text-fg-muted">{S.readingGuide.costNotice}</p>
+          <p className="max-w-sm text-xs text-fg-muted">{generationSupported ? S.readingGuide.costNotice : 'Unsupported: 이 실행 모드에서는 새 읽기 안내를 만들 수 없어요.'}</p>
         </div>
       </>
     );
@@ -364,6 +367,7 @@ export default function ReadingGuideTab({
         <button
           type="button"
           onClick={() => setConfirmOpen(true)}
+          disabled={!generationSupported}
           className="btn-ghost shrink-0 px-2.5 py-1 text-2xs"
         >
           {S.readingGuide.regenerate}

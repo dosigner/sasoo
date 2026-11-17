@@ -474,7 +474,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         if (cancelled || !isSessionActive(sessionId)) return;
         setStatus(s);
         setIsRunning(analysisIsActive(s));
-        if (s.runtime_state === undefined) await fetchExistingVisualAssets(targetPaperId, sessionId);
+        if (s.runtime_state === undefined || s.saved_visuals_supported) await fetchExistingVisualAssets(targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;
         await fetchPhaseResources(s, targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;

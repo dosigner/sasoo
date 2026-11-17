@@ -1106,7 +1106,7 @@ export default function AnalysisPanel({
                 citations={summaryCitations}
               />
             </div>
-            {paperId && results && <ReportExport paperId={paperId} />}
+            {paperId && results && <ReportExport paperId={paperId} supported={status?.runtime_state === undefined} />}
           </div>
 
         {activeTab === 'synthesis' && (
@@ -1140,6 +1140,7 @@ export default function AnalysisPanel({
           <ReadingGuideTab
             key={paperId}
             paperId={paperId ?? null}
+            generationSupported={status?.runtime_state === undefined}
             onJumpToPage={onGuideJumpToPage}
             onSearchInPdf={onGuideSearchInPdf}
             sectionAnswers={extensions?.kind === 'current' ? extensions.sectionAnswers : undefined}
@@ -1148,7 +1149,7 @@ export default function AnalysisPanel({
         </div>
 
         <div hidden={activeTab !== 'terminology'} className="reading-panel-content">
-          <TerminologyTab key={paperId} paperId={paperId ?? null} onSearchInPdf={onGuideSearchInPdf} />
+          <TerminologyTab key={paperId} paperId={paperId ?? null} generationSupported={status?.runtime_state === undefined} onSearchInPdf={onGuideSearchInPdf} />
         </div>
 
         {activeTab === 'figures' && (
@@ -1170,6 +1171,7 @@ export default function AnalysisPanel({
             <FigureGallery
               figures={figureList}
               paperId={paperId ?? ''}
+              generationSupported={status?.runtime_state === undefined}
               loading={getPhaseStatus('visual') === 'running'}
               visualState={figures?.visual_state}
               visualError={figures?.visual_error}
@@ -1236,7 +1238,9 @@ export default function AnalysisPanel({
                 <AppIcon name="experiment" className="h-4 w-4 text-accent" />
                 <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
               </div>
-              {recipeReady && paperId ? (
+              {status?.runtime_state !== undefined ? (
+                <p className="text-sm text-fg-muted">Unsupported: 이 실행 모드에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
+              ) : recipeReady && paperId ? (
                 <ExperimentPlanTab paperId={paperId} recipeAvailable={recipeReady} />
               ) : (
                 <ContentState

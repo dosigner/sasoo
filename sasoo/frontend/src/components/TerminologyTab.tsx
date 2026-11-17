@@ -7,8 +7,9 @@ import type { TerminologyEntry } from '@/lib/readingGuide';
 
 const scopeLabel = (entry: TerminologyEntry) => entry.scope === 'paper' ? '이 논문' : entry.scope === 'field' ? '분야 기본' : '기존 표기 사전';
 
-export default function TerminologyTab({ paperId, onSearchInPdf }: {
+export default function TerminologyTab({ paperId, generationSupported = true, onSearchInPdf }: {
   paperId: string | null;
+  generationSupported?: boolean;
   onSearchInPdf?: (term: string, page: number | null) => void;
 }) {
   const terms = useContext(TerminologyContext);
@@ -43,7 +44,7 @@ export default function TerminologyTab({ paperId, onSearchInPdf }: {
       <p className="mb-3 text-sm text-fg-secondary">논문의 분야 기본 용어와 핵심 용어를 정리해 저장해요. 생성할 때 AI 사용 비용이 발생하며, 이후 검색과 hover에는 추가 호출이 없어요.</p>
       {isRegenerate && <p className="mb-4 text-sm text-fg-secondary">완료되면 기존 읽기 안내와 사전을 새 결과로 바꿔요. 실패하거나 취소하면 기존 결과를 유지해요.</p>}
       <div className="flex gap-2">
-        <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => {
+        <button type="button" className="btn-primary flex-1 py-2 text-sm" disabled={!generationSupported} onClick={() => {
           setConfirmOpen(false);
           void generate();
         }}>만들기</button>
@@ -56,7 +57,7 @@ export default function TerminologyTab({ paperId, onSearchInPdf }: {
         <h3 className="flex items-center gap-2 text-lg font-semibold text-fg"><AppIcon name="library" className="h-4 w-4 text-accent" />용어 사전</h3>
         <p className="mt-1 text-sm text-fg-secondary">영어 용어의 한국어 뜻을 확인하고, 최대 3개를 나란히 비교해요.</p>
       </div>
-      {!busy && status !== 'error' && <button type="button" disabled={!paperId} onClick={() => setConfirmOpen(true)}
+      {!busy && status !== 'error' && <button type="button" disabled={!paperId || !generationSupported} onClick={() => setConfirmOpen(true)}
         className={`${terms.length ? 'btn-ghost' : 'btn-primary'} shrink-0 px-3 py-1.5 text-xs`}>
         {isRegenerate ? '다시 만들기' : '사전 만들기'}
       </button>}
@@ -75,7 +76,7 @@ export default function TerminologyTab({ paperId, onSearchInPdf }: {
     {!terms.length ? !busy && status !== 'error' && <div className="workbench-empty-state gap-2">
       <AppIcon name="library" className="h-7 w-7 text-accent" />
       <p className="text-sm font-medium text-fg">영어 용어를 읽다가 뜻이 궁금할 때</p>
-      <p className="max-w-sm text-sm text-fg-secondary">사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.</p>
+      <p className="max-w-sm text-sm text-fg-secondary">{generationSupported ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.' : 'Unsupported: 이 실행 모드에서는 새 용어 사전을 만들 수 없어요.'}</p>
     </div> : <>
       {terms.every(term => term.scope === 'legacy') && <p className="text-sm text-fg-secondary">
         기존 표기 사전의 영어 항목을 보여주고 있어요. 다시 만들면 분야 기본 용어와 논문의 핵심 용어도 정리해요.

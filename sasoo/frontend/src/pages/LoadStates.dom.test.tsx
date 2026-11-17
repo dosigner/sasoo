@@ -23,6 +23,8 @@ vi.mock('@/hooks/usePendingDelete', () => ({ usePendingDelete: () => ({ isPendin
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock('@/components/home/UploadPanel', () => ({ default: () => null }));
 vi.mock('@/components/settings/CostDashboard', () => ({ default: () => null }));
+vi.mock('@/components/CostDashboard', () => ({ default: () => null }));
+vi.mock('@/components/settings/SaveBar', () => ({ SaveBar: () => null }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root | null = null;
 let container: HTMLDivElement;
@@ -63,6 +65,23 @@ it('treats a search with no matches as a filtered result', async () => {
   expect(container.textContent).toContain(S.library.noMatch);
   expect(container.textContent).not.toContain(S.library.noPapers);
   expect(container.textContent).toContain(S.library.clearFilters);
+});
+it('does not offer deletion for a synthetic Rust library paper', async () => {
+  mocks.getSettings.mockResolvedValue({ mutation_supported: false });
+  mocks.usePapers.mockReturnValue({ ...mocks.usePapers(), papers: [{
+    id: 1, title: 'synthetic paper', status: 'partial', domain: 'optics',
+    authors: null, year: 2024, created_at: '2024-01-01', analyzed_at: null,
+    mutation_supported: false,
+  }], total: 1 });
+  await render(<Library />);
+  expect(container.textContent).toContain('Partial');
+  expect(container.querySelector('button[aria-label="synthetic paper 삭제"]')).toBeNull();
+});
+it('disables persisted settings in synthetic Rust mode', async () => {
+  mocks.getSettings.mockResolvedValue({ mutation_supported: false, backend_mode: 'rust-synthetic' });
+  await render(<Settings />);
+  expect(container.textContent).toContain('Unsupported: 격리 Rust 실행');
+  expect(container.querySelector('fieldset')?.disabled).toBe(true);
 });
 it('keeps Home fetch failures separate from its empty state and lets users retry', async () => {
   await render(<Home />);

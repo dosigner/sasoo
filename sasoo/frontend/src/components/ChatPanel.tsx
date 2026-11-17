@@ -111,6 +111,7 @@ interface ChatPanelProps {
   fieldLabel?: string;
   open: boolean;
   ready: boolean;
+  generationSupported?: boolean;
   readyMessage: string;
   draft: string;
   starters: string[];
@@ -126,6 +127,7 @@ export default function ChatPanel({
   fieldLabel,
   open,
   ready,
+  generationSupported = true,
   readyMessage,
   draft,
   starters,
@@ -154,7 +156,7 @@ export default function ChatPanel({
   const totalCost = items.reduce((sum, item) => sum + (item.costUsd ?? 0), 0);
   const resetAt = lastResetIndex(items);
   const hiddenCount = hiddenBeforeReset(items);
-  const canReset = !busy && hasActiveContext(items);
+  const canReset = generationSupported && !busy && hasActiveContext(items);
   // 접혀 있으면 마지막 맥락 초기화(안내 상자)부터 보인다.
   const visibleFrom = showOld || resetAt < 0 ? 0 : resetAt;
   // 닫힘 애니메이션 동안 카드를 유지한다. 런처는 카드가 완전히 빠진 뒤에 나타나야
@@ -183,11 +185,11 @@ export default function ChatPanel({
   useEffect(() => {
     const wasReady = prevReadyRef.current;
     prevReadyRef.current = ready;
-    if (wasReady || !ready) return;
+    if (wasReady || !ready || !generationSupported) return;
     setShowLauncherIntro(true);
     const timer = window.setTimeout(() => setShowLauncherIntro(false), LAUNCHER_INTRO_MS);
     return () => window.clearTimeout(timer);
-  }, [ready]);
+  }, [generationSupported, ready]);
 
   useEffect(() => {
     setShowOld(false);
@@ -259,7 +261,7 @@ export default function ChatPanel({
     };
   }, [onCitationClick]);
 
-  const canSend = ready && loadState !== 'loading';
+  const canSend = ready && generationSupported && loadState !== 'loading';
   const enqueue = useCallback((rawText: string) => {
     const text = rawText.trim();
     if (!text || !canSend) return;
@@ -278,10 +280,10 @@ export default function ChatPanel({
   }, [draft, enqueue]);
 
   const handleStarter = useCallback((prompt: string) => {
-    if (!ready) return;
+    if (!ready || !generationSupported) return;
     onDraftChange(prompt);
     inputRef.current?.focus();
-  }, [onDraftChange, ready]);
+  }, [generationSupported, onDraftChange, ready]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // 한글 IME 조합을 확정하는 Enter도 keydown으로 들어온다. 이때 보내면 마지막
@@ -362,17 +364,17 @@ export default function ChatPanel({
               onToggleOpen();
             }}
             data-expanded={showLauncherIntro || undefined}
-            className={`chat-launcher ${ready ? 'chat-launcher-ready' : 'chat-launcher-pending'}`}
+            className={`chat-launcher ${ready && generationSupported ? 'chat-launcher-ready' : 'chat-launcher-pending'}`}
             aria-label={
-              ready
+              !generationSupported ? '저장된 토의 열기. 새 질문은 Unsupported' : ready
                 ? `${S.chat.launcherOpen}, ${S.chat.statusReady}, ${S.chat.readyHint}`
                 : `${S.chat.statusPending}. ${readyMessage}`
             }
-            title={ready ? S.chat.launcherOpen : S.chat.pendingHint}
+            title={!generationSupported ? '저장된 토의 보기' : ready ? S.chat.launcherOpen : S.chat.pendingHint}
           >
             {/* 런처는 테두리 1px을 포함해 44px이라 안쪽은 42px이다. 오브를 44px로 두면
                 1px씩 밀리고 가장자리가 overflow-hidden에 잘린다. */}
-            <DiscussionOrb state={ready ? 'ready' : 'pending'} className="h-[42px] w-[42px]" />
+            <DiscussionOrb state={ready && generationSupported ? 'ready' : 'pending'} className="h-[42px] w-[42px]" />
             {/* 원형 휴지 상태에서는 overflow-hidden에 가려 보이지 않다가, 첫 ready
                 전환 순간에만 data-expanded로 잠깐 드러난다. 접근성 정보는 위 aria-label이
                 항상 담당하므로 이 텍스트는 스크린 리더에서 숨긴다. */}
@@ -381,8 +383,8 @@ export default function ChatPanel({
                 {S.workbench.assistant}
               </span>
               <span className="mt-0.5 flex items-center gap-2 text-2xs text-fg-muted">
-                <span className="chip-tint chip-tint-success">{S.chat.statusReady}</span>
-                <span className="truncate">{S.chat.readyHint}</span>
+                <span className={generationSupported ? 'chip-tint chip-tint-success' : 'chip-tint'}>{generationSupported ? S.chat.statusReady : 'Unsupported'}</span>
+                <span className="truncate">{generationSupported ? S.chat.readyHint : '저장된 토의 보기'}</span>
               </span>
             </span>
           </button>
@@ -405,7 +407,7 @@ export default function ChatPanel({
             <div className="chat-floating-header" data-scrolled={scrolled || undefined}>
               <div className="flex min-w-0 items-center gap-2">
                 <DiscussionOrb
-                  state={!ready ? 'pending' : busy ? 'busy' : 'ready'}
+                  state={!ready || !generationSupported ? 'pending' : busy ? 'busy' : 'ready'}
                   className="discussion-orb-sm h-4 w-4"
                 />
                 <span className="shrink-0 text-sm font-semibold text-fg">사수</span>
@@ -420,7 +422,7 @@ export default function ChatPanel({
               </div>
 
               <div className="flex shrink-0 items-center gap-1">
-                {hasMessages && (
+                {hasMessages && generationSupported && (
                   <div
                     className="relative"
                     onBlur={(e) => {
@@ -492,9 +494,9 @@ export default function ChatPanel({
                       // 전송(비용 발생)은 사용자가 직접 한다.
                       <div className="chat-empty-state">
                         <p className="text-xs text-fg-secondary">
-                          {S.chat.readingHint}
+                          {generationSupported ? S.chat.readingHint : '저장된 토의가 없어요. 새 질문은 이 실행 모드에서 지원하지 않아요.'}
                         </p>
-                        {starters.length > 0 && (
+                        {generationSupported && starters.length > 0 && (
                           <div className="mt-3 flex flex-wrap gap-2">
                             {starters.slice(0, 3).map((prompt) => (
                               <button
@@ -699,9 +701,9 @@ export default function ChatPanel({
                       onChange={(e) => onDraftChange(e.target.value)}
                       onKeyDown={handleKeyDown}
                       rows={1}
-                      disabled={!ready}
+                      disabled={!ready || !generationSupported}
                       aria-label="질문 입력"
-                      placeholder={busy ? '답변 중에도 이어서 질문할 수 있어요' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
+                      placeholder={!generationSupported ? 'Unsupported: 새 질문 생성은 이 실행 모드에서 지원하지 않아요.' : busy ? '답변 중에도 이어서 질문할 수 있어요' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
                       className="chat-composer-input"
                     />
                     {busy && (

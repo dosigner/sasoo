@@ -7,6 +7,9 @@ type BackendProcessLaunchConfig = {
   readonly port: number;
   readonly isDev: boolean;
   readonly pythonPath: string;
+  readonly backendMode?: 'python' | 'rust-synthetic';
+  readonly rustRoot?: string;
+  readonly rustBinary?: string;
 };
 
 type BackendProcessCredentials = {
@@ -58,6 +61,26 @@ export function launchBackendProcess(
   config: BackendProcessLaunchConfig,
   credentials: BackendProcessCredentials,
 ): ChildProcess {
+  if (config.backendMode === 'rust-synthetic') {
+    if (!config.isDev || !config.rustRoot || !config.rustBinary) {
+      throw new Error('Rust synthetic backend requires an explicit development root and binary');
+    }
+    return spawn(config.rustBinary, ['--host', '127.0.0.1', '--port', String(config.port)], {
+      cwd: config.rustRoot,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: {
+        PATH: process.env.PATH,
+        TMPDIR: process.env.TMPDIR,
+        LANG: process.env.LANG,
+        SASOO_ENV: 'development',
+        SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
+        SASOO_RUST_SYNTHETIC_REPLAY: '1',
+        SASOO_API_TOKEN: credentials.apiToken,
+        SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
+      },
+    });
+  }
   console.log('[PythonManager] Config:', JSON.stringify(config, null, 2));
   console.log('[PythonManager] Backend path:', config.backendPath);
   console.log('[PythonManager] isDev:', config.isDev);
