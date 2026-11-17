@@ -1068,6 +1068,7 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
     assert!(costs["totals"]["total_cost_usd"].is_null());
     assert!(costs["totals"]["total_tokens_in"].is_null());
     assert!(costs["totals"]["total_tokens_out"].is_null());
+    assert!(costs["efficiency"].is_null());
     let results: Value = client.get(format!("{base}/api/analysis/1/results")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
     let synthesis: Value = client.get(format!("{base}/api/analysis/1/synthesis")).bearer_auth("synthetic-token").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
     assert_eq!(synthesis["problem_sentence"], results["current_results"]["synthesis"]["problem_sentence"]);

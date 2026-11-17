@@ -285,7 +285,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
     );
   }
 
-  const totalPhaseCalls = Object.values(costData.efficiency.phase_call_counts).reduce(
+  const totalPhaseCalls = Object.values(costData.efficiency?.phase_call_counts ?? {}).reduce(
     (sum, n) => sum + n,
     0
   );
@@ -344,7 +344,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
       </div>
 
       {/* Savings & verification — single neutral line */}
-      <div className="rounded-surface border border-border/60 bg-bg/40 px-4 py-3 text-xs text-fg-secondary">
+      {costData.efficiency ? <div className="rounded-surface border border-border/60 bg-bg/40 px-4 py-3 text-xs text-fg-secondary">
         <span>{S.cost.cacheSavings} </span>
         <span className="font-mono tabular-nums text-fg">
           {formatCurrency(costData.efficiency.estimated_cached_cost_usd_saved)}
@@ -359,7 +359,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
           {costData.efficiency.review_required_tables}
         </span>
         <span>{L.itemsSuffix}</span>
-      </div>
+      </div> : <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
 
       {/* Accordions — collapsed by default, state does not persist */}
       <div className="space-y-3">
@@ -399,7 +399,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
                   <tr className="border-t border-border">
                     <td className="py-2 pr-2 text-fg-secondary font-semibold">Total</td>
                     <td className="py-2 px-2 text-right text-fg-secondary font-mono tabular-nums font-semibold">
-                      {costData.by_model.reduce((s, m) => s + m.calls, 0)}
+                      {unknownTotal > 0 ? 'Unknown' : costData.by_model.reduce((s, m) => s + m.calls, 0)}
                     </td>
                     <td className="py-2 px-2 text-right text-fg-secondary font-mono tabular-nums font-semibold">
                       {formatTokens(costData.totals.total_tokens_in)}

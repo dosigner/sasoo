@@ -505,7 +505,7 @@ export interface CostSummary {
     total_tokens_in: number | null;
     total_tokens_out: number | null;
   };
-  efficiency: EfficiencyMetrics;
+  efficiency: EfficiencyMetrics | null;
 }
 
 // ---------------------------------------------------------------------------
