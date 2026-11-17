@@ -1,4 +1,4 @@
-//! Candidate process boundary. Extraction identity stays text-layer-v2.
+//! Candidate process boundary. Extraction identity is set by native_options().
 use super::{DocumentArtifact, PdfInput, PdfOptions, artifacts::*, extract_document};
 use crate::error::{Result, SasooError};
 use serde::{Deserialize, Serialize};

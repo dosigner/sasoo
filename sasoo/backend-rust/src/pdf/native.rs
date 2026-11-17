@@ -13,10 +13,10 @@ const MAX_INPUT_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_PAGES: usize = 10_000;
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 pub const NATIVE_SETTINGS: &str = r#"{
-  "adapter": "sasoo-xberg-native-text-v2",
-  "local_patch_sha256": "09da20aff894ce3abef256f76db48d953f4d21007c43b4d2b978155b2f7eaeac",
+  "adapter": "sasoo-xberg-native-text-v3",
+  "local_patch_sha256": "017ea2a562f53831916a97f377891ab682bab365ce29f4fc2a4388526f5cc12c",
   "parser": "PdfDocument::from_bytes, pinned 1.3.10 defaults",
-  "conversion": {"extract_tables": false, "assembly": "glyph-walk with stacked single-span line guard", "other_options": "pinned 1.3.10 defaults"},
+  "conversion": {"extract_tables": false, "assembly": "glyph-walk with stacked single-span line guard and row-aware topological block order", "other_options": "pinned 1.3.10 defaults"},
   "ocr": false,
   "max_input_bytes": 104857600,
   "header": "%PDF- within first 1024 bytes; source bytes unchanged",
@@ -35,7 +35,7 @@ pub fn native_options() -> PdfOptions {
             revision: Some("2b2d4186e7b0db959c15150008564ee41aa73d62".into()),
             resource_manifest_sha256: None,
         },
-        profile: "text-layer-v2".into(),
+        profile: "text-layer-v3".into(),
         options_hash: Sha256::digest(NATIVE_SETTINGS.as_bytes()).into(),
     }
 }
@@ -52,7 +52,7 @@ pub(super) fn extract(
     }
     if std::env::var_os("XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB").is_some() {
         return Err(SasooError::Unsupported(
-            "Unset XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB for the fixed text-layer-v2 profile".into(),
+            "Unset XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB for the fixed text-layer-v3 profile".into(),
         ));
     }
     // Keep the slot until the synchronous producer returns, including after cancellation.
@@ -85,7 +85,7 @@ pub(super) fn extract(
     check_cancel(cancel)?;
     if pdf.is_encrypted() {
         return Err(SasooError::Unsupported(
-            "Encrypted PDFs are not supported by text-layer-v2".into(),
+            "Encrypted PDFs are not supported by text-layer-v3".into(),
         ));
     }
     let count = pdf.page_count().map_err(engine_error)?;

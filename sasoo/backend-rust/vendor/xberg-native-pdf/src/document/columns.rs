@@ -2213,8 +2213,13 @@ impl PdfDocument {
         for &bi in &result_blocks {
             let mut members = blocks[bi].members.clone();
             members.sort_by(|&a, &b| {
-                safe_float_cmp(hi(&spans[b]), hi(&spans[a]))
-                    .then_with(|| safe_float_cmp(spans[a].bbox.left(), spans[b].bbox.left()))
+                // Baseline jitter must not move a script ahead of its visual line.
+                crate::utils::row_aware_span_cmp(
+                    spans[a].bbox.y,
+                    spans[a].bbox.x,
+                    spans[b].bbox.y,
+                    spans[b].bbox.x,
+                )
             });
             for i in members {
                 out.push(spans[i].clone());

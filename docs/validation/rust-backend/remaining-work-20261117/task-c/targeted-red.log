@@ -1,0 +1,80 @@
+   Compiling xberg-native-pdf v1.3.10 (<worktree>/sasoo/backend-rust/vendor/xberg-native-pdf)
+   Compiling sasoo-backend v1.3.0 (<worktree>/sasoo/backend-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.55s
+     Running tests/pdf_native.rs (sasoo/backend-rust/target/debug/deps/pdf_native-f16d536705e6aa2a)
+
+running 1 test
+test two_column_superscript_keeps_visual_line_order ... FAILED
+
+failures:
+
+---- two_column_superscript_keeps_visual_line_order stdout ----
+
+thread 'two_column_superscript_keeps_visual_line_order' (56015558) panicked at tests/pdf_native.rs:99:5:
+Column 1 body line 00 describes the network.
+Column 1 body line 01 describes the network.
+Column 1 body line 02 describes the network.
+Column 1 body line 03 describes the network.
+Column 1 body line 04 describes the network.
+Column 1 body line 05 describes the network.
+Column 1 body line 06 describes the network.
+Column 1 body line 07 describes the network.
+Column 1 body line 08 describes the network.
+Column 1 body line 09 describes the network.
+Column 1 body line 10 describes the network.
+Column 1 body line 11 describes the network.
+comparison uses D NN with a fixed baseline.2
+The maximum F measure of saliency detection is 0.641.
+Column 1 body line 14 describes the network.
+Column 1 body line 15 describes the network.
+Column 1 body line 16 describes the network.
+Column 1 body line 17 describes the network.
+Column 1 body line 18 describes the network.
+Column 1 body line 19 describes the network.
+Column 1 body line 20 describes the network.
+Column 1 body line 21 describes the network.
+Column 1 body line 22 describes the network.
+Column 1 body line 23 describes the network.
+Column 1 body line 24 describes the network.
+Column 1 body line 25 describes the network.
+Column 1 body line 26 describes the network.
+Column 1 body line 27 describes the network.
+
+
+Column 2 body line 00 describes the network.
+Column 2 body line 01 describes the network.
+Column 2 body line 02 describes the network.
+Column 2 body line 03 describes the network.
+Column 2 body line 04 describes the network.
+Column 2 body line 05 describes the network.
+Column 2 body line 06 describes the network.
+Column 2 body line 07 describes the network.
+Column 2 body line 08 describes the network.
+Column 2 body line 09 describes the network.
+Column 2 body line 10 describes the network.
+Column 2 body line 11 describes the network.
+Column 2 body line 12 describes the network.
+Column 2 body line 13 describes the network.
+Column 2 body line 14 describes the network.
+Column 2 body line 15 describes the network.
+Column 2 body line 16 describes the network.
+Column 2 body line 17 describes the network.
+Column 2 body line 18 describes the network.
+Column 2 body line 19 describes the network.
+Column 2 body line 20 describes the network.
+Column 2 body line 21 describes the network.
+Column 2 body line 22 describes the network.
+Column 2 body line 23 describes the network.
+Column 2 body line 24 describes the network.
+Column 2 body line 25 describes the network.
+Column 2 body line 26 describes the network.
+Column 2 body line 27 describes the network.
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    two_column_superscript_keeps_visual_line_order
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--test pdf_native`

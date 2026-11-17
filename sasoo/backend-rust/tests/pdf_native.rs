@@ -86,6 +86,23 @@ fn close_indented_lines_keep_baseline_order_even_with_one_span_per_line() {
 }
 
 #[test]
+fn two_column_superscript_keeps_visual_line_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = input(
+        dir.path(),
+        include_bytes!("fixtures/superscript-two-column.pdf"),
+    );
+    let doc = extract_document(&input, &native_options(), &CancellationToken::new()).unwrap();
+    let BlockContent::Text { text } = &doc.blocks[0].content else {
+        panic!("text expected")
+    };
+    assert!(
+        text.contains("comparison uses D2NN with a fixed baseline.\nThe maximum F measure of saliency detection is 0.641."),
+        "{text}"
+    );
+}
+
+#[test]
 fn accepts_legacy_header_window_without_removing_preamble_from_source_hash() {
     let dir = tempfile::tempdir().unwrap();
     let mut bytes = b"preamble\n".to_vec();

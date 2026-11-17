@@ -1,0 +1,156 @@
+{
+  "source_root": "/Users/dongj/dev/sasoo-m1-corpus/review-run/library",
+  "engine": {
+    "name": "xberg-native-pdf",
+    "version": "1.3.10",
+    "revision": "2b2d4186e7b0db959c15150008564ee41aa73d62",
+    "resource_manifest_sha256": null
+  },
+  "profile": "text-layer-v3",
+  "settings_sha256": "07bca66c4dea604f0d18414d992bbb32bb529da2f3704b65fd6ebd2b5db03b5b",
+  "options_json_sha256": "57961a4184e76e186e6b0c7335c523f76335a3efda12306ca5da30a5d94d8d33",
+  "context_builder_version": "document-context-v4",
+  "code_sha256": {
+    "sasoo/backend-rust/Cargo.lock": "f6a391d5c6535b38494f02649555755ad6505064ef0d4e2df291874c1c9636c0",
+    "sasoo/backend-rust/examples/pdf_probe.rs": "9337862583d6aa9e05226ddeaaae92659a4671ac637c8185c1976490a030b847",
+    "sasoo/backend-rust/src/pdf/native.rs": "5460e6317a95907c6e310c044b6888c9f13875445114d3df26e521fa7eccd460",
+    "sasoo/backend-rust/src/pdf/process.rs": "6d6b73ade62eb719a25799b44bd9d1d3b8965aa07cb2b39c8e742ac95ce66717",
+    "sasoo/backend-rust/src/analysis/document_context.rs": "1a531b19baabc6030733c424a95fdc7020a72b10a3ed765fe3f7284d24b0496f",
+    "sasoo/backend-rust/vendor/xberg-native-pdf/SASOO-reading-order.patch": "017ea2a562f53831916a97f377891ab682bab365ce29f4fc2a4388526f5cc12c",
+    "sasoo/backend-rust/vendor/xberg-native-pdf/src/document/spans_text.rs": "c90c78fd5d8250f68f0441761fafc10cb45c542c553d0642dc857db18f8da42a",
+    "sasoo/backend-rust/vendor/xberg-native-pdf/src/document/columns.rs": "ecc5e688c66cbbf23fee7e986bf07b0ae9ded23280320cf7c4e0357e6b1843f4",
+    "sasoo/backend-rust/tests/fixtures/superscript-two-column.pdf": "d18702dac2fa3b5a6109294ede8cbc3d0a8dc5e913baa16d66330bd4efe74334",
+    "sasoo/backend-rust/tests/pdf_native.rs": "9635cc10c09ca903457cf5bb34ed58fd517eb6103283f5acc3a7a12a0a9e40de",
+    "sasoo/backend-rust/tests/fixtures/generate_superscript_two_column.py": "69454194052d3c1f8fb47dbaae2df7bfb10780beb5f2d4ab5ebe63d210475396"
+  },
+  "papers": [
+    {
+      "slug": "2017_COMST_OpticalComm_optical_communications",
+      "pdf_sha256": "6f629a34fd5cf04554ad4b50df10042b090aabde76687a9c8c8a3cf79a3c54a1",
+      "physical_pages": 41,
+      "pages_with_text": 41,
+      "v2_full_text_sha256": "ad89dfd720457e66efbbc739814879c0e5b91d61b42366ab913b59b22d24a1cc",
+      "v3_full_text_sha256": "f276a5c720a65ee8378f876cacdc93b4f0c1333596f2e5c6d3435ca0499c72f3",
+      "v3_page_text_json_sha256": "452e38cd9b065e63c446a4a3b4aebcc70569dfe5f15f41df322e2caa0b6630e2",
+      "v3_document_json_sha256": "e3222047736cdacb8ef3636faf18871f69785f593544f4be7c420038a491ac14"
+    },
+    {
+      "slug": "2019_FourierSpaceDNN_optics",
+      "pdf_sha256": "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a",
+      "physical_pages": 6,
+      "pages_with_text": 6,
+      "v2_full_text_sha256": "27031c54f6de020499a76eb5574fd406100ebecd8c6259d0a005190ec3ca797a",
+      "v3_full_text_sha256": "779aff9ba0556dd2d343a383f4182e0a6d5381295b26b778e359ee2f3c636fd5",
+      "v3_page_text_json_sha256": "c318164c9dae245cf9bce60c00ed820d04716f80cbefe2debdfb7605cd0abd6c",
+      "v3_document_json_sha256": "2a259e976872e688b909419103a3c90d7279d01ff2a5a328dbac177c06aeeee1"
+    },
+    {
+      "slug": "2022_ApplOpt_PredictionNet_optics",
+      "pdf_sha256": "b915903d503413420107764a6f24a3d7796af2175d53530302418e7efec87c90",
+      "physical_pages": 8,
+      "pages_with_text": 8,
+      "v2_full_text_sha256": "7e3bb1e8ec7ce0eb86a07cb019a8380eb786f2b6334197a4a6df712e36d71997",
+      "v3_full_text_sha256": "8b97ce6d29b0d01a7bd3ecafc9701b0f94fd0f9145157a2237a671234c1f5063",
+      "v3_page_text_json_sha256": "c36967b1a5c36e8a785dba73a0a7000eeb7db07218d1bc784aa66e475ec37baf",
+      "v3_document_json_sha256": "04534f55622b5971d4b057bf4122c33f09b6d3627e38a8e0aaa85169ae8a5978"
+    },
+    {
+      "slug": "2022_New_Generation_Free_Space_Optical_Commun_ca76571d",
+      "pdf_sha256": "f4202ea5797a8f6ab2d545fe50be23cbb98fc7e4cea27f9c88c0b94eee08d463",
+      "physical_pages": 10,
+      "pages_with_text": 10,
+      "v2_full_text_sha256": "c1f5eaffed238072b5abd3b736f5eaf53580a772751ef8a57aa8354b8eddc72b",
+      "v3_full_text_sha256": "1ff82fce57cce78870fe4c7c0eab2ca7f976b27077af6878471d1a12d83fc022",
+      "v3_page_text_json_sha256": "0e415590a990d765797efefec69a704f431c56a8ab52e839c11c18c74583b8c9",
+      "v3_document_json_sha256": "671d1144a99987132064f94b1ad102d5eb17d583e67bef98c975806b75471616"
+    },
+    {
+      "slug": "2022_SciRep_CoherentFsoLeo_optics",
+      "pdf_sha256": "e78de12fae5d3651a8aaf2d4f1f46f2e3a5754725f378933887ccf0f37f94595",
+      "physical_pages": 12,
+      "pages_with_text": 12,
+      "v2_full_text_sha256": "4793deed07242ad32a5680d20836bdc8fcf3c3baa8b942b3df7864ce8997d67d",
+      "v3_full_text_sha256": "4793deed07242ad32a5680d20836bdc8fcf3c3baa8b942b3df7864ce8997d67d",
+      "v3_page_text_json_sha256": "5f48eff6a904a1c4ef2d9be946cf7e2cb4c59953de421797084230cda4deb413",
+      "v3_document_json_sha256": "b3a289a3b3395f75563d2a0520b609993f7ee37c4938d0780f86f874cb66f121"
+    },
+    {
+      "slug": "2023_FlowMatching_ai_ml",
+      "pdf_sha256": "5eeb39ba516396924aba4787452f9d0abdee88467a4d0c264d9f66cad0c5ee14",
+      "physical_pages": 28,
+      "pages_with_text": 28,
+      "v2_full_text_sha256": "b1159b8367f2f9ca600eff49a52812c687ab923ca7218bcbfd11866d2431d45c",
+      "v3_full_text_sha256": "b1159b8367f2f9ca600eff49a52812c687ab923ca7218bcbfd11866d2431d45c",
+      "v3_page_text_json_sha256": "d78757ecc4171cbfc3f314f332f326ca24bb9cad6eccb72c7f277fbbcb51e65e",
+      "v3_document_json_sha256": "cacc356aab5875875b3082f2f5ff2d1146fda85d67682013345647f0a7449262"
+    },
+    {
+      "slug": "2025_GR00TN1_ai_ml",
+      "pdf_sha256": "76e38cf679637b816b16edf7170340883dd09175bf334aeeaed49392777731b9",
+      "physical_pages": 36,
+      "pages_with_text": 36,
+      "v2_full_text_sha256": "4d1c3e94bf96c91dcda1ab026d1b487a02f711d6c7b2a4166fffb9edcb508740",
+      "v3_full_text_sha256": "4d1c3e94bf96c91dcda1ab026d1b487a02f711d6c7b2a4166fffb9edcb508740",
+      "v3_page_text_json_sha256": "591c1cd9249c6f13a6ec9c0db3b6a774c35acc279de0d9624e5864db2aeccfde",
+      "v3_document_json_sha256": "dc43ca287692acc6c52f083113569301f91e4cca28b0b84c1fee89afd89eea79"
+    },
+    {
+      "slug": "2025_LSA_MetaSeeker_optics",
+      "pdf_sha256": "afcdcb2768bf0653c0977463c825fc1f47c6deab68ddfec3780a08d6cf66140c",
+      "physical_pages": 13,
+      "pages_with_text": 13,
+      "v2_full_text_sha256": "1a7f361aa6c06f7a346a66cfb6c7aed2248c059ad158446a09b9d2e061072357",
+      "v3_full_text_sha256": "4d61140fe7d8837b9e84b1969cf19433331818b820db8ad8817122d9cf65e233",
+      "v3_page_text_json_sha256": "b51cf0d1f5e4be18cc0e194668787855e06e5c78afc89b87358405fd570275d3",
+      "v3_document_json_sha256": "1425800b8603224f134d3d755264f42fad1bbb66529cc30275f4c7c08caaccde"
+    },
+    {
+      "slug": "2025_OptExpress_UplinkPrecomp_optics",
+      "pdf_sha256": "0356d8dde823e882dd0a648f505ec95e8679eadf755d3b4dbe31e795d3c58899",
+      "physical_pages": 12,
+      "pages_with_text": 12,
+      "v2_full_text_sha256": "1518097d4d4de07251e33748b3466c883c74498d6c62670b7f5031112dddc058",
+      "v3_full_text_sha256": "1518097d4d4de07251e33748b3466c883c74498d6c62670b7f5031112dddc058",
+      "v3_page_text_json_sha256": "cd1a5ed06b73b3600620ee24f4da1277fa561133325ebac85fab8c82856d50d1",
+      "v3_document_json_sha256": "19b42cc34f539e65a02c9f71523e2173c3cad972ffd680925e930f11652414c3"
+    },
+    {
+      "slug": "OptFor_RefractiveMCAO_optics",
+      "pdf_sha256": "4ef56d2314be4b3394b84ccb24c369221a40df224c4ee076700146c509ce95f4",
+      "physical_pages": 19,
+      "pages_with_text": 19,
+      "v2_full_text_sha256": "6eeea727bbda66be3ed6f10bdafe0dfd5494ef7329d7abcfd1a8edb0ddb56112",
+      "v3_full_text_sha256": "6eeea727bbda66be3ed6f10bdafe0dfd5494ef7329d7abcfd1a8edb0ddb56112",
+      "v3_page_text_json_sha256": "8ad01d988c81f963b92b86d236ff6eb9567322d2247e71693b4034309915ac3a",
+      "v3_document_json_sha256": "0e592cd3f7880b14c66190f8549768f0ebf840d890fe87cbfcf6598fc8ef42d5"
+    }
+  ],
+  "rendering": {
+    "engine": "PyMuPDF",
+    "version": "1.27.2.3",
+    "matrix": [
+      2,
+      2
+    ],
+    "selected_page_png_sha256": {
+      "opt-3": "ecfe7ab6c3aadd9de4f074424d298d0e41f4b6bec92e60975a1c183ba809fa70",
+      "opt-10": "ae84742fad174ccf274c672c7b1be62d4cb4407cabeaa20819e8da6e7e8d7b43",
+      "opt-20": "b2ee534ee66552a4d92f9790d7d96e28a0f427e22df05c2931fff2c2f03ce6a5",
+      "opt-30": "b55f58f9346ab9b1959b6d7afb738ef5241356370ea015ed2e8c88487a406fa0",
+      "fourier-1": "1b24ee5a21da87b0b6941063d29126b20f337e7b95161d986261fd6a6ba73fbf",
+      "fourier-2": "43a3ee1c9650d872d879e880febfb27001bf0206f1eb486a33c13610ca198c8c",
+      "fourier-4": "a1379757ecf8ed22c670b6a055c06a5a7ce2050fc1cc7fff684d9715806d5a77",
+      "fourier-5": "627bec0656b6b6c102359ef1635f02734b95e0f830b400d5dedadac9f31df428",
+      "groot-1": "d9a943a19579e1e08587627f41b5a597bd15544ffb0155e8100a3bd0ade0de42",
+      "groot-3": "c41a7c352bbd411ee7900757648e37f18ad5b9c95bfc9009d04ee71d15a8f18a",
+      "groot-10": "9c4cbfc736db661ea8f77a84d6a52474ee27d94a84b529e0d6305cf5b457bc32",
+      "groot-18": "f96437e6f66e3ff080e4d42c0a3445e706eac1b738a6e27de704b1e60a6ffba0"
+    }
+  },
+  "private_anchor_evidence_sha256": {
+    "anchors.json": "b3e7b6359936074e78b6b02a8c8203c8df11139cc105a88a89f56334669a2a8d",
+    "anchors-reviewed.json": "f60b98224cd144fe0d748830e1614148e6864a2256e1a8b3e4c5f0e53faa5bbf",
+    "anchor-amendments.json": "2f3e52efbae8ba59138892ff245bebfe279d3a5e7629dc5630c87ba907196584"
+  },
+  "selection_sha256": "58ba0e1acc79f7aa37ab915572492726d81ea662c84f1c2676eb1385b680a504"
+}
