@@ -397,6 +397,7 @@ export default function Workbench() {
         analysisError={analysisError}
         canStartAnalysis={canStartAnalysis && !(analysisError && !status)}
         isRunning={isRunning && terminalState !== 'cancelled'}
+        canCancelAnalysis={status?.runtime_state === undefined}
         primaryActionLabel={primaryActionLabel}
         staleModel={statusSummary.staleModel}
         onBack={() => navigate('/library')}

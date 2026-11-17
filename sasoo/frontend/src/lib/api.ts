@@ -80,7 +80,7 @@ export type UploadResponse = Paper;
 
 // Analysis types
 export type AnalysisPhase = 'screening' | 'citation' | 'visual' | 'recipe' | 'deep_dive';
-export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped';
+export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped' | 'partial';
 export type VisualState = 'ready' | 'running' | 'error' | 'partial';
 export interface PhaseInfo {
   phase: AnalysisPhase;
@@ -99,7 +99,7 @@ export interface PhaseInfo {
 export interface StageCompletion {
   stage: AnalysisPhase | 'synthesis' | 'visualization' | 'review_map';
   label: string;
-  status: 'completed' | 'skipped' | 'partial' | 'missing' | 'error';
+  status: 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
   reason: string;
   required: string[];
   result_id: number | null;
@@ -112,10 +112,19 @@ export interface AnalysisStatus {
   completion_checks?: StageCompletion[];
   progress_pct: number; // 0-100
   current_phase: AnalysisPhase | null;
-  total_cost_usd: number;
-  total_tokens_in: number;
-  total_tokens_out: number;
+  total_cost_usd: number | null;
+  total_tokens_in: number | null;
+  total_tokens_out: number | null;
+  runtime_state?: string;
+  analysis_core_status?: 'completed' | 'incomplete';
+  completion_scope?: 'analysis_core' | null;
+  usage_unknown?: boolean;
 }
+
+export type AnalysisStageResults = Partial<Record<StageCompletion['stage'], Record<string, unknown> | null>> & {
+  synthesis?: Omit<SynthesisResult, 'paper_id' | 'model_used' | 'cost_usd' | 'created_at'> | null;
+  review_map?: ReviewMap | null;
+};
 
 export interface AnalysisResults {
   paper_id: number;
@@ -127,6 +136,8 @@ export interface AnalysisResults {
   deep_dive: Record<string, unknown> | null;
   /** Review 논문만. deep_dive를 대신한다. 과거 백엔드 응답에는 키가 없다. */
   review_map?: ReviewMap | null;
+  current_results?: AnalysisStageResults;
+  previous_results?: AnalysisStageResults;
 }
 
 export interface ReviewMapPart {

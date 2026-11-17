@@ -210,6 +210,9 @@ impl AnalysisService {
                 current_versions.insert(phase.to_owned(), version.to_string());
                 rows.insert(format!("current/{phase}"), row);
             } else if !is_current {
+                if execution.is_none() || row_execution != execution {
+                    rows.insert(format!("previous/{phase}"), row.clone());
+                }
                 if state == "completed" && execution.is_some() && row_execution != execution {
                     rows.insert(format!("previous/{phase}"), row);
                 } else {

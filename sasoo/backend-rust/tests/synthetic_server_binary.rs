@@ -289,13 +289,10 @@ async fn binary_serves_explicit_synthetic_replay_to_completion_or_partial() {
     .expect("server did not shut down");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn binary_publishes_a_completed_synthetic_analysis_core() {
+async fn full_server_fixture(root: &Path) {
     use sha2::{Digest, Sha256};
     let (prepared, config) = full_fixture::full_fixture().await;
-    let temp = TempDir::new().unwrap();
-    let root = temp.path().canonicalize().unwrap();
-    fixture_db(&root, &config, "pending").await;
+    fixture_db(root, &config, "pending").await;
     let paper = root.join("synthetic/papers/1");
     fs::create_dir_all(&paper).unwrap();
     for name in [
@@ -339,6 +336,22 @@ async fn binary_publishes_a_completed_synthetic_analysis_core() {
         .unwrap();
     }
     drop(conn);
+}
+
+#[tokio::test]
+#[ignore = "Manual React validation: exports a synthetic-only root without starting a server"]
+async fn export_react_validation_fixture() {
+    let temp = tempfile::Builder::new().prefix("sasoo-react-synthetic-").tempdir().unwrap();
+    full_server_fixture(temp.path()).await;
+    let root = temp.keep();
+    println!("REACT_VALIDATION_ROOT={}", root.display());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn binary_publishes_a_completed_synthetic_analysis_core() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    full_server_fixture(&root).await;
     let (mut server, base) = spawn_server(&root);
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))

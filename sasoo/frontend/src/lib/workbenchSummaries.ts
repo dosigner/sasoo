@@ -1,3 +1,4 @@
+import { runtimeStatusCopy } from './analysisRuntime';
 import type {
   ArtifactStatus,
   AnalysisPhase,
@@ -701,6 +702,11 @@ export function buildWorkbenchStatusSummary(params: {
   terminalState?: 'cancelled' | null;
 }): WorkbenchStatusSummary {
   const core = buildWorkbenchStatusSummaryCore(params);
+  const runtime = runtimeStatusCopy(params.status);
+  if (runtime) return {
+    ...core, runStateLabel: runtime.label, displayStatusLabel: runtime.label,
+    nextActionLabel: runtime.description, statusTone: runtime.tone,
+  };
   const { displayStatusLabel, statusTone } = pickDisplayStatus(
     core.runStateLabel,
     core.trustStateLabel,

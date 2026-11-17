@@ -720,6 +720,7 @@ async fn http_to_real_replay_worker_and_back() {
     let result: Value = response.json().await.unwrap();
     assert_eq!(result["status"]["runtime_state"], "partial");
     assert_eq!(result["screening"]["summary"], "Previous success");
+    assert_eq!(result["previous_results"]["screening"]["summary"], "Previous success");
     assert_eq!(
         result["current_results"]["screening"]["summary"],
         "Synthetic test."

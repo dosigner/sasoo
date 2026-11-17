@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelAnalysis, getSettings, type AnalysisStatus, type Paper } from '@/lib/api';
+import { analysisNeedsReconciliation } from '@/lib/analysisRuntime';
 
 type AnalysisTerminalState = 'cancelled' | null;
 
@@ -27,22 +28,25 @@ export function useWorkbenchAnalysisControls({
   }, []);
 
   const handleStartAnalysis = useCallback(async (): Promise<boolean> => {
+    if (status && analysisNeedsReconciliation(status)) return false;
     setTerminalState(null);
     setShowAnalysisConfirm(false);
     return startAnalysis();
-  }, [startAnalysis]);
+  }, [startAnalysis, status]);
 
   const handleCancelAnalysis = useCallback(async () => {
     if (!paperId) return;
+    if (status?.runtime_state !== undefined) throw new Error('이 Rust 실행 모드에서는 취소 요청을 지원하지 않아요.');
     await cancelAnalysis(paperId);
     setTerminalState('cancelled');
-  }, [paperId]);
+  }, [paperId, status]);
 
   // 백엔드는 completed/error/cancelled 상태 모두 재분석을 허용한다(run이 terminal이면
   // upsert_queued가 원자적으로 queued 리셋을 허용) — cancelled를 빠뜨리면 취소된 논문을
   // 프론트에서 재분석할 방법이 없어진다.
   const canStartAnalysis =
     !isRunning &&
+    !(status && analysisNeedsReconciliation(status)) &&
     (paper?.status === 'pending' ||
       paper?.status === 'completed' ||
       paper?.status === 'error' ||
