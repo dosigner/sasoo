@@ -6,6 +6,13 @@ use sasoo_backend::{
 use std::{env, ffi::OsString, path::PathBuf, sync::Arc};
 
 fn main() {
+    if env::args_os().skip(1).collect::<Vec<_>>() == [OsString::from("--analysis-worker")] {
+        if let Err(error) = sasoo_backend::runtime::worker::child_main() {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(feature = "pdf-xberg-native")]
     if env::args_os().skip(1).collect::<Vec<_>>() == [OsString::from("--pdf-operation")] {
         if let Err(error) = sasoo_backend::pdf::process::child_main() {

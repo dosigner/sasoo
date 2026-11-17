@@ -57,6 +57,7 @@ fn fixture() -> Fixture {
 fn spec() -> NewRequestSpec {
     NewRequestSpec {
         provider: ProviderId::OpenAi,
+        single_attempt: false,
         model: "gpt-fixture".into(),
         input: ProviderInput { parts: vec![] },
         instructions: Some("system".into()),
@@ -297,5 +298,93 @@ fn spool_never_contains_request_secrets() {
         let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
         assert!(!text.to_ascii_lowercase().contains("authorization"));
         assert!(!text.contains("x-goog-api-key"));
+    }
+}
+
+mod gateway_tests {
+    use super::*;
+    use sasoo_backend::{analysis::graph::ProviderGateway, providers::transport::{BoxFuture, HttpRequest, HttpResponse, ResponseStream, Transport}, runtime::gateway::LedgerGateway};
+    use secrecy::SecretString;
+    use std::{collections::{HashMap, VecDeque}, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}};
+    use tokio_util::sync::CancellationToken;
+
+    struct Replay { responses: Mutex<VecDeque<Option<u16>>>, calls: AtomicUsize }
+    impl Transport for Replay {
+        fn send(&self, _: HttpRequest) -> BoxFuture<'_, sasoo_backend::error::Result<HttpResponse>> {
+            Box::pin(async move {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                match self.responses.lock().unwrap().pop_front().unwrap() {
+                    Some(status) => Ok(HttpResponse { status, headers: vec![], body: br#"{"error":"synthetic"}"#.to_vec() }),
+                    None => Err(SasooError::OutcomeUnknown("synthetic transport error".into())),
+                }
+            })
+        }
+        fn send_stream(&self, _: HttpRequest) -> BoxFuture<'_, sasoo_backend::error::Result<(u16, ResponseStream)>> { unreachable!() }
+    }
+    fn gateway(f: &Fixture, responses: Vec<Option<u16>>) -> (LedgerGateway, Arc<Replay>) {
+        let PublicationScope::Analysis(scope) = &f.scope else { unreachable!() };
+        let scope = scope.clone();
+        let instance = Uuid::new_v4();
+        let owner: String = f.db.blocking_call(|c| Ok(c.query_row("SELECT owner_id FROM runtime_server_state WHERE singleton=1", [], |r| r.get(0)).unwrap())).unwrap();
+        let identity = serde_json::json!({"owner_id":owner,"pid":std::process::id(),"instance_id":instance.to_string()}).to_string();
+        let s = scope.clone();
+        f.db.blocking_call(move |c| {
+            c.execute("INSERT INTO papers(id,title,folder_name,status) VALUES(1,'synthetic','synthetic','analyzing')", []).unwrap();
+            c.execute("INSERT INTO analysis_runs(paper_id,status,generation,cancel_requested,attempts) VALUES(1,'running',?1,0,1)", [s.generation.0]).unwrap();
+            c.execute("INSERT INTO runtime_paper_epochs(paper_id,paper_epoch,source_sha256,current_execution_id) VALUES(1,1,?1,?2)", rusqlite::params![vec![7u8;32],s.execution_id.0.to_string()]).unwrap();
+            c.execute("INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,current_attempt_id,generation,created_at_ms) VALUES(?1,1,1,?2,'synthetic',?3,?2,0,'running',?4,?5,1)", rusqlite::params![s.execution_id.0.to_string(),vec![7u8;32],b"synthetic".as_slice(),s.attempt_id.0.to_string(),s.generation.0]).unwrap();
+            c.execute("INSERT INTO runtime_attempts(attempt_id,execution_id,paper_id,generation,state,claim_nonce,boot_id,worker_identity_json,started_at_ms) VALUES(?1,?2,1,?3,'running','','synthetic',?4,1)", rusqlite::params![s.attempt_id.0.to_string(),s.execution_id.0.to_string(),s.generation.0,identity]).unwrap();
+            Ok(())
+        }).unwrap();
+        let transport = Arc::new(Replay { responses: Mutex::new(responses.into()), calls: AtomicUsize::new(0) });
+        let gateway = LedgerGateway { ledger: Arc::new(Ledger::open(f.db.clone(), f.ledger.spool_root().to_path_buf()).unwrap()), scope, transport: transport.clone(), keys: HashMap::from([(ProviderId::OpenAi, SecretString::from("synthetic"))]), cancel: CancellationToken::new(), owner_id: owner, worker_instance_id: instance };
+        (gateway, transport)
+    }
+    fn request(single_attempt: bool) -> NewRequestSpec {
+        let mut s = spec(); s.single_attempt = single_attempt;
+        s.input.parts.push(sasoo_backend::providers::types::InputPart::Text("synthetic".into())); s
+    }
+    fn requests(db: &Db) -> Vec<(String,String)> {
+        db.blocking_call(|c| { let mut st=c.prepare("SELECT request_id,state FROM runtime_requests ORDER BY rowid").unwrap(); let out=st.query_map([],|r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(|r|r.unwrap()).collect(); Ok(out) }).unwrap()
+    }
+
+    #[tokio::test]
+    async fn unknown_outcome_is_never_resent_and_has_its_own_ledger_entry() {
+        let f = fixture(); let (gateway, transport) = gateway(&f, vec![None]);
+        assert!(matches!(gateway.call(request(false)).await, Err(SasooError::ProviderTransport(_))));
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(requests(&f.db)[0].1, "outcome_unknown");
+    }
+    #[tokio::test]
+    async fn single_attempt_and_lost_fence_never_resend() {
+        let f = fixture(); let (gateway, transport) = gateway(&f, vec![Some(503)]);
+        assert_eq!(gateway.call(request(true)).await.unwrap().1.terminal, RequestOutcome::Failed);
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+        f.db.blocking_call(|c| {c.execute("UPDATE runtime_executions SET cancel_requested=1",[]).unwrap(); Ok(())}).unwrap();
+        assert!(matches!(gateway.call(request(false)).await, Err(SasooError::FenceLost(_))));
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+        assert_eq!(requests(&f.db)[1].1, "prepared");
+    }
+    #[tokio::test]
+    async fn received_response_is_replayed_from_spool_without_provider_recall() {
+        let f = fixture(); let (gateway, transport) = gateway(&f, vec![Some(503)]);
+        f.db.blocking_call(|c| {c.execute_batch("CREATE TRIGGER fail_usage BEFORE INSERT ON runtime_usage_events BEGIN SELECT RAISE(ABORT, 'synthetic storage failure'); END;").unwrap(); Ok(())}).unwrap();
+        assert!(gateway.call(request(false)).await.is_err());
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+        let files: Vec<_> = std::fs::read_dir(f.ledger.spool_root()).unwrap().map(|e|e.unwrap().path()).collect();
+        assert_eq!(files.len(), 1);
+        f.db.blocking_call(|c| {c.execute_batch("DROP TRIGGER fail_usage;").unwrap(); Ok(())}).unwrap();
+        f.ledger.replay_spool(&files[0]).unwrap();
+        assert_eq!(requests(&f.db)[0].1,"settled");
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+    }
+    #[tokio::test]
+    async fn retries_explicit_http_failures_with_distinct_ledger_ids() {
+        let f = fixture(); let (gateway, transport) = gateway(&f, vec![Some(503),Some(429),Some(400)]);
+        assert_eq!(gateway.call(request(false)).await.unwrap().1.terminal, RequestOutcome::Failed);
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 3);
+        let rows=requests(&f.db); assert_eq!(rows.len(),3);
+        assert!(rows.iter().all(|(_,state)|state=="settled"));
+        assert_ne!(rows[0].0,rows[1].0); assert_ne!(rows[1].0,rows[2].0);
     }
 }

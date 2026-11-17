@@ -503,6 +503,12 @@ pub async fn call(
 ) -> SasooResult<(Json, i64)> {
     let (id, outcome) = gateway.call(spec).await?;
     request_ids.push(id);
+    if outcome.terminal == crate::providers::types::RequestOutcome::Failed {
+        return Err(SasooError::ProviderTransport(format!(
+            "Provider returned HTTP {}",
+            crate::providers::types::http_status(&outcome).map_or_else(|| "unknown".into(), |status| status.to_string())
+        )));
+    }
     let result = outcome
         .content
         .filter(|c| c.get("text").is_some())
@@ -643,6 +649,7 @@ fn chain_spec(call: &ChainCall) -> NewRequestSpec {
     }
     NewRequestSpec {
         provider: call.choice.provider,
+        single_attempt: call.single_attempt,
         model: call.choice.model.clone(),
         input: ProviderInput { parts },
         instructions: Some(call.system_instruction.clone()).filter(|s| !s.is_empty()),

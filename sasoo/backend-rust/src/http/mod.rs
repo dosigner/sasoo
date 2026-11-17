@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod analysis;
 pub mod dto;
 pub mod files;
 pub mod library;
@@ -64,6 +65,10 @@ pub fn build_router(state: ApiState) -> Router {
         ))
         .layer(middleware::from_fn_with_state(state.clone(), boundary))
         .with_state(state)
+}
+
+pub fn build_analysis_router(state: ApiState, service: Arc<analysis::AnalysisService>) -> Router {
+    build_router(state).layer(axum::Extension(service))
 }
 
 /// Source schema fixes the public inventory while unfinished handlers stay explicit.
@@ -298,6 +303,11 @@ async fn dispatch(State(state): State<ApiState>, req: Request) -> Response {
             .headers_mut()
             .insert("allow", HeaderValue::from_str(&methods.join(", ")).unwrap());
         return response;
+    }
+    if let Some(service) = req.extensions().get::<Arc<analysis::AnalysisService>>() {
+        if let Some(response) = analysis::dispatch(service.clone(), &path, req.method()).await {
+            return response;
+        }
     }
     #[cfg(feature = "pdf-xberg-native")]
     if let Some(candidate) = &state.pdf_candidate {

@@ -463,6 +463,7 @@ impl PhaseExecutor for CitationExecutor {
                 let schema = legacy_schema("citation")?;
                 let spec = NewRequestSpec {
                     provider: choice.provider,
+                    single_attempt: false,
                     model: choice.model.clone(),
                     input: ProviderInput {
                         parts: vec![InputPart::Text(citation_prompt(&local, &top_refs, &self.citation_body))],
@@ -479,9 +480,9 @@ impl PhaseExecutor for CitationExecutor {
                 };
                 let mut called = match call(gateway, spec, &mut ids).await {
                     Ok(pair) => Ok(pair),
-                    Err(error @ SasooError::FenceLost(_)) => return Err(error),
                     // shortcut: Python stores str(exc) of the SDK exception; this is our error text.
-                    Err(error) => Err(error.to_string()),
+                    Err(error @ SasooError::ProviderTransport(_)) => Err(error.to_string()),
+                    Err(error) => return Err(error),
                 };
                 let outcome = match &mut called {
                     Ok((result, at)) => {

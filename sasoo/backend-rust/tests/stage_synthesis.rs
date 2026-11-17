@@ -94,6 +94,7 @@ async fn synthesis_matches_python_requests_and_rows() {
             body_text: case["body_text"].as_str().unwrap().into(),
             source: StageSource { source, pdf_sha256, chained: true },
             system_instruction: case["system_instruction"].as_str().unwrap().into(),
+            single_attempt: false,
         };
         let out = executor.run(&ctx, &gateway, &stage).await.unwrap();
         assert_eq!(case["rows"].as_array().unwrap().len(), 1, "{}", case["name"]);
@@ -132,6 +133,7 @@ async fn synthesis_uses_the_last_participating_stage_id() {
         body_text: "paper text".into(),
         source: StageSource { source: ChainSource::DocText("paper text".into()), pdf_sha256: None, chained: true },
         system_instruction: String::new(),
+        single_attempt: false,
     };
     let deep_text = json!("{\"summary\":\"independent deep dive\"}");
     for (in_chain, deep_id, recipe_id, expected_id) in [
@@ -160,4 +162,18 @@ async fn synthesis_uses_the_last_participating_stage_id() {
             assert!(requests[0].input.parts.iter().any(|part| matches!(part, InputPart::Text(text) if text.contains("independent deep dive"))));
         }
     }
+}
+
+#[tokio::test]
+async fn synthesis_single_attempt_does_not_retry_malformed_output() {
+    let doc=synthesis_fixture();
+    let case=doc["synthesis"].as_array().unwrap().iter().find(|c|c["name"]=="synth_openai_invalid_twice").unwrap();
+    let ctx=context("synthesis",provider_of("openai"),&case["choice"]);
+    let gateway=OracleGateway::new(case);
+    let (source,pdf_sha256)=source_of(&case["source"]);
+    let stage=StageInput { prior:vec![prior(AnalysisPhase::Screening,&case["screening"],None),prior(AnalysisPhase::Citation,&case["citation_text"],None),prior(AnalysisPhase::Visual,&case["visual_text"],None),prior(AnalysisPhase::Recipe,&case["recipe_text"],None),prior(AnalysisPhase::DeepDive,&case["deep_text"],case["previous_id"].as_str().map(str::to_owned))], ..input(AnalysisPhase::Synthesis) };
+    let executor=SynthesisExecutor {visualization_input:case["visualization_input"].as_str().unwrap().into(),figures:case["figures"].as_array().unwrap().iter().map(|f|(f[0].as_str().unwrap().to_owned(),f[1].as_str().map(str::to_owned))).collect(),body_text:case["body_text"].as_str().unwrap().into(),source:StageSource {source,pdf_sha256,chained:true},system_instruction:case["system_instruction"].as_str().unwrap().into(),single_attempt:true};
+    let output=executor.run(&ctx,&gateway,&stage).await.unwrap();
+    assert_eq!(*gateway.calls.lock().unwrap(),1);
+    assert!(output.payload["result"].as_str().unwrap().contains("_parse_error"));
 }

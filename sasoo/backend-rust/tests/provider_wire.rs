@@ -57,6 +57,7 @@ fn spec_of(spec: &Value) -> NewRequestSpec {
         .collect();
     NewRequestSpec {
         provider,
+        single_attempt: false,
         model: s("model").unwrap(),
         input: ProviderInput { parts },
         instructions: s("instructions"),
@@ -189,6 +190,7 @@ fn reported_zero_is_known_and_missing_is_unknown() {
 fn invalid_requests_are_refused_before_dispatch() {
     let base = NewRequestSpec {
         provider: ProviderId::OpenAi,
+        single_attempt: false,
         model: "m".into(),
         input: ProviderInput { parts: vec![InputPart::Text("x".into())] },
         instructions: None,
@@ -275,7 +277,7 @@ async fn generate_maps_transport_errors_to_unknown_outcomes() {
     };
     let outcome = openai::generate(&spec, &Down, &SecretString::from("k")).await.unwrap();
     assert_eq!(outcome.terminal, RequestOutcome::OutcomeUnknown);
-    assert!(is_retryable(&outcome));
+    assert!(!is_retryable(&outcome));
     assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
     let _: Option<Json> = outcome.content;
 }

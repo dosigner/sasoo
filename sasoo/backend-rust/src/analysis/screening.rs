@@ -86,6 +86,7 @@ impl PhaseExecutor for ScreeningExecutor {
             .unwrap_or_default();
             let spec = NewRequestSpec {
                 provider: choice.provider,
+                single_attempt: self.single_attempt,
                 model: choice.model.clone(),
                 input: ProviderInput { parts: vec![InputPart::Text(prompt)] },
                 instructions: None,

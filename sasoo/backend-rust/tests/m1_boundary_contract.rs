@@ -69,6 +69,7 @@ impl PhaseExecutor for ReplayExecutor {
             let (id, outcome) = gateway
                 .call(NewRequestSpec {
                     provider: ProviderId::OpenAi,
+                    single_attempt: false,
                     model: "fixture-model".into(),
                     input: ProviderInput { parts: vec![] },
                     instructions: None,

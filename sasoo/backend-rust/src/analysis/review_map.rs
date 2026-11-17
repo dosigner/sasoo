@@ -12,7 +12,7 @@ use crate::{
         },
         visual::doc_reference_phrase,
     },
-    error::Result,
+    error::{Result, SasooError},
     providers::transport::BoxFuture,
     types::{Json, ProviderId},
 };
@@ -82,16 +82,17 @@ impl PhaseExecutor for ReviewMapExecutor {
             };
             let (mut result, at) = match run_chain_stage(gateway, &mut ids, &call).await {
                 Ok(done) => done,
-                Err(_) => {
+                Err(SasooError::ProviderTransport(_)) => {
                     // Python: json.dumps({"error": f"...{type(exc).__name__}"}); adapters raise RuntimeError.
                     let failed = json!({
                         "text": python_dumps(&json!({"error": "리뷰 지도를 만들지 못했어요: RuntimeError"}), false),
-                        "model": choice.model, "tokens_in": 0, "tokens_out": 0,
+                        "model": choice.model, "tokens_in": null, "tokens_out": null,
                     });
-                    let mut row = result_row("review_map", &failed, Some(0.0), &cache_key, &choice);
+                    let mut row = result_row("review_map", &failed, None, &cache_key, &choice);
                     row["interaction_id"] = Json::Null;
                     return Ok(stage_output(row, ids, None));
                 }
+                Err(error) => return Err(error),
             };
             let cleaned = clean_llm_json(result["text"].as_str().unwrap_or(""));
             let validated = if unfinished(&result) {

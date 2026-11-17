@@ -19,3 +19,7 @@ pub mod recipe;
 pub mod deep_dive;
 pub mod synthesis;
 pub mod review_map;
+
+pub mod pipeline;
+pub mod completion;
+pub mod pipeline_driver;

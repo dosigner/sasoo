@@ -12,6 +12,7 @@ pub enum SasooError {
     BudgetBlocked(String),
     CredentialUnavailable(String),
     StorageBusy(String),
+    ProviderTransport(String),
     Io(std::io::Error),
     FenceLost(String),
     Incomplete(String),
@@ -32,6 +33,7 @@ impl fmt::Display for SasooError {
             | Self::BudgetBlocked(message)
             | Self::CredentialUnavailable(message)
             | Self::StorageBusy(message)
+            | Self::ProviderTransport(message)
             | Self::FenceLost(message)
             | Self::Incomplete(message)
             | Self::OutcomeUnknown(message)

@@ -135,6 +135,26 @@ impl Ledger {
         })
     }
 
+    /// Admit a provider attempt only while the server and worker still own the run.
+    pub fn admit_analysis(&self, id: LocalRequestId, scope: &crate::types::CommitScope, owner: &str, worker_instance: Uuid) -> Result<()> {
+        let owner = owner.to_owned();
+        let pid = std::process::id();
+        let scope = scope.clone();
+        let request = id.0.to_string();
+        let at = now()?;
+        self.db.blocking_call(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+            let valid: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_requests r JOIN runtime_executions e ON e.execution_id=r.execution_id JOIN runtime_attempts a ON a.attempt_id=r.attempt_id JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id JOIN analysis_runs ar ON ar.paper_id=e.paper_id JOIN runtime_server_state s ON s.singleton=1 JOIN papers ON papers.id=e.paper_id WHERE r.request_id=?1 AND r.state='prepared' AND r.paper_id=?2 AND r.execution_id=?3 AND r.attempt_id=?4 AND r.generation=?5 AND s.owner_id=?6 AND s.quiescing=0 AND e.paper_id=r.paper_id AND e.current_attempt_id=r.attempt_id AND e.generation=r.generation AND e.state='running' AND e.cancel_requested=0 AND a.execution_id=e.execution_id AND a.paper_id=e.paper_id AND a.generation=e.generation AND a.state='running' AND json_extract(a.worker_identity_json,'$.owner_id')=?6 AND json_extract(a.worker_identity_json,'$.pid')=?7 AND json_extract(a.worker_identity_json,'$.instance_id')=?8 AND ar.generation=e.generation AND ar.status='running' AND ar.cancel_requested=0 AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 AND NOT EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id))",
+                params![request,scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner,pid,worker_instance.to_string()], |row| row.get(0),
+            ).map_err(db_sql_error)?;
+            if !valid { return Err(SasooError::FenceLost("Provider admission lost execution ownership".into())); }
+            let changed = tx.execute("UPDATE runtime_requests SET state='dispatched',dispatched_at_ms=?1 WHERE request_id=?2 AND state='prepared'", params![at,request]).map_err(db_sql_error)?;
+            if changed != 1 { return Err(SasooError::FenceLost("Provider request was already dispatched".into())); }
+            tx.commit().map_err(db_sql_error)
+        })
+    }
+
     /// Writes the durable spool file first, then records it. A crash between
     /// the two is repaired by `replay_spool` on the same file.
     pub fn append_outcome(&self, id: LocalRequestId, outcome: &ProviderOutcome) -> Result<()> {

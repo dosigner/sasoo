@@ -10,6 +10,8 @@ use std::path::PathBuf;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct NewRequestSpec {
     pub provider: ProviderId,
+    #[serde(default)]
+    pub single_attempt: bool,
     pub model: String,
     pub input: ProviderInput,
     pub instructions: Option<String>,
@@ -97,13 +99,12 @@ pub enum ProviderEvent {
 /// so Python sends up to 9 OpenAI or 12 Gemini HTTP requests for one call.
 pub const RETRY_DELAYS_SECS: [u64; 2] = [2, 8];
 
-/// Python `_is_retryable`: no status (transport error), 408, 429 and 5xx retry.
+/// Retry only an explicit HTTP failure; transport failures may have been received.
 pub fn is_retryable(outcome: &ProviderOutcome) -> bool {
     match outcome.terminal {
-        RequestOutcome::OutcomeUnknown => true,
         RequestOutcome::Failed => match http_status(outcome) {
-            Some(status) => status == 408 || status == 429 || status >= 500,
-            None => true,
+            Some(status) => status == 408 || status == 429 || (500..600).contains(&status),
+            None => false,
         },
         _ => false,
     }

@@ -37,6 +37,7 @@ pub struct SynthesisExecutor {
     /// The chain provider's source (synthesis always runs on the chain provider).
     pub source: StageSource,
     pub system_instruction: String,
+    pub single_attempt: bool,
 }
 
 /// Python `str(value or "")`.
@@ -286,7 +287,7 @@ impl PhaseExecutor for SynthesisExecutor {
                 restart_context,
                 choice: choice.clone(),
                 schema: stage_schema("synthesis")?,
-                single_attempt: false,
+                single_attempt: self.single_attempt,
                 max_output_tokens: None,
             };
             let probe = FailureProbe { inner: gateway, failure: Mutex::new(None) };

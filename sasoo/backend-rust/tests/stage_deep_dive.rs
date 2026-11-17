@@ -45,10 +45,44 @@ async fn deep_dive_and_review_map_match_python_requests_and_rows() {
                 single_attempt: false,
             };
             let map = review.run(&ctx, &gateway, &stage).await.unwrap();
-            assert_eq!(map.payload, case["rows"][1], "{} review_map row", case["name"]);
+            let mut expected = case["rows"][1].clone();
+            // Provider failure does not prove zero usage.
+            if case["name"].as_str().unwrap().contains("review_map_http_") {
+                expected["tokens_in"] = serde_json::Value::Null;
+                expected["tokens_out"] = serde_json::Value::Null;
+                expected["cost_usd"] = serde_json::Value::Null;
+            }
+            assert_eq!(map.payload, expected, "{} review_map row", case["name"]);
         } else {
             assert_eq!(case["rows"].as_array().unwrap().len(), 1, "{}", case["name"]);
         }
         gateway.finished();
     }
+}
+
+#[tokio::test]
+async fn review_map_propagates_fence_storage_and_cancel_failures() {
+    use sasoo_backend::{analysis::graph::ProviderGateway, error::{Result, SasooError}, providers::{transport::BoxFuture, types::{NewRequestSpec, ProviderOutcome}}, types::{CommitScope, LocalRequestId}};
+    struct Failing<'a> { scope: CommitScope, kind: &'a str }
+    impl ProviderGateway for Failing<'_> {
+        fn scope(&self) -> CommitScope { self.scope.clone() }
+        fn call(&self, _: NewRequestSpec) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
+            Box::pin(async move { Err(match self.kind { "fence" => SasooError::FenceLost("lost".into()), "storage" => SasooError::StorageBusy("busy".into()), "cancel" => SasooError::Conflict("cancelled".into()), _ => SasooError::ProviderTransport("failed".into()) }) })
+        }
+    }
+    let fixture = fixture();
+    let case = fixture["deep_dive"].as_array().unwrap().iter().find(|c| c["name"] == "deep_openai_review_map_ok").unwrap();
+    let ctx = context("deep_dive", provider_of("openai"), &case["choice"]);
+    let (source, pdf_sha256) = source_of(&case["source"]);
+    let executor = ReviewMapExecutor { deep_dive_input: case["deep_dive_input"].as_str().unwrap().into(), source: StageSource { source, pdf_sha256, chained: true }, system_instruction:String::new(), single_attempt:false };
+    let input = input(AnalysisPhase::ReviewMap);
+    for kind in ["fence", "storage", "cancel"] {
+        let error = executor.run(&ctx, &Failing { scope:ctx.scope.clone(), kind }, &input).await.err().expect("error must propagate");
+        assert!(matches!((kind,error), ("fence",SasooError::FenceLost(_)) | ("storage",SasooError::StorageBusy(_)) | ("cancel",SasooError::Conflict(_))));
+    }
+    let result = executor.run(&ctx, &Failing { scope:ctx.scope.clone(), kind:"provider" }, &input).await.unwrap();
+    assert!(result.payload["result"].as_str().unwrap().contains("리뷰 지도를 만들지 못했어요"));
+    assert!(result.payload["tokens_in"].is_null());
+    assert!(result.payload["tokens_out"].is_null());
+    assert!(result.payload["cost_usd"].is_null());
 }
