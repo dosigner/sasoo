@@ -88,6 +88,14 @@ PDF를 올리고 분석을 시작한 뒤, 해설과 원문을 오가며 읽습�
 
 AI 해설과 추출 값은 원문과 대조해 사용하세요. 분석 완료나 출처 링크가 정확성 또는 실험 재현성을 보장하지는 않습니다. 일부 원문만 제공한 분석은 전체 논문을 검토한 결과가 아닙니다. 화면은 저장된 응답의 표시와 탐색 예시이며, [캡처 출처와 범위](sasoo/docs/assets/readme-2026-09-25/PROVENANCE.md)에 제작 기준을 기록했습니다.
 
+## 연구에 활용하기
+
+Sasoo는 논문의 결과와 실험 조건을 PDF 원문에서 다시 확인할 수 있게 돕습니다.
+
+- **저널클럽 준비** — 요약에 연결된 그림과 표를 열어 발표에 인용할 근거를 확인합니다.
+- **실험 조건 비교** — 논문별 실험 파라미터를 CSV로 내보내고, 각 값의 근거 상태를 확인합니다.
+- **후속 실험 준비** — 원문에서 확인한 조건과 추가 확인이 필요한 조건을 구분합니다.
+
 ## 시작하기
 
 1. **설치:** [공식 GitHub Releases](https://github.com/dosigner/sasoo/releases/latest)에서 운영체제에 맞는 파일을 받아 설치합니다.
@@ -245,6 +253,12 @@ pnpm build:win:release  # Run on Windows.
 
 </details>
 
+## 기여하기
+
+- **버그 제보** — [GitHub Issues](https://github.com/dosigner/sasoo/issues/new)에 운영체제, Sasoo 버전, 재현 절차를 적어 주세요. 공개 가능한 샘플 PDF가 있다면 링크를 추가해 주세요.
+- **기능 제안과 사용 사례** — [GitHub Issues](https://github.com/dosigner/sasoo/issues/new)에 Sasoo를 사용한 작업과 개선할 부분을 알려 주세요.
+- **코드와 문서 수정** — [개발 안내](#개발)를 참고하세요. PR에 변경 이유와 검증 방법을 적어 주세요.
+
 ## 라이선스
 
-패키지 메타데이터에는 [MIT](sasoo/package.json)로 표기되어 있습니다. 저장소에는 별도의 프로젝트 `LICENSE` 파일이 아직 없습니다.
+Sasoo는 [MIT 라이선스](./LICENSE)로 배포합니다.
