@@ -21,6 +21,8 @@ function paperStatusLabel(status: Paper['status']): string {
       return S.status.analyzing;
     case 'error':
       return S.status.error;
+    case 'partial':
+      return 'Partial';
     case 'pending':
     default:
       return S.status.pending;

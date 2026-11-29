@@ -36,8 +36,6 @@ const ACK: &str = "--approved-openai-1run-20261117";
 const SOURCE_DB: &str = "/Users/dongj/dev/논문_사수_개발중/sasoo/backend/library/sasoo.db";
 const PDF: &str = "/Users/dongj/dev/sasoo-m1-corpus/review-run/library/2019_FourierSpaceDNN_optics/Fourier-space Diffractive Deep Neural Network.pdf";
 const TEXT: &str = "/tmp/sasoo-pdf-quality-20261117/v3/2019_FourierSpaceDNN_optics/full-text.txt";
-const DOCUMENT: &str =
-    "/tmp/sasoo-pdf-quality-20261117/v3/2019_FourierSpaceDNN_optics/document.json";
 const PDF_SHA: &str = "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a";
 const TEXT_SHA: &str = "779aff9ba0556dd2d343a383f4182e0a6d5381295b26b778e359ee2f3c636fd5";
 const DOCUMENT_SHA: &str = "2a259e976872e688b909419103a3c90d7279d01ff2a5a328dbac177c06aeeee1";
@@ -111,8 +109,10 @@ fn verify_bytes(path: &Path, expected: &str, limit: u64) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
-fn parse_args(args: &[String]) -> Result<(PathBuf, PathBuf)> {
-    if args.len() != 4 || args[1] != ACK {
+fn parse_args(args: &[String]) -> Result<(PathBuf, PathBuf, PathBuf, String)> {
+    let prior = args.len() == 4 && args[1] == ACK;
+    let current = args.len() == 5 && args[1] == "--approved-openai-1run-20261130";
+    if !prior && !current {
         return Err(SasooError::Forbidden(
             "Explicit approved OpenAI one-run acknowledgement is required".into(),
         ));
@@ -148,7 +148,12 @@ fn parse_args(args: &[String]) -> Result<(PathBuf, PathBuf)> {
             "Worker binary must be an existing regular file".into(),
         ));
     }
-    Ok((root, worker))
+    let (inputs, approval) = if prior {
+        (Path::new(TEXT).parent().unwrap().to_path_buf(), "user-approved-openai-1run-20261117")
+    } else {
+        (PathBuf::from(&args[4]).canonicalize()?, "user-approved-openai-1run-20261130")
+    };
+    Ok((root, worker, inputs, approval.into()))
 }
 fn config() -> Result<ConfigSnapshot> {
     if hex(&hash(CONFIG)) != CONFIG_SHA {
@@ -258,13 +263,21 @@ fn wait_child(child: &mut Child, root: &Path) -> Result<std::process::ExitStatus
     }
 }
 
-async fn run(root: PathBuf, worker_binary: PathBuf) -> Result<()> {
+async fn run(root: PathBuf, worker_binary: PathBuf, inputs: PathBuf, approval: String) -> Result<()> {
     // Verify every approved input before reading a credential.
     let pdf = verify_bytes(Path::new(PDF), PDF_SHA, 50_000_000)?;
-    let text = verify_bytes(Path::new(TEXT), TEXT_SHA, 32 * 1024 * 1024)?;
-    let document = verify_bytes(Path::new(DOCUMENT), DOCUMENT_SHA, 32 * 1024 * 1024)?;
+    let text = verify_bytes(&inputs.join("full-text.txt"), TEXT_SHA, 32 * 1024 * 1024)?;
+    let document = verify_bytes(&inputs.join("document.json"), DOCUMENT_SHA, 32 * 1024 * 1024)?;
     let config = config()?;
     create_private_root(&root)?;
+    let library = root.join("library/2019_FourierSpaceDNN_optics");
+    fs::create_dir_all(&library)?;
+    write_new(&library, "source.pdf", &pdf)?;
+    let metadata = fs::metadata(library.join("source.pdf"))?;
+    let context = json!({"context_builder_version":"document-context-v4", "parser_version":config.snapshot().pdf_identity.engine_revision,
+        "pdf_sha256":PDF_SHA,"pdf_size":metadata.len(),"pdf_mtime_ns":metadata.modified()?.duration_since(UNIX_EPOCH).map_err(|_| SasooError::Incomplete("Invalid PDF timestamp".into()))?.as_nanos() as u64,
+        "full_text":std::str::from_utf8(&text).map_err(|_| SasooError::Incomplete("Invalid extracted UTF-8".into()))?});
+    write_new(&library, ".document_context.json", &serde_json::to_vec(&context).map_err(|_| SasooError::Incomplete("Invalid extraction context".into()))?)?;
     let db_path = root.join("sasoo.db");
     let conn = rusqlite::Connection::open(&db_path).map_err(db_sql_error)?;
     conn.execute_batch(LEGACY_SCHEMA).map_err(db_sql_error)?;
@@ -330,7 +343,7 @@ async fn run(root: PathBuf, worker_binary: PathBuf) -> Result<()> {
     write_new(&dir, "full_text.txt", &text)?;
     write_new(&dir, "document.json", &document)?;
     let manifest = json!({
-        "approval_ref":"user-approved-openai-1run-20261117", "source_sha256":PDF_SHA,"text_sha256":TEXT_SHA,"document_sha256":DOCUMENT_SHA,
+        "approval_ref":approval, "source_sha256":PDF_SHA,"text_sha256":TEXT_SHA,"document_sha256":DOCUMENT_SHA,
         "config_sha256":CONFIG_SHA,"provider":"OpenAi","model":"gpt-6-luna","max_requests":6,"max_input_tokens":1050000,
         "max_output_tokens":24000,"input_usd_per_million":"0.20","output_usd_per_million":"0.75","max_usd":"1.40",
         "max_upload_requests":0,"max_poll_requests":0,
@@ -382,7 +395,7 @@ async fn run(root: PathBuf, worker_binary: PathBuf) -> Result<()> {
 async fn main() {
     let args = std::env::args().collect::<Vec<_>>();
     let result = match parse_args(&args) {
-        Ok((root, worker)) => run(root, worker).await,
+        Ok((root, worker, inputs, approval)) => run(root, worker, inputs, approval).await,
         Err(error) => Err(error),
     };
     if result.is_err() {

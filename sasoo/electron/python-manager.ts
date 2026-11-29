@@ -9,7 +9,7 @@ export interface PythonManagerConfig {
   backendPath: string;
   port: number;
   isDev: boolean;
-  backendMode?: 'python' | 'rust-synthetic';
+  backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results';
   rustRoot?: string;
   rustBinary?: string;
   pythonPath?: string;

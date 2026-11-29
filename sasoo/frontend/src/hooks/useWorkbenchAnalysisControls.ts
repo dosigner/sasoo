@@ -67,7 +67,7 @@ export function useWorkbenchAnalysisControls({
   // upsert_queued가 원자적으로 queued 리셋을 허용) — cancelled를 빠뜨리면 취소된 논문을
   // 프론트에서 재분석할 방법이 없어진다.
   const canStartAnalysis =
-    !isRunning &&
+    !isRunning && paper?.read_only !== true &&
     !(status && analysisNeedsReconciliation(status)) &&
     (paper?.status === 'pending' ||
       paper?.status === 'completed' ||
@@ -77,6 +77,7 @@ export function useWorkbenchAnalysisControls({
   useEffect(() => {
     if (
       paper &&
+      !paper.read_only &&
       paper.status === 'pending' &&
       !isRunning &&
       !status &&

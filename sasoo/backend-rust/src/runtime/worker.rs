@@ -148,7 +148,13 @@ fn run_validation_inner(db: &crate::storage::db::Db, root: &std::path::Path, req
     let unresolved: bool = db.blocking_call(move |conn| conn.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('dispatched','outcome_unknown','recovery_unknown'))",[&attempt],|r| r.get(0)).map_err(crate::storage::db::db_sql_error))?;
     if unresolved { return Err(SasooError::OutcomeUnknown("Provider validation has unresolved requests".into())); }
     let versions = result.stages.iter().map(|stage| stage.version_id).collect::<Vec<_>>();
-    // Full core completion currently verifies synthetic visual provenance only.
+    if provider == ProviderId::OpenAi && result.stages.len() == 6 {
+        match driver.finish_validated_pdf(&versions, manifest_hash) {
+            Ok(()) => return Ok(()),
+            Err(SasooError::Incomplete(reason)) => eprintln!("Analysis core remains partial: {reason}"),
+            Err(error) => return Err(error),
+        }
+    }
     driver.finish_partial(&versions)
 }
 

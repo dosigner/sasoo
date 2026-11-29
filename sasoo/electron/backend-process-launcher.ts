@@ -7,7 +7,7 @@ type BackendProcessLaunchConfig = {
   readonly port: number;
   readonly isDev: boolean;
   readonly pythonPath: string;
-  readonly backendMode?: 'python' | 'rust-synthetic';
+  readonly backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results';
   readonly rustRoot?: string;
   readonly rustBinary?: string;
 };
@@ -61,9 +61,9 @@ export function launchBackendProcess(
   config: BackendProcessLaunchConfig,
   credentials: BackendProcessCredentials,
 ): ChildProcess {
-  if (config.backendMode === 'rust-synthetic') {
+  if (config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
     if (!config.isDev || !config.rustRoot || !config.rustBinary) {
-      throw new Error('Rust synthetic backend requires an explicit development root and binary');
+      throw new Error('Rust backend requires an explicit development root and binary');
     }
     return spawn(config.rustBinary, ['--host', '127.0.0.1', '--port', String(config.port)], {
       cwd: config.rustRoot,
@@ -75,7 +75,7 @@ export function launchBackendProcess(
         LANG: process.env.LANG,
         SASOO_ENV: 'development',
         SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
-        SASOO_RUST_SYNTHETIC_REPLAY: '1',
+        ...(config.backendMode === 'rust-synthetic' ? { SASOO_RUST_SYNTHETIC_REPLAY: '1' } : { SASOO_RUST_VALIDATION_RESULTS: '1' }),
         SASOO_API_TOKEN: credentials.apiToken,
         SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
       },

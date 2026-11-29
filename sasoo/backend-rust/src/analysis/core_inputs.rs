@@ -1,4 +1,4 @@
-//! Reconstruct the input identity of a sequential synthetic analysis core.
+//! Reconstruct the inputs of a sequential replay or validated PDF analysis.
 use crate::{
     analysis::{
         config::ConfigSnapshot, document_context::build_document_context_from_text,
@@ -26,19 +26,20 @@ fn phase_name(phase: AnalysisPhase) -> &'static str {
 }
 
 /// `stages` are the already validated stored rows and their input hashes.
-/// This contract is limited to the sequential, synthetic PDF replay driver.
-pub fn verify_synthetic_core_inputs(
+/// Replay and live PDF runs share the sequential stage ordering.
+pub fn verify_core_inputs(
     full_text: &str,
     config: &ConfigSnapshot,
     visual: &VisualSnapshot,
-    visual_sha256: Hash256,
+    visual_sha256: Option<Hash256>,
+    source_hash: &str,
     stages: &HashMap<AnalysisPhase, (VersionId, Json, String)>,
 ) -> Result<()> {
     use AnalysisPhase::*;
-    let invalid = || SasooError::Incomplete("Synthetic stage input identity differs".into());
+    let invalid = || SasooError::Incomplete("Stage input identity differs".into());
     let frozen = config.snapshot();
     if full_text.trim().is_empty()
-        || frozen.limits.get("synthetic_pdf_input") != Some(&1)
+        || (visual_sha256.is_some() != (frozen.limits.get("synthetic_pdf_input") == Some(&1)))
         || frozen.provider_roles.is_empty()
         || frozen
             .provider_roles
@@ -46,7 +47,7 @@ pub fn verify_synthetic_core_inputs(
             .any(|p| *p != ProviderId::OpenAi)
         || frozen.provider_roles.get("visual").is_none()
         || frozen.provider_roles.get("deep_dive").is_none()
-        || visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready")
+        || (visual_sha256.is_some() && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
     {
         return Err(invalid());
     }
@@ -67,7 +68,13 @@ pub fn verify_synthetic_core_inputs(
     if stages.len() != phases.len() {
         return Err(invalid());
     }
-    let doc = build_document_context_from_text(full_text, None, "synthetic-text");
+    let doc = if visual_sha256.is_some() {
+        build_document_context_from_text(full_text, None, "synthetic-text")
+    } else {
+        let pdf = &frozen.pdf_identity;
+        let options: String = pdf.options_hash.iter().map(|b| format!("{b:02x}")).collect();
+        build_document_context_from_text(full_text, Some(json!({"pdf_sha256":source_hash,"text_sha256":format!("{:x}",Sha256::digest(full_text.as_bytes())),"options_sha256":options})), &format!("{}@{}",pdf.engine,pdf.engine_revision))
+    };
     let mut prior: Vec<Json> = Vec::new();
     for phase in phases {
         let (version_id, payload, recorded_hash) = stages.get(&phase).ok_or_else(invalid)?;
@@ -81,7 +88,7 @@ pub fn verify_synthetic_core_inputs(
         let input = json!({
             "phase": phase_name(phase), "doc": doc,
             "config_sha256": config.sha256(), "prior": prior,
-            "visual": visual_input, "visual_fixture_sha256": Some(visual_sha256),
+            "visual": visual_input, "visual_fixture_sha256": visual_sha256,
             "single_attempt": single_attempt,
         });
         let bytes = serde_json::to_vec(&input).map_err(|_| invalid())?;

@@ -57,6 +57,13 @@ pub struct AnalysisService {
 }
 
 impl AnalysisService {
+    pub(super) fn read_saved(db: Db, artifacts: std::path::PathBuf) -> Result<Self> {
+        let reader = AnalysisReader::open(db.clone(), artifacts)?;
+        Ok(Self { db, reader,
+            prepare: Arc::new(|_| Err(SasooError::Forbidden("Saved analysis is read only".into()))),
+            synthetic_accept: false, shutdown_done: None, supervisor: None })
+    }
+
     pub fn db(&self) -> &Db { &self.db }
 
     pub fn status(&self, paper: PaperId) -> Result<Value> {

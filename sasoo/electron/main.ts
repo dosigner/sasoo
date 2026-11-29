@@ -21,8 +21,11 @@ installStdioEpipeGuard();
 
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
-const rustSyntheticDev = isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic';
-if (rustSyntheticDev) {
+const savedResultsDev = isDev && process.env.SASOO_DEV_BACKEND === 'rust-validation-results';
+const rustDev = savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
+if (savedResultsDev) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Sasoo-Rust-Results'));
+} else if (rustDev) {
   app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-rust-electron-')));
 }
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
@@ -98,7 +101,7 @@ async function createWindow(): Promise<void> {
     mainWindow?.webContents.send('window:maximizeChanged', false);
   });
 
-  if (isDev) {
+  if (isDev && !savedResultsDev) {
     await mainWindow.loadURL(FRONTEND_DEV_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -131,7 +134,7 @@ async function isPortAvailable(port: number): Promise<boolean> {
 }
 
 async function resolveBackendPort(): Promise<number> {
-  if (rustSyntheticDev) {
+  if (rustDev) {
     const port = Number(process.env.SASOO_RUST_DEV_PORT);
     if (!Number.isInteger(port) || port < 1024 || port > 65535 || !await isPortAvailable(port)) {
       throw new Error('Rust development requires an available SASOO_RUST_DEV_PORT (1024-65535)');
@@ -262,14 +265,14 @@ async function initialize(): Promise<void> {
   let rustRoot: string | undefined;
   let rustBinary: string | undefined;
   try {
-    if (rustSyntheticDev) {
+    if (rustDev) {
       const requestedRoot = process.env.SASOO_RUST_ISOLATED_ROOT;
       if (!requestedRoot || !path.isAbsolute(requestedRoot)) {
-        throw new Error('Rust development selection requires an absolute synthetic root');
+        throw new Error('Rust development selection requires an absolute isolated root');
       }
-      const marker = path.join(requestedRoot, '.sasoo-rust-isolated-fixture');
-      if (fs.lstatSync(marker).isSymbolicLink() || fs.readFileSync(marker, 'utf8') !== 'synthetic-only\n') {
-        throw new Error('Rust development selection requires a synthetic-only marker');
+      const marker = path.join(requestedRoot, savedResultsDev ? '.sasoo-rust-validation-root' : '.sasoo-rust-isolated-fixture');
+      if (fs.lstatSync(marker).isSymbolicLink() || fs.readFileSync(marker, 'utf8') !== (savedResultsDev ? 'isolated-validation-v1\n' : 'synthetic-only\n')) {
+        throw new Error('Rust development selection requires a marker matching the selected Rust mode');
       }
       rustRoot = fs.realpathSync(requestedRoot);
       rustBinary = path.join(__dirname, '..', 'backend-rust', 'target', 'debug', 'sasoo-backend');
@@ -286,14 +289,14 @@ async function initialize(): Promise<void> {
     backendPath: getBackendPath(),
     port: currentBackendPort,
     isDev,
-    backendMode: rustSyntheticDev ? 'rust-synthetic' : 'python',
+    backendMode: savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python',
     rustRoot,
     rustBinary,
   });
 
   try {
     await pythonManager.start();
-    console.log(`[Main] ${rustSyntheticDev ? 'Rust synthetic' : 'Python'} backend started successfully`);
+    console.log(`[Main] ${savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python'} backend started successfully`);
   } catch (error) {
     console.error('[Main] Failed to start Python backend:', error);
     await pythonManager.stop();

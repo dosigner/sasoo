@@ -45,7 +45,15 @@ async fn run() -> Result<()> {
                 ));
             }
             let root=env::var_os("SASOO_RUST_ISOLATED_ROOT").map(PathBuf::from).ok_or_else(||SasooError::Unsupported("This milestone requires SASOO_RUST_ISOLATED_ROOT; production selection is disabled".into()))?;
-            let root = sasoo_backend::http::papers::validate_isolated_root(&root)?;
+            let saved_results = env::var("SASOO_RUST_VALIDATION_RESULTS").as_deref() == Ok("1");
+            let root = if saved_results {
+                if env::var("SASOO_API_TOKEN").unwrap_or_default().is_empty()
+                    || ["SASOO_RUST_PDF_CANDIDATE", "SASOO_RUST_SYNTHETIC_REPLAY"].iter().any(|k| env::var(k).as_deref() == Ok("1"))
+                    || env::var("SASOO_ENV").as_deref() == Ok("production") {
+                    return Err(SasooError::Forbidden("Saved results require a separate authenticated development server".into()));
+                }
+                sasoo_backend::runtime::validation_input::validate_validation_root(&root)?
+            } else { sasoo_backend::http::papers::validate_isolated_root(&root)? };
             let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
             #[cfg(feature = "pdf-xberg-native")]
             let pdf_candidate = match env::var("SASOO_RUST_PDF_CANDIDATE").ok().as_deref() {
@@ -93,7 +101,7 @@ async fn run() -> Result<()> {
             {
                 return Err(SasooError::Forbidden("Synthetic replay requires a local API token and excludes production and PDF candidate mode".into()));
             }
-            let paper_service = if !synthetic && !candidate_enabled && root.join("sasoo.db").is_file() {
+            let paper_service = if !saved_results && !synthetic && !candidate_enabled && root.join("sasoo.db").is_file() {
                 Some(Arc::new(
                     sasoo_backend::http::papers::PaperService::open_isolated(&root)?,
                 ))
@@ -105,10 +113,10 @@ async fn run() -> Result<()> {
             } else {
                 None
             };
-            let library = analysis.as_ref().map(|service| {
+            let library = if saved_results { Some(Arc::new(sasoo_backend::http::library::LibraryReader::open_validation(&root)?)) } else { analysis.as_ref().map(|service| {
                 sasoo_backend::http::library::LibraryReader::with_runtime(&root, service.clone())
                     .map(Arc::new)
-            }).transpose()?;
+            }).transpose()? };
             let state = ApiState {
                 api_token: env::var("SASOO_API_TOKEN").ok(),
                 shutdown_token: env::var("SASOO_SHUTDOWN_TOKEN").ok(),

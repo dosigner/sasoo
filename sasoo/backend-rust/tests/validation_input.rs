@@ -60,6 +60,15 @@ fn approval_config_templates_are_canonical_and_hash_stable() {
 
 #[tokio::test]
 async fn validation_copy_is_distinct_from_synthetic_replay_and_hash_bound() {
+    verify_saved_pdf(false).await;
+}
+
+#[tokio::test]
+async fn completed_pdf_result_survives_reopening_the_validation_library() {
+    verify_saved_pdf(true).await;
+}
+
+async fn verify_saved_pdf(complete: bool) {
     let dir=TempDir::new().unwrap(); let root=dir.path().canonicalize().unwrap();
     std::fs::write(root.join(".sasoo-rust-validation-root"),b"isolated-validation-v1\n").unwrap();
     let paths=RuntimePaths {app_data_root:root.clone(),db_path:root.join("sasoo.db"),config_path:root.join("config.json"),default_library_root:root.clone(),library_root:root.clone(),library_search_roots:vec![root.clone()],owner_lock_path:root.join("owner.lock")};
@@ -120,7 +129,22 @@ async fn validation_copy_is_distinct_from_synthetic_replay_and_hash_bound() {
     let result=run_pipeline(&driver,&cancel,true,true).await.unwrap();
     assert_eq!(result.stages.len(),6);
     assert_eq!(fake.calls.lock().unwrap().len(),5);
-    driver.finish_partial(&result.stages.iter().map(|s|s.version_id).collect::<Vec<_>>()).unwrap();
+    let versions = result.stages.iter().map(|s|s.version_id).collect::<Vec<_>>();
+    if complete {
+        assert!(driver.finish_validated_pdf(&versions, [0;32]).is_err());
+        driver.finish_validated_pdf(&versions, manifest_hash).unwrap();
+        std::fs::create_dir_all(root.join("library/fixture")).unwrap();
+        std::fs::write(root.join("library/fixture/paper.pdf"), source).unwrap();
+        for _ in 0..2 {
+            let reader = sasoo_backend::http::library::LibraryReader::open_validation(&root).unwrap();
+            assert_eq!(reader.papers(Default::default()).unwrap()["papers"][0]["backend_mode"], "rust-validation-results");
+            let saved = reader.analysis(sasoo_backend::types::PaperId(1), "results").unwrap();
+            assert_eq!(saved["status"]["runtime_state"], "completed");
+            assert!(saved["current_results"]["synthesis"]["problem_sentence"].is_string());
+        }
+        return;
+    }
+    driver.finish_partial(&versions).unwrap();
     let state:String=db.blocking_call(|c|Ok(c.query_row("SELECT state FROM runtime_executions",[],|r|r.get(0)).unwrap())).unwrap();
     assert_eq!(state,"partial");
 }

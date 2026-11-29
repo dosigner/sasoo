@@ -1,6 +1,6 @@
 //! Analysis artifact staging and publication. Usage accounting is independent.
 use crate::{
-    analysis::{completion::validate_analysis_core, config::{ConfigInput, resolve_config}, core_inputs::verify_synthetic_core_inputs, graph::{AnalysisPhase, InputCoverage, StageOutput}, visual::VisualSnapshot},
+    analysis::{completion::validate_analysis_core, config::{ConfigInput, resolve_config}, core_inputs::verify_core_inputs, graph::{AnalysisPhase, InputCoverage, StageOutput}, visual::VisualSnapshot},
     error::{Result, SasooError},
     storage::db::{Db, DbAccess, db_sql_error},
     types::{CommitScope, Hash256, Json, StageVerdict, VersionId},
@@ -347,6 +347,10 @@ impl AnalysisPublisher {
 
     /// Atomically publish a validated analysis core. Visualization remains unsupported.
     pub fn finish_completed(&self, scope: &CommitScope, versions: &[VersionId]) -> Result<()> {
+        self.complete_core(scope, versions, None)
+    }
+
+    pub(crate) fn complete_core(&self, scope: &CommitScope, versions: &[VersionId], validation: Option<Hash256>) -> Result<()> {
         use std::collections::{HashMap, HashSet};
         let unique: HashSet<_> = versions.iter().copied().collect();
         if versions.is_empty() || unique.len() != versions.len() {
@@ -364,9 +368,10 @@ impl AnalysisPublisher {
             verified.push((version.0.to_string(), digest(&bytes), row));
         }
         let app_root = self.root.parent().ok_or_else(|| SasooError::Incomplete("Artifact root has no isolated parent".into()))?;
-        let base = app_root.join("synthetic");
+        if validation.is_some() { super::validation_input::validate_validation_root(app_root)?; }
+        let base = app_root.join(if validation.is_some() { "validation" } else { "synthetic" });
         let dir = base.join(scope.execution_id.0.to_string());
-        let snapshot = dir.join("visual.json");
+        let snapshot = dir.join(if validation.is_some() { "manifest.json" } else { "visual.json" });
         if fs::symlink_metadata(&base)?.file_type().is_symlink()
             || fs::symlink_metadata(&dir)?.file_type().is_symlink()
             || fs::symlink_metadata(&snapshot)?.file_type().is_symlink()
@@ -403,16 +408,26 @@ impl AnalysisPublisher {
         let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&document_bytes).map_err(|_| SasooError::Incomplete("Synthetic document is invalid".into()))?;
         document.validate()?;
         let snapshot_data: Json = serde_json::from_slice(&snapshot_bytes).map_err(|_| SasooError::Incomplete("Visual snapshot is invalid".into()))?;
-        if snapshot_data.get("origin").and_then(Json::as_str) != Some("synthetic_manual_fixture")
-            || snapshot_data.get("source_sha256").and_then(Json::as_str) != Some(source_hash.as_str())
-            || snapshot_data.get("document_sha256").and_then(Json::as_str) != Some(digest(&document_bytes).as_str())
-        { return Err(SasooError::Incomplete("Visual snapshot provenance differs".into())); }
-        let visual = VisualSnapshot {
-            contract: snapshot_data.get("contract").cloned().ok_or_else(|| SasooError::Incomplete("Visual contract is missing".into()))?,
-            figures: snapshot_data.get("figures").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual figures are missing".into()))?,
-            tables: snapshot_data.get("tables").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual tables are missing".into()))?,
+        let visual = if let Some(expected) = validation {
+            if expected != snapshot_sha || snapshot_data["provider"] != "OpenAi"
+                || snapshot_data["source_sha256"] != source_hash || snapshot_data["text_sha256"] != text_hash
+                || snapshot_data["document_sha256"] != digest(&document_bytes) {
+                return Err(SasooError::Incomplete("Validated PDF inputs changed".into()));
+            }
+            VisualSnapshot { contract: serde_json::json!({"visual_state":"unavailable"}), figures: vec![], tables: vec![] }
+        } else {
+            if snapshot_data.get("origin").and_then(Json::as_str) != Some("synthetic_manual_fixture")
+                || snapshot_data.get("source_sha256").and_then(Json::as_str) != Some(source_hash.as_str())
+                || snapshot_data.get("document_sha256").and_then(Json::as_str) != Some(digest(&document_bytes).as_str())
+            { return Err(SasooError::Incomplete("Visual snapshot provenance differs".into())); }
+            let visual = VisualSnapshot {
+                contract: snapshot_data.get("contract").cloned().ok_or_else(|| SasooError::Incomplete("Visual contract is missing".into()))?,
+                figures: snapshot_data.get("figures").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual figures are missing".into()))?,
+                tables: snapshot_data.get("tables").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual tables are missing".into()))?,
+            };
+            if visual.figures.is_empty() && visual.tables.is_empty() { return Err(SasooError::Incomplete("Visual snapshot has no artifacts".into())); }
+            visual
         };
-        if visual.figures.is_empty() && visual.tables.is_empty() { return Err(SasooError::Incomplete("Visual snapshot has no artifacts".into())); }
         // Build and hash the full inputs before taking the SQLite write lock.
         let execution = scope.execution_id.0.to_string();
         let version_names = verified.iter().map(|(v, _, _)| v.clone()).collect::<Vec<_>>();
@@ -436,6 +451,9 @@ impl AnalysisPublisher {
             || document.engine.revision.as_deref() != Some(input.pdf_identity.engine_revision.as_str())
             || document.extraction_options_sha256 != Some(input.pdf_identity.options_hash)
         { return Err(SasooError::Incomplete("Document extraction identity differs".into())); }
+        if validation.is_some() && snapshot_data["config_sha256"] != hex(&expected_config_hash) {
+            return Err(SasooError::Incomplete("Approved configuration differs".into()));
+        }
         let mut stage_inputs = HashMap::new();
         let mut outputs = HashMap::new();
         for ((version, _, row), (resource, metadata)) in verified.iter().zip(&stage_metadata) {
@@ -458,7 +476,11 @@ impl AnalysisPublisher {
             let skip_reason = match &verdict { StageVerdict::Valid => None, StageVerdict::SkippedWithReason {reason} => Some(reason.clone()), _ => return Err(SasooError::Incomplete("A partial or invalid checkpoint cannot complete".into())) };
             if phase == AnalysisPhase::Visual {
                 let payload: Json = row.get("result").and_then(Json::as_str).and_then(|s| serde_json::from_str(s).ok()).ok_or_else(|| SasooError::Incomplete("Visual result is invalid".into()))?;
-                if payload.get("visual_state").and_then(Json::as_str)!=Some("ready") || payload.get("visual_snapshot_origin").and_then(Json::as_str)!=Some("synthetic_fixture") || payload.get("visual_source_sha256").and_then(Json::as_str)!=Some(source_hash.as_str()) || payload.get("visual_snapshot_sha256").and_then(Json::as_str)!=Some(snapshot_hash.as_str()) {
+                if validation.is_some() {
+                    if payload["_input_coverage"]["status"] != "provided_pdf" || payload["_input_coverage"]["pdf_sha256"] != source_hash {
+                        return Err(SasooError::Incomplete("Visual stage lacks the validated PDF".into()));
+                    }
+                } else if payload.get("visual_state").and_then(Json::as_str)!=Some("ready") || payload.get("visual_snapshot_origin").and_then(Json::as_str)!=Some("synthetic_fixture") || payload.get("visual_source_sha256").and_then(Json::as_str)!=Some(source_hash.as_str()) || payload.get("visual_snapshot_sha256").and_then(Json::as_str)!=Some(snapshot_hash.as_str()) {
                     return Err(SasooError::Incomplete("Visual snapshot identity is not verified".into()));
                 }
             }
@@ -469,7 +491,7 @@ impl AnalysisPublisher {
             outputs.insert(phase, StageOutput {payload:row.clone(), request_ids:vec![], coverage:InputCoverage::Full, artifact_refs:vec![], skip_reason});
         }
         validate_analysis_core(&outputs)?;
-        verify_synthetic_core_inputs(&full_text, &config, &visual, snapshot_sha, &stage_inputs)?;
+        verify_core_inputs(&full_text, &config, &visual, validation.is_none().then_some(snapshot_sha), &source_hash, &stage_inputs)?;
         let manifest_version = VersionId(Uuid::new_v4());
         let manifest_relative = format!("results/{}.json", manifest_version.0);
         let manifest = serde_json::to_vec(&serde_json::json!({"completion_scope":"analysis_core", "scope":scope, "versions":versions}))
@@ -502,6 +524,12 @@ impl AnalysisPublisher {
             }
             let unresolved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE execution_id=?1 AND state!='settled')", [scope.execution_id.0.to_string()], |r| r.get(0)).map_err(db_sql_error)?;
             if unresolved { return Err(SasooError::OutcomeUnknown("Analysis has unresolved provider requests".into())); }
+            if let Some(policy) = validation {
+                let (total, approved): (i64,i64) = tx.query_row(
+                    "SELECT count(*),count(CASE WHEN p.class='live_validation' AND p.policy_version=?2 AND p.state='settled_known' AND r.attempt_id=?3 THEN 1 END) FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.execution_id=?1",
+                    params![scope.execution_id.0.to_string(),hex(&policy),scope.attempt_id.0.to_string()], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+                if total == 0 || total != approved { return Err(SasooError::Incomplete("Live PDF requests have not settled under the approved policy".into())); }
+            }
             let mut published = Vec::new();
             for ((version, hash, _row), (expected_resource, expected_metadata)) in verified.into_iter().zip(stage_metadata) {
                 let data: Option<(String,String,String)> = tx.query_row(

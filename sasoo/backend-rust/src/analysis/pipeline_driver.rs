@@ -114,6 +114,9 @@ impl RealDriver {
     pub fn finish_completed(&self, versions: &[crate::types::VersionId]) -> Result<()> {
         self.publisher.finish_completed(&self.ctx.scope, versions)
     }
+    pub fn finish_validated_pdf(&self, versions: &[crate::types::VersionId], manifest: Hash256) -> Result<()> {
+        self.publisher.complete_core(&self.ctx.scope, versions, Some(manifest))
+    }
     fn input(&self, key: &str) -> String {
         self.doc["phase_inputs"][key].as_str().unwrap_or("").to_owned()
     }

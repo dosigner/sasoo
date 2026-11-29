@@ -51,6 +51,15 @@ impl LibraryReader {
                 "A synthetic-only isolated root marker is required".into(),
             ));
         }
+        Self::open_read_only(root, false)
+    }
+
+    pub fn open_validation(root: &Path) -> Result<Self> {
+        let root = crate::runtime::validation_input::validate_validation_root(root)?;
+        Self::open_read_only(root, true)
+    }
+
+    fn open_read_only(root: PathBuf, validation: bool) -> Result<Self> {
         let library = root.join("library");
         if !library.canonicalize()?.starts_with(&root) {
             return Err(SasooError::Forbidden(
@@ -72,7 +81,14 @@ impl LibraryReader {
             search_roots: vec![library],
             access: AssetAccess::default(),
         };
-        Ok(Self { db, root, assets, runtime: None })
+        let runtime = if validation {
+            let artifacts = root.join("analysis-artifacts");
+            if artifacts.canonicalize()? != artifacts || root.join("sasoo.db").canonicalize()? != root.join("sasoo.db") {
+                return Err(SasooError::Forbidden("Saved results must stay in the validation root".into()));
+            }
+            Some(Arc::new(super::analysis::AnalysisService::read_saved(db.clone(), artifacts)?))
+        } else { None };
+        Ok(Self { db, root, assets, runtime })
     }
 
     pub fn with_runtime(root: &Path, runtime: Arc<super::analysis::AnalysisService>) -> Result<Self> {
@@ -180,12 +196,12 @@ impl LibraryReader {
         let mut service = self.service();
         service.observations.insert(id, self.observation(&row)?);
         let mut dto = service.present(row)?;
-        dto.fields.insert("read_only".into(), json!(self.runtime.is_none()));
+        dto.fields.insert("read_only".into(), json!(self.db.access() == DbAccess::ReadOnly));
         if let Some(runtime) = &self.runtime {
             let status = runtime.status(PaperId(id))?;
             dto.fields.insert("status".into(), if status["overall_status"] == "running" { json!("analyzing") } else { status["overall_status"].clone() });
             dto.fields.insert("runtime_state".into(), status["runtime_state"].clone());
-            dto.fields.insert("backend_mode".into(), json!("rust-synthetic"));
+            dto.fields.insert("backend_mode".into(), json!(self.mode()));
             dto.fields.insert("generation_supported".into(), json!(false));
             dto.fields.insert("mutation_supported".into(), json!(false));
         } else if dto.fields["status"] == "analyzing" {
@@ -193,6 +209,14 @@ impl LibraryReader {
             dto.fields.insert("status".into(), json!("pending"));
         }
         Ok(dto)
+    }
+
+    fn mode(&self) -> &'static str {
+        match (&self.runtime, self.db.access()) {
+            (Some(_), DbAccess::ReadOnly) => "rust-validation-results",
+            (Some(_), _) => "rust-synthetic",
+            _ => "read-only",
+        }
     }
 
     pub fn papers(&self, query: PaperQuery) -> Result<Value> {
@@ -247,7 +271,7 @@ impl LibraryReader {
             .map_err(|_| SasooError::Internal("Cannot encode settings".into()))?;
         value["credentials_access"] = json!("disabled_read_only");
         if self.runtime.is_some() {
-            value["backend_mode"] = json!("rust-synthetic");
+            value["backend_mode"] = json!(self.mode());
             value["generation_supported"] = json!(false);
             value["mutation_supported"] = json!(false);
             value["auto_analyze"] = json!(false);
@@ -259,13 +283,23 @@ impl LibraryReader {
         if self.runtime.is_none() {
             return Err(SasooError::Unsupported("Agent catalog is not connected in legacy preview".into()));
         }
-        let base = self.root.join("synthetic/papers");
+        let mut catalogs = Vec::new();
+        if self.db.access() == DbAccess::ReadOnly {
+            let bytes = self.db.blocking_call(|conn| {
+                conn.query_row("SELECT config_bytes FROM runtime_executions ORDER BY created_at_ms DESC, rowid DESC LIMIT 1", [], |r| r.get::<_, Vec<u8>>(0)).optional().map_err(db_sql_error)
+            })?;
+            if let Some(blob) = bytes {
+                catalogs.push(serde_json::from_slice(&blob).map_err(|_| SasooError::Incomplete("Invalid saved analysis configuration".into()))?);
+            }
+        } else {
+            let base = self.root.join("synthetic/papers");
+            for entry in std::fs::read_dir(&base)? {
+                let value = read_json(&base, &entry?.path().join("config.json"))?;
+                catalogs.push(serde_json::from_value(value).map_err(|_| SasooError::Incomplete("Invalid frozen agent catalog".into()))?);
+            }
+        }
         let mut agents = BTreeMap::new();
-        for entry in std::fs::read_dir(&base)? {
-            let path = entry?.path();
-            let value = read_json(&base, &path.join("config.json"))?;
-            let input: crate::analysis::config::ConfigInput = serde_json::from_value(value)
-                .map_err(|_| SasooError::Incomplete("Invalid frozen agent catalog".into()))?;
+        for input in catalogs {
             let config = crate::analysis::config::resolve_config(&input)?;
             for agent in &config.snapshot().frozen_agent_catalog {
                 let profile = crate::analysis::agents::parse_agent_md(&agent.raw_md)?;
@@ -382,6 +416,8 @@ impl LibraryReader {
     pub fn analysis(&self, id: PaperId, resource: &str) -> Result<Value> {
         let paper = self.paper_row(id)?;
         if let Some(runtime) = &self.runtime {
+            if resource == "status" { return runtime.status(id); }
+            if resource == "results" { return runtime.results(id); }
             if matches!(resource, "recipe" | "synthesis" | "visualizations") {
                 let response = runtime.results(id)?;
                 if resource == "visualizations" {
@@ -688,7 +724,7 @@ pub(crate) async fn dispatch(
     }
     let path = path.to_owned();
     let query = query.to_owned();
-    let mode = if reader.runtime.is_some() { "rust-synthetic" } else { "read-only" };
+    let mode = reader.mode();
     let response = tokio::task::spawn_blocking(move || {
         if path == "/api/papers" {
             return reader.papers(paper_query(&query)?);
