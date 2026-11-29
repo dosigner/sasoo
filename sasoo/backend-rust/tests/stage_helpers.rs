@@ -50,7 +50,8 @@ fn compression_ratio_boundary_documents_python_difference() {
         }
         text.push_str(&"a".repeat(2000 - prefix_len));
         let python = prefix_len < 78;
-        let rust = stage::is_degenerate_string(&text);
+        assert!(stage::is_degenerate_string(&text), "Long repeated suffix at prefix {prefix_len}");
+        let rust = stage::zlib_says_degenerate(text.as_bytes());
         assert_eq!(rust != python, prefix_len == 77, "prefix {prefix_len}");
     }
 }

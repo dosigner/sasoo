@@ -85,7 +85,7 @@ pub fn is_degenerate_string(text: &str) -> bool {
 
 /// Python: `len(zlib.compress(raw, 6)) / len(raw) < 0.05` for raw >= 500 bytes.
 /// shortcut: zlib-rs can differ from Python zlib near 0.05, compare recorded boundary cases before release.
-fn zlib_says_degenerate(raw: &[u8]) -> bool {
+pub fn zlib_says_degenerate(raw: &[u8]) -> bool {
     if raw.len() < 500 {
         return false;
     }
