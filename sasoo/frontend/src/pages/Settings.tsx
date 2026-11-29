@@ -169,6 +169,7 @@ export default function Settings() {
   // Save settings
   // -----------------------------------------------------------------------
   const handleSave = useCallback(async () => {
+    if (baselineSettings.mutation_supported === false) return;
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -220,7 +221,7 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
-  }, [geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, pdfVisualEngine, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
+  }, [baselineSettings.mutation_supported, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, pdfVisualEngine, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
 
   const handleBrowseDirectory = useCallback(async () => {
     if (!window.electronAPI?.openDirectory) {
@@ -277,7 +278,7 @@ export default function Settings() {
   // 무심코 건드린 게 있는지 확인하고 되돌리기를 누를지 판단하는 근거가 된다.
   //
   // image_provider는 세지 않는다 — ai_provider의 미러라 백엔드가 함께 갱신한다.
-  const changedFields = [
+  const changedFields = baselineSettings.mutation_supported === false ? 0 : [
     geminiKey.trim() !== '',
     openaiKey.trim() !== '',
     aiProvider !== (baselineSettings.ai_provider || 'openai'),
@@ -371,6 +372,10 @@ export default function Settings() {
       </Link>
 
       <div className="space-y-4">
+        {baselineSettings.mutation_supported === false && (
+          <p className="archive-inline-status archive-inline-status-warning" role="status">Unsupported: 격리 Rust 실행에서는 공급사, API key, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
+        )}
+        <fieldset disabled={baselineSettings.mutation_supported === false} className="space-y-4">
         {/* 1. AI 공급사 — 이 페이지의 최상위 결정. 공급사 카드 + 두 키를
             한자리에 모은다. 이전에는 OpenAI 키가 "이미지 생성" 섹션에 있어
             Gemini 키와 따로 놀았다. */}
@@ -620,6 +625,8 @@ export default function Settings() {
             </p>
           </SettingRow>
         </SettingSection>
+
+        </fieldset>
 
         {/* 4. 화면 */}
         <SettingSection title={S.settings.appearance} description={S.settings.appearanceDesc}>

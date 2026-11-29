@@ -56,6 +56,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
   const [levelOverride, setLevelOverride] = useState<string | null>(null); // null = 설정 기본값 사용
   const [analysisOptionsOpen, setAnalysisOptionsOpen] = useState(false);
   const [settingsSnapshot, setSettingsSnapshot] = useState<Settings | null>(null);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -66,7 +67,8 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       .then((data) => {
         if (!cancelled) setSettingsSnapshot(data);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setSettingsLoaded(true); });
     return () => {
       cancelled = true;
     };
@@ -196,6 +198,17 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     setUploadProgress(0);
     if (fileInputRef.current) fileInputRef.current.value = '';
   }, []);
+
+  if (!settingsLoaded || !settingsSnapshot) {
+    return <section className="archive-panel p-6" role="status">업로드 설정을 확인하고 있어요. 설정을 불러오지 못하면 페이지를 다시 열어 주세요.</section>;
+  }
+
+  if (settingsSnapshot.mutation_supported === false) {
+    return <section className="archive-panel p-6" aria-label="논문 업로드">
+      <h2 className="text-lg font-semibold text-fg">논문 업로드</h2>
+      <p className="mt-2 text-sm text-fg-muted">Unsupported: 이 격리 Rust 실행 모드에서는 새 논문을 업로드할 수 없어요. 저장된 논문은 보관함에서 읽을 수 있어요.</p>
+    </section>;
+  }
 
   return (
     <section

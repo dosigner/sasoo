@@ -1,0 +1,37 @@
+--- a/src/document/spans_text.rs
++++ b/src/document/spans_text.rs
+@@ -483,7 +483,15 @@
+                 let tol_prev = Self::same_line_threshold(prev, cur);
+                 let tol_anchor = Self::same_line_threshold(anchor, cur);
+ 
+-                if to_prev > tol_prev || to_anchor > tol_anchor {
++                // Equal-size overlapping runs on separate baselines are separate lines,
++                // including lines represented by just one span.
++                let same_size = (anchor.font_size - cur.font_size).abs() < 0.1;
++                let overlap = (anchor.bbox.x + anchor.bbox.width).min(cur.bbox.x + cur.bbox.width)
++                    - anchor.bbox.x.max(cur.bbox.x);
++                let stacked = same_size
++                    && to_anchor > 0.5 * anchor.font_size.max(1.0)
++                    && overlap > 0.5 * anchor.font_size.max(1.0);
++                if to_prev > tol_prev || to_anchor > tol_anchor || stacked {
+                     break;
+                 }
+ 
+--- a/src/document/columns.rs
++++ b/src/document/columns.rs
+@@ -2213,8 +2213,13 @@
+         for &bi in &result_blocks {
+             let mut members = blocks[bi].members.clone();
+             members.sort_by(|&a, &b| {
+-                safe_float_cmp(hi(&spans[b]), hi(&spans[a]))
+-                    .then_with(|| safe_float_cmp(spans[a].bbox.left(), spans[b].bbox.left()))
++                // Baseline jitter must not move a script ahead of its visual line.
++                crate::utils::row_aware_span_cmp(
++                    spans[a].bbox.y,
++                    spans[a].bbox.x,
++                    spans[b].bbox.y,
++                    spans[b].bbox.x,
++                )
+             });
+             for i in members {
+                 out.push(spans[i].clone());

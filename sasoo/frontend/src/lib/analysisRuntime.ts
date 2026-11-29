@@ -1,0 +1,50 @@
+import type { AnalysisStatus } from './api';
+
+const ACTIVE = new Set(['queued', 'claimed', 'running', 'cancelling']);
+const TERMINAL = new Set(['completed', 'partial', 'failed', 'error', 'cancelled']);
+
+export function analysisIsActive(status: AnalysisStatus): boolean {
+  return status.runtime_state !== undefined
+    ? ACTIVE.has(status.runtime_state)
+    : status.overall_status === 'running' || status.overall_status === 'analyzing';
+}
+
+export function analysisNeedsReconciliation(status: AnalysisStatus): boolean {
+  return status.runtime_state !== undefined
+    && !ACTIVE.has(status.runtime_state)
+    && !TERMINAL.has(status.runtime_state)
+    && status.runtime_state !== 'pending';
+}
+
+export function runtimeStatusCopy(status: AnalysisStatus | null): {
+  label: string; description: string; tone: 'accent' | 'success' | 'danger';
+} | null {
+  if (status?.runtime_state === undefined) return null;
+  const state = status.runtime_state;
+  if (state === 'needs_reconciliation') return {
+    label: 'Reconciliation required', tone: 'danger',
+    description: '원격 요청의 결과를 확인해야 해요. 중복 호출을 막기 위해 재분석을 시작할 수 없어요.',
+  };
+  if (state === 'recovery_pending') return {
+    label: 'Recovery pending', tone: 'danger',
+    description: '저장 또는 실행 상태의 복구가 필요해요. 자동 복구를 기다리는 상태는 아니에요.',
+  };
+  if (state === 'failed' || state === 'error') return {
+    label: 'Failed', tone: 'danger', description: '이번 실행이 실패했어요. 이전에 저장한 결과는 별도로 확인할 수 있어요.',
+  };
+  if (state === 'cancelled') return {
+    label: 'Cancelled', tone: 'danger', description: '이번 실행이 취소됐어요. 이전 결과를 이번 실행의 결과로 표시하지 않아요.',
+  };
+  if (state === 'partial' || (state === 'completed' && status.overall_status !== 'completed')) return {
+    label: 'Partial', tone: 'accent', description: status.analysis_core_status === 'completed'
+      ? '분석 core는 완료됐어요. 미지원 단계가 있어 전체 분석은 부분 완료 상태예요.'
+      : '이번 실행의 결과가 일부만 준비됐어요. 단계별 산출물을 확인하세요.',
+  };
+  if (state === 'completed') return { label: 'Completed', tone: 'success', description: '요청한 분석 결과가 준비됐어요.' };
+  if (state === 'pending') return { label: 'Pending', tone: 'accent', description: '분석을 시작하면 단계별 결과를 확인할 수 있어요.' };
+  if (ACTIVE.has(state)) return {
+    label: state === 'cancelling' ? 'Cancelling' : state === 'queued' ? 'Queued' : 'Running', tone: 'accent',
+    description: '이번 실행을 처리하고 있어요. 준비된 결과부터 확인할 수 있어요.',
+  };
+  return { label: 'Unknown', tone: 'danger', description: '실행 상태를 확인할 수 없어요. 상태 확인 전에는 재분석을 시작하지 않아요.' };
+}

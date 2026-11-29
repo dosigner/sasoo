@@ -1,0 +1,44 @@
+9:08:39 PM [vite] (client) Re-optimizing dependencies because lockfile has changed
+
+  VITE v8.2.1  ready in 146 ms
+
+  ➜  Local:   http://127.0.0.1:5179/
+9:09:13 PM [vite] (client) hmr update /src/index.css
+9:09:25 PM [vite] (client) hmr update /src/index.css
+9:10:41 PM [vite] (client) hmr update /src/index.css
+9:10:53 PM [vite] (client) hmr update /src/index.css, /src/App.tsx, /src/pages/Library.tsx, /src/pages/Workbench.tsx, /src/components/workbench/WorkbenchHeader.tsx, /src/components/AnalysisPanel.tsx, /src/components/ProgressTracker.tsx, /src/components/ChatPanel.tsx, /src/components/layout/AppSidebar.tsx, /src/components/ReadingGuideProvider.tsx, /src/components/FigureGallery.tsx, /src/components/TableGallery.tsx, /src/components/ExperimentPlanTab.tsx, /src/components/ReportExport.tsx, /src/components/synthesis/SynthesisView.tsx and 3 more
+9:11:07 PM [vite] (client) hmr update /src/index.css, /src/pages/Workbench.tsx
+9:11:46 PM [vite] (client) hmr update /src/index.css, /src/components/ReportExport.tsx
+9:11:46 PM [vite] (client) hmr update /src/index.css, /src/components/AnalysisPanel.tsx
+9:11:57 PM [vite] (client) hmr update /src/index.css, /src/components/ChatPanel.tsx
+9:12:03 PM [vite] (client) hmr update /src/index.css, /src/components/ChatPanel.tsx
+9:12:12 PM [vite] (client) hmr update /src/index.css, /src/pages/Workbench.tsx
+9:12:24 PM [vite] (client) hmr update /src/index.css
+9:12:56 PM [vite] (client) hmr update /src/index.css
+9:18:20 PM [vite] (client) hmr update /src/index.css, /src/pages/Library.tsx
+9:20:20 PM [vite] vite.config.ts changed, restarting server...
+9:20:20 PM [vite] server restarted.
+9:50:12 PM [vite] http proxy error: /api/settings
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:50:12 PM [vite] http proxy error: /api/agents
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:50:12 PM [vite] http proxy error: /api/agents
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:50:13 PM [vite] http proxy error: /api/settings
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:50:13 PM [vite] http proxy error: /api/papers?sort_by=created_at&sort_order=desc&page=1&page_size=20
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:50:13 PM [vite] http proxy error: /api/settings
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:50:13 PM [vite] http proxy error: /api/papers?sort_by=created_at&sort_order=desc&page=1&page_size=20
+Error: connect ECONNREFUSED 127.0.0.1:19871
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2083:16)
+9:54:54 PM [vite] (client) hmr update /src/index.css, /src/App.tsx, /src/components/layout/AppSidebar.tsx, /src/pages/Library.tsx, /src/pages/Workbench.tsx, /src/components/workbench/WorkbenchHeader.tsx, /src/components/AnalysisPanel.tsx, /src/components/ProgressTracker.tsx, /src/components/ChatPanel.tsx, /src/components/ReadingGuideProvider.tsx, /src/components/FigureGallery.tsx, /src/components/TableGallery.tsx, /src/components/ExperimentPlanTab.tsx, /src/components/ReportExport.tsx, /src/components/synthesis/SynthesisView.tsx and 5 more
+9:54:54 PM [vite] (client) hmr update /src/index.css, /src/components/CostDashboard.tsx
+9:54:54 PM [vite] (client) hmr update /src/index.css

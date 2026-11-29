@@ -43,4 +43,36 @@ describe('backend process launcher', () => {
       }),
     );
   });
+
+  it('selects the isolated Rust binary without forwarding ambient credentials', () => {
+    const child = new ChildProcess();
+    vi.mocked(spawn).mockReturnValue(child);
+    process.env.SASOO_GEMINI_API_KEY = 'ambient-test-value';
+    try {
+      launchBackendProcess({
+        backendPath: '/tmp/sasoo-backend',
+        port: 8765,
+        isDev: true,
+        pythonPath: '',
+        backendMode: 'rust-synthetic',
+        rustRoot: '/tmp/sasoo-fixture',
+        rustBinary: '/tmp/sasoo-rust',
+      }, { apiToken: 'api-token', shutdownToken: 'shutdown-token' });
+
+      expect(spawn).toHaveBeenCalledWith('/tmp/sasoo-rust',
+        ['--host', '127.0.0.1', '--port', '8765'],
+        expect.objectContaining({
+          cwd: '/tmp/sasoo-fixture',
+          env: expect.objectContaining({
+            SASOO_RUST_ISOLATED_ROOT: '/tmp/sasoo-fixture',
+            SASOO_RUST_SYNTHETIC_REPLAY: '1',
+            SASOO_API_TOKEN: 'api-token',
+            SASOO_SHUTDOWN_TOKEN: 'shutdown-token',
+          }),
+        }));
+      expect(vi.mocked(spawn).mock.calls.at(-1)?.[2]?.env).not.toHaveProperty('SASOO_GEMINI_API_KEY');
+    } finally {
+      delete process.env.SASOO_GEMINI_API_KEY;
+    }
+  });
 });

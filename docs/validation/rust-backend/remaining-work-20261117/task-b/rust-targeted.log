@@ -1,0 +1,141 @@
+   Compiling sasoo-backend v1.3.0 (/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/backend-rust)
+warning: constant `MAX_ARTIFACT_BYTES` is never used
+  --> src/pdf/artifacts.rs:18:7
+   |
+18 | const MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `read_bounded` is never used
+  --> src/pdf/artifacts.rs:24:15
+   |
+24 | pub(crate) fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
+   |               ^^^^^^^^^^^^
+
+warning: function `write_new` is never used
+  --> src/pdf/artifacts.rs:46:15
+   |
+46 | pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `contained` is never used
+  --> src/pdf/artifacts.rs:63:15
+   |
+63 | pub(crate) fn contained(root: &Path, path: &Path) -> Result<PathBuf> {
+   |               ^^^^^^^^^
+
+warning: function `component` is never used
+  --> src/pdf/artifacts.rs:73:15
+   |
+73 | pub(crate) fn component(value: &str) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `save_version` is never used
+   --> src/pdf/artifacts.rs:128:15
+    |
+128 | pub(crate) fn save_version(
+    |               ^^^^^^^^^^^^
+
+warning: function `load_version` is never used
+   --> src/pdf/artifacts.rs:174:15
+    |
+174 | pub(crate) fn load_version(
+    |               ^^^^^^^^^^^^
+
+warning: `sasoo-backend` (lib) generated 7 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.11s
+     Running tests/analysis_http.rs (sasoo/backend-rust/target/debug/deps/analysis_http-b42b8ca06ac7ca4c)
+
+running 2 tests
+test isolated_loopback_accepts_once_and_reads_verified_results ... ok
+test http_to_real_replay_worker_and_back ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+     Running tests/claim_spawn.rs (sasoo/backend-rust/target/debug/deps/claim_spawn-1e393aaea790ea53)
+
+running 9 tests
+test synthetic_transport_matches_request_hash_and_rejects_reuse ... ok
+test spawned_process_with_failed_identity_record_never_requeues ... ok
+test failed_spawn_is_safe_to_requeue ... ok
+test same_lease_spawns_only_one_real_child_and_records_identity ... ok
+test synthetic_replay_requires_current_identity_and_exact_source_and_config ... ok
+test modified_identity_never_starts_a_child ... ok
+test owner_pipe_eof_stops_child_and_keeps_attempt_unresolved ... ok
+test worker_rejects_forged_pipe_identity_before_registration ... ok
+test synthetic_child_runs_pipeline_and_publishes_partial_results ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+     Running tests/ledger.rs (sasoo/backend-rust/target/debug/deps/ledger-8d7515ceb6b040a4)
+
+running 21 tests
+test gateway_tests::concurrent_live_admission_grants_exactly_one_permit ... ok
+test dispatch_is_granted_once ... ok
+test outcome_before_dispatch_is_rejected_without_spool ... ok
+test prepare_issues_one_id_and_stores_scope_columns ... ok
+test gateway_tests::live_budget_requires_single_attempt_and_frozen_identity ... ok
+test gateway_tests::cancellation_during_send_records_unknown_without_resend ... ok
+test recovery_unknown_is_not_overwritten ... ok
+test gateway_tests::another_unreconciled_execution_blocks_live_dispatch ... ok
+test gateway_tests::reported_usage_above_reservation_stops_later_live_dispatch ... ok
+test identical_outcome_is_idempotent_and_settles ... ok
+test different_second_outcome_is_conflicting ... ok
+test gateway_tests::received_response_is_replayed_from_spool_without_provider_recall ... ok
+test gateway_tests::single_attempt_and_lost_fence_never_resend ... ok
+test gateway_tests::unknown_outcome_is_never_resent_and_has_its_own_ledger_entry ... ok
+test gateway_tests::gemini_files_requests_are_counted_before_each_http_send ... ok
+test gateway_tests::live_budget_reserves_before_dispatch_and_keeps_unknown ... ok
+test gateway_tests::local_http_receive_then_cancel_keeps_unknown_reservation_and_never_resends ... ok
+test replay_records_a_spool_written_before_a_crash ... ok
+test spool_never_contains_request_secrets ... ok
+test unknown_outcome_and_incomplete_map_to_shared_vocabulary ... ok
+test gateway_tests::retries_explicit_http_failures_with_distinct_ledger_ids ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.34s
+
+     Running tests/publish_fencing.rs (sasoo/backend-rust/target/debug/deps/publish_fencing-07119a3d9d6b25eb)
+
+running 16 tests
+test invalid_result_and_modified_staging_are_rejected ... ok
+test read_only_reader_rejects_changed_artifact_bytes ... ok
+test storage_failure_retry_and_tampering_do_not_trigger_publication ... ok
+test synthesis_transport_error_is_history_and_previous_synthesis_survives_partial_completion ... ok
+test checkpoint_only_and_completion_failure_preserve_all_previous_latest ... ok
+test completed_core_rejects_changed_prior_even_with_matching_file_hash ... ok
+test completed_core_rejects_forged_input_identity ... ok
+test completed_core_rejects_modified_source_and_text ... ok
+test completed_core_rejects_modified_snapshot_and_newer_partial_checkpoint ... ok
+test completed_analysis_core_atomically_promotes_valid_article_and_review_only ... ok
+test completed_core_rejects_partial_visual_and_unjustified_skip ... ok
+test completed_core_rechecks_metadata_and_file_stamps_after_waiting_for_db_lock ... ok
+test completed_core_rejects_fence_unresolved_and_transaction_failure_without_losing_latest ... ok
+test cancel_stale_fence_and_missing_checkpoint_cannot_promote_partial_results ... ok
+test database_busy_preserves_previous_and_allows_storage_only_retry ... ok
+test completed_core_database_busy_keeps_previous_latest ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.30s
+
+     Running tests/synthetic_server_binary.rs (sasoo/backend-rust/target/debug/deps/synthetic_server_binary-d53bc49a20f835b3)
+
+running 16 tests
+test export_react_validation_fixture ... ignored, Manual React validation: exports a synthetic-only root without starting a server
+test synthetic_binary_rejects_unmarked_root ... ok
+test binary_rejects_symlinked_synthetic_source ... ok
+test binary_rejects_duplicate_while_previous_execution_is_unresolved ... ok
+test binary_rejects_non_synthetic_credential_before_enqueue ... ok
+test binary_cancels_only_the_observed_queued_execution_without_a_child ... ok
+test binary_refuses_takeover_while_previous_worker_pid_is_alive ... ok
+test binary_rejects_other_owner_and_unresolved_ledger ... ok
+test binary_shutdown_fences_new_work_and_reaps_owned_worker ... ok
+test binary_cancels_owned_worker_after_dispatch_and_keeps_unknown_outcome ... ok
+test binary_serves_explicit_synthetic_replay_to_completion_or_partial ... ok
+test binary_publishes_a_completed_synthetic_analysis_core ... ok
+test workbench_reads_share_runtime_owner_and_keep_current_status ... ok
+test binary_restarts_after_worker_kill_and_replays_durable_outcome_without_dispatch ... ok
+test binary_cancels_registered_worker_before_fake_dispatch ... ok
+test binary_cancellation_before_publication_preserves_previous_latest ... ok
+
+test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.40s
+

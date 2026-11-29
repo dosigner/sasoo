@@ -15,9 +15,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let root: Root;
 let container: HTMLDivElement;
 
-function Harness({ ready = true }: { ready?: boolean }) {
+function Harness({ ready = true, generationSupported = true }: { ready?: boolean; generationSupported?: boolean }) {
   const [draft, setDraft] = useState('');
-  return <ChatPanel paperId="7" open ready={ready} readyMessage="PDF 텍스트 준비 중"
+  return <ChatPanel paperId="7" open ready={ready} generationSupported={generationSupported} readyMessage="PDF 텍스트 준비 중"
     draft={draft} onDraftChange={setDraft} onToggleOpen={() => {}}
     starters={buildChatStarterPrompts({ results: null, figures: [], recipe: null })} />;
 }
@@ -59,5 +59,14 @@ it('waits for PDF text rather than allowing an ungrounded first message', async 
   await act(async () => root.render(<Harness ready={false} />));
   expect(container.textContent).toContain('PDF 텍스트 준비 중');
   expect(container.querySelector('textarea')).toBeNull();
+  expect(api.chatWithAgent).not.toHaveBeenCalled();
+});
+
+it('keeps the discussion visible but disables new messages in synthetic Rust mode', async () => {
+  await act(async () => root.render(<Harness generationSupported={false} />));
+  expect(container.querySelector('textarea')?.disabled).toBe(true);
+  const send = container.querySelector<HTMLButtonElement>('button[aria-label="질문 보내기"]');
+  expect(send?.disabled).toBe(true);
+  await act(async () => send?.click());
   expect(api.chatWithAgent).not.toHaveBeenCalled();
 });

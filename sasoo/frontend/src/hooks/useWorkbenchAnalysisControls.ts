@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelAnalysis, getSettings, type AnalysisStatus, type Paper } from '@/lib/api';
+import { analysisNeedsReconciliation } from '@/lib/analysisRuntime';
 
 type AnalysisTerminalState = 'cancelled' | null;
 
@@ -21,28 +22,53 @@ export function useWorkbenchAnalysisControls({
   const autoStartedRef = useRef(false);
   const [showAnalysisConfirm, setShowAnalysisConfirm] = useState(false);
   const [terminalState, setTerminalState] = useState<AnalysisTerminalState>(null);
+  const [cancelPendingExecution, setCancelPendingExecution] = useState<string | null>(null);
+  const cancelPending = cancelPendingExecution !== null
+    && status?.execution_id === cancelPendingExecution
+    && ['queued', 'claimed', 'running', 'cancelling'].includes(status?.runtime_state ?? '');
 
   const openAnalysisConfirm = useCallback(() => {
     setShowAnalysisConfirm(true);
   }, []);
 
   const handleStartAnalysis = useCallback(async (): Promise<boolean> => {
+    if (status && analysisNeedsReconciliation(status)) return false;
     setTerminalState(null);
+    setCancelPendingExecution(null);
     setShowAnalysisConfirm(false);
     return startAnalysis();
-  }, [startAnalysis]);
+  }, [startAnalysis, status]);
 
   const handleCancelAnalysis = useCallback(async () => {
     if (!paperId) return;
-    await cancelAnalysis(paperId);
-    setTerminalState('cancelled');
-  }, [paperId]);
+    if (status?.runtime_state !== undefined) {
+      if (!status.execution_id) throw new Error('취소할 실행 ID를 확인할 수 없어요. 상태를 새로고침해 주세요.');
+      const executionId = status.execution_id;
+      setCancelPendingExecution(executionId);
+      try {
+        await cancelAnalysis(paperId, executionId);
+      } catch (error) {
+        setCancelPendingExecution((pending) => pending === executionId ? null : pending);
+        throw error;
+      }
+    } else {
+      await cancelAnalysis(paperId);
+      setTerminalState('cancelled');
+    }
+  }, [paperId, status]);
+
+  useEffect(() => {
+    if (status?.runtime_state && !['queued', 'claimed', 'running', 'cancelling'].includes(status.runtime_state)) {
+      setCancelPendingExecution(null);
+    }
+  }, [status?.runtime_state]);
 
   // 백엔드는 completed/error/cancelled 상태 모두 재분석을 허용한다(run이 terminal이면
   // upsert_queued가 원자적으로 queued 리셋을 허용) — cancelled를 빠뜨리면 취소된 논문을
   // 프론트에서 재분석할 방법이 없어진다.
   const canStartAnalysis =
     !isRunning &&
+    !(status && analysisNeedsReconciliation(status)) &&
     (paper?.status === 'pending' ||
       paper?.status === 'completed' ||
       paper?.status === 'error' ||
@@ -76,6 +102,7 @@ export function useWorkbenchAnalysisControls({
     autoStartedRef.current = false;
     setShowAnalysisConfirm(false);
     setTerminalState(null);
+    setCancelPendingExecution(null);
   }, [paperId]);
 
   return {
@@ -86,6 +113,7 @@ export function useWorkbenchAnalysisControls({
     handleCancelAnalysis,
     canStartAnalysis,
     terminalState,
+    cancelPending,
     setTerminalState,
   };
 }

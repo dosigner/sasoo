@@ -62,7 +62,7 @@ export default function ProgressTracker({ phases, onSelect }: ProgressTrackerPro
                 />
               )}
               <span className={running ? 'font-[650] text-fg' : 'font-normal text-fg-muted'}>
-                {meta.label}{phase.status === 'skipped' ? ` (${S.status.skipped})` : ''}
+                {meta.label}{phase.status === 'skipped' ? ` (${S.status.skipped})` : phase.status === 'partial' ? ' (Partial)' : ''}
               </span>
             </button>
           </li>

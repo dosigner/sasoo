@@ -1,0 +1,3 @@
+# Preserve captured output and the CSV writer's line endings.
+*.log -whitespace
+*.csv whitespace=cr-at-eol

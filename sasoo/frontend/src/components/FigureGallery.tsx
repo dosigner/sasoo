@@ -22,6 +22,7 @@ type BadgeVariant = BadgeProps['variant'];
 interface FigureGalleryProps {
   figures: Figure[];
   paperId: string;
+  generationSupported?: boolean;
   loading?: boolean;
   visualState?: VisualState;
   visualError?: string | null;
@@ -172,6 +173,7 @@ function ExplanationSkeleton() {
 interface LightboxProps {
   figures: Figure[];
   paperId: string;
+  generationSupported: boolean;
   currentIndex: number;
   isClosing: boolean;
   onClose: () => void;
@@ -182,6 +184,7 @@ interface LightboxProps {
 function Lightbox({
   figures,
   paperId,
+  generationSupported,
   currentIndex,
   isClosing,
   onClose,
@@ -247,6 +250,8 @@ function Lightbox({
       return;
     }
 
+    if (!generationSupported) return;
+
     // Fetch from API
     let cancelled = false;
     setLoadingId(figureId);
@@ -275,7 +280,7 @@ function Lightbox({
     return () => {
       cancelled = true;
     };
-  }, [figure, paperId, explanations, retryCount]);
+  }, [figure, paperId, generationSupported, explanations, retryCount]);
 
   // Scroll right panel to top when changing figures
   useEffect(() => {
@@ -466,7 +471,7 @@ function Lightbox({
               <div className="flex flex-col items-center justify-center h-full text-center p-8">
                 <AppIcon name="library" className="w-10 h-10 text-fg-muted mb-3" />
                 <p className="text-sm text-fg-muted">
-                  {S.figures.clickForExplanation}
+                  {generationSupported ? S.figures.clickForExplanation : 'Unsupported: 이 실행 모드에서는 새 Figure 설명을 만들 수 없어요.'}
                 </p>
               </div>
             )}
@@ -640,6 +645,7 @@ function FigureCard({
 export default function FigureGallery({
   figures,
   paperId,
+  generationSupported = true,
   loading = false,
   // 기본값이 'ready'면 "아직 모른다"가 "없다"로 바뀐다.
   // 부모는 visualState={figures?.visual_state}를 넘기는데, /figures 응답이 도착하기
@@ -847,6 +853,7 @@ export default function FigureGallery({
         <Lightbox
           figures={figures}
           paperId={paperId}
+          generationSupported={generationSupported}
           currentIndex={lightboxIndex}
           isClosing={lightboxClosing}
           onClose={closeLightbox}

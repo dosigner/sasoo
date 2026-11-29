@@ -1,0 +1,139 @@
+//! Explicit, hash-bound input for a separately approved provider validation run.
+use crate::{analysis::{config::{ConfigInput, resolve_config}, graph::RunContext, visual::VisualSnapshot}, error::{Result, SasooError}, pdf::DocumentArtifact, runtime::ledger::LiveBudget, storage::db::{Db, DbAccess, db_sql_error}, types::{CommitScope, Hash256, ProviderId}};
+use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use std::{fs, path::{Path, PathBuf}, sync::Arc};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    approval_ref: String,
+    source_sha256: String,
+    text_sha256: String,
+    document_sha256: String,
+    config_sha256: String,
+    provider: ProviderId,
+    model: String,
+    max_requests: u32,
+    max_input_tokens: u64,
+    max_output_tokens: u32,
+    input_usd_per_million: String,
+    output_usd_per_million: String,
+    max_usd: String,
+    max_upload_requests: u32,
+    max_poll_requests: u32,
+}
+
+pub struct ValidationInput {
+    pub context: RunContext,
+    pub full_text: String,
+    pub pdf_path: PathBuf,
+    pub visual: VisualSnapshot,
+    pub budget: LiveBudget,
+    pub max_upload_requests: u32,
+    pub max_poll_requests: u32,
+}
+
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
+pub fn validate_validation_root(root: &Path) -> Result<PathBuf> {
+    if !root.is_absolute() || !root.is_dir() { return Err(SasooError::InvalidInput("An absolute validation root is required".into())); }
+    let root = root.canonicalize()?;
+    let marker = root.join(".sasoo-rust-validation-root");
+    if fs::symlink_metadata(&marker)?.file_type().is_symlink()
+        || fs::read_to_string(marker)? != "isolated-validation-v1\n"
+        || root.join(".sasoo-rust-isolated-fixture").exists() {
+        return Err(SasooError::Forbidden("A separate isolated validation root marker is required".into()));
+    }
+    Ok(root)
+}
+fn read_input(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
+    let path = dir.join(name);
+    let meta = fs::symlink_metadata(&path)?;
+    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() == 0 || meta.len() > limit
+        || path.canonicalize()?.parent() != Some(dir) {
+        return Err(SasooError::Forbidden("Validation input is not a bounded regular file inside its run".into()));
+    }
+    Ok(fs::read(path)?)
+}
+
+/// This loader verifies bytes and ownership; an approval reference is audit data,
+/// not authority to access a credential or send a provider request.
+pub fn load_validation_input(
+    db: &Db, root: &Path, scope: &CommitScope, owner: &str, instance: Uuid,
+    expected_manifest_sha256: Hash256,
+) -> Result<ValidationInput> {
+    if db.access() != DbAccess::Worker { return Err(SasooError::Forbidden("Validation requires a registered worker".into())); }
+    let root = validate_validation_root(root)?;
+    let base = root.join("validation");
+    let dir = base.join(scope.execution_id.0.to_string());
+    if fs::symlink_metadata(&base)?.file_type().is_symlink() || fs::symlink_metadata(&dir)?.file_type().is_symlink()
+        || base.canonicalize()?.parent() != Some(root.as_path()) || dir.canonicalize()?.parent() != Some(base.as_path()) {
+        return Err(SasooError::Forbidden("Validation input leaves its isolated root".into()));
+    }
+    let bytes = read_input(&dir,"manifest.json",64*1024)?;
+    if Sha256::digest(&bytes).as_slice() != expected_manifest_sha256 { return Err(SasooError::Conflict("Validation manifest changed after spawn".into())); }
+    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|_| SasooError::InvalidInput("Validation manifest is invalid".into()))?;
+    if manifest.approval_ref.trim().is_empty() || manifest.max_upload_requests > manifest.max_requests
+        || manifest.max_poll_requests > manifest.max_requests || manifest.max_upload_requests.checked_add(manifest.max_poll_requests).is_none_or(|n| n > manifest.max_requests) {
+        return Err(SasooError::InvalidInput("Validation approval reference or request bounds are invalid".into()));
+    }
+    let current = scope.clone(); let owner = owner.to_owned(); let pid = std::process::id();
+    let row: Option<(Vec<u8>,Vec<u8>,Vec<u8>)> = db.blocking_call(move |conn| {
+        conn.query_row("SELECT e.source_sha256,e.config_bytes,e.config_hash FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id AND a.execution_id=e.execution_id JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id JOIN analysis_runs ar ON ar.paper_id=e.paper_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.paper_id=?2 AND e.current_attempt_id=?3 AND e.generation=?4 AND e.state='running' AND e.cancel_requested=0 AND a.state='running' AND ar.status='running' AND ar.generation=e.generation AND ar.cancel_requested=0 AND ar.pid=?5 AND s.owner_id=?6 AND s.quiescing=0 AND json_valid(a.worker_identity_json) AND json_extract(a.worker_identity_json,'$.owner_id')=?6 AND json_extract(a.worker_identity_json,'$.pid')=?5 AND json_extract(a.worker_identity_json,'$.instance_id')=?7 AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 AND NOT EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id)",params![current.execution_id.0.to_string(),current.paper_id.0,current.attempt_id.0.to_string(),current.generation.0,pid,owner,instance.to_string()],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(db_sql_error)
+    })?;
+    let (source_hash,config_bytes,config_hash) = row.ok_or_else(|| SasooError::FenceLost("Validation worker lost execution ownership".into()))?;
+    if Sha256::digest(&config_bytes).as_slice() != config_hash || hex(&config_hash) != manifest.config_sha256 {
+        return Err(SasooError::Incomplete("Frozen validation configuration differs".into()));
+    }
+    let config: ConfigInput = serde_json::from_slice(&config_bytes).map_err(|_| SasooError::Incomplete("Frozen validation configuration is invalid".into()))?;
+    let snapshot = resolve_config(&config)?;
+    if snapshot.canonical_bytes() != config_bytes || snapshot.snapshot().limits.get("single_attempt") != Some(&1)
+        || snapshot.snapshot().limits.get("synthetic_pdf_input") == Some(&1)
+        || snapshot.snapshot().provider_roles.values().any(|p| *p != manifest.provider)
+        || snapshot.snapshot().models.values().any(|m| m != &manifest.model) {
+        return Err(SasooError::Incomplete("Validation config is not an all-single-attempt frozen provider run".into()));
+    }
+    let source = read_input(&dir,"source.pdf",50_000_000)?;
+    let text_bytes = read_input(&dir,"full_text.txt",32*1024*1024)?;
+    let document_bytes = read_input(&dir,"document.json",32*1024*1024)?;
+    let actual_source: Hash256 = Sha256::digest(&source).into();
+    if !source.starts_with(b"%PDF-") || source_hash != actual_source || snapshot.snapshot().pdf_identity.source_sha256 != actual_source
+        || hex(&actual_source) != manifest.source_sha256 || hex(&Sha256::digest(&text_bytes)) != manifest.text_sha256
+        || hex(&Sha256::digest(&document_bytes)) != manifest.document_sha256 {
+        return Err(SasooError::Incomplete("Validation source, text or document hash differs".into()));
+    }
+    let full_text = String::from_utf8(text_bytes).map_err(|_| SasooError::InvalidInput("Validation text is not UTF-8".into()))?;
+    if full_text.trim().is_empty() { return Err(SasooError::InvalidInput("Validation text is empty".into())); }
+    let document: DocumentArtifact = serde_json::from_slice(&document_bytes).map_err(|_| SasooError::InvalidInput("Validation document is invalid".into()))?;
+    document.validate()?;
+    let pdf = &snapshot.snapshot().pdf_identity;
+    if document.source_sha256 != actual_source || document.engine.name != pdf.engine
+        || document.engine.revision.as_deref() != Some(pdf.engine_revision.as_str())
+        || document.extraction_options_sha256 != Some(pdf.options_hash) {
+        return Err(SasooError::Incomplete("Validation extraction provenance differs".into()));
+    }
+    let budget = LiveBudget { policy_version:hex(&expected_manifest_sha256),config_sha256:snapshot.sha256(),source_sha256:actual_source,
+        provider:manifest.provider,model:manifest.model,max_requests:manifest.max_requests,max_input_tokens:manifest.max_input_tokens,
+        max_output_tokens:manifest.max_output_tokens,
+        input_usd_per_million:manifest.input_usd_per_million.parse().map_err(|_| SasooError::InvalidInput("Invalid input USD rate".into()))?,
+        output_usd_per_million:manifest.output_usd_per_million.parse().map_err(|_| SasooError::InvalidInput("Invalid output USD rate".into()))?,
+        max_usd:manifest.max_usd.parse().map_err(|_| SasooError::InvalidInput("Invalid USD ceiling".into()))? };
+    // Reviewed 2026-11-17: developers.openai.com/api/docs/models/gpt-6-luna and
+    // ai.google.dev/gemini-api/docs/models/gemini-3.8-flash; recheck before approval.
+    let (context_limit, output_limit, floor_input, floor_output) = match (budget.provider,budget.model.as_str()) {
+        (ProviderId::OpenAi,"gpt-6-luna") => (1_050_000,128_000,"0.20","0.75"),
+        (ProviderId::Gemini,"gemini-3.8-flash") => (1_048_576,65_536,"0.75","3.75"),
+        _ => return Err(SasooError::Unsupported("Validation model has no reviewed context/pricing bound".into())),
+    };
+    if budget.max_input_tokens != context_limit || budget.max_output_tokens == 0 || budget.max_output_tokens > output_limit
+        || budget.input_usd_per_million < floor_input.parse().unwrap()
+        || budget.output_usd_per_million < floor_output.parse().unwrap() {
+        return Err(SasooError::BudgetBlocked("Validation manifest under-reserves the documented model bounds".into()));
+    }
+    Ok(ValidationInput {context:RunContext {scope:scope.clone(),snapshot,document:Arc::new(document),cancel:CancellationToken::new()},
+        full_text,pdf_path:dir.join("source.pdf"),visual:VisualSnapshot {contract:serde_json::json!({"visual_state":"unavailable"}),figures:vec![],tables:vec![]},
+        budget,max_upload_requests:manifest.max_upload_requests,max_poll_requests:manifest.max_poll_requests})
+}

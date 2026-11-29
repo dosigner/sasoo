@@ -1,0 +1,15 @@
+{
+  "docs/validation/rust-backend/approved-openai-20261117/runner-tests.log": "8facbd349ef9dd30866552bc8cadf4e5aa71c042bb0b9d50a3172822db0882fa",
+  "docs/validation/rust-backend/approved-openai-20261117/audit.py": "f2e2993e9a91783cdce7f85ceace386c1a28da7ca908c3ff1d9de57b474b27c6",
+  "docs/validation/rust-backend/approved-openai-20261117/preflight-result.json": "57dea383da20a4d231b855b64af45516ba7171a23a4fee99d4e63001a47bc6d7",
+  "docs/validation/rust-backend/approved-openai-20261117/REPORT.md": "4105a5fa34fbd1a5b7d218482b4d4ee78cab0de948958c3f96dd8b37cca89087",
+  "docs/validation/rust-backend/approved-openai-20261117/run.log": "0928e2df304d0fe319e74c99c1091d2bce92ddbca531bd37f9ef8f86ece30e1a",
+  "docs/validation/rust-backend/approved-openai-20261117/results.json": "e30f89d720ab2c657ca8df70c29fda50e22ceca38b239915aeab693e2324bd00",
+  "docs/validation/rust-backend/approved-openai-20261117/preflight-test.log": "76ac5d832887c296385141bdb889d96abe2bf82da74e5d51c0f7f01d2c41f5e5",
+  "docs/validation/rust-backend/approved-openai-20261117/runner-build.log": "2b4f03538ca2da42f418a47100a7a8b2f4d2e42883d624013f15353c8c17b6e3",
+  "docs/validation/rust-backend/approved-openai-20261117/approval.json": "329c1e2e0b243f40cf08221e3b40ef21b5f78b8d6cbefca4778d995928f982bd",
+  "docs/validation/rust-backend/approved-openai-20261117/.gitattributes": "0ded296e877d1b2a383ec19feee9b1536073a064a02e90a23f4a62d84bdef214",
+  "docs/validation/rust-backend/approved-openai-20261117/examples-final-tests.log": "81c3911b1a8dc8499dfe7db4dd05be970159b28504aba2e48f47dcaebde74af6",
+  "sasoo/backend-rust/examples/approved_openai_run.rs": "b9368ceaf6932cdd73ef1a7dceb076d0aafb7fcc1c4c9d4f6921df0efa5d9895",
+  "sasoo/backend-rust/examples/approved_openai_validation.rs": "527bcfcd695ffcfa6780f5430f6bcd52820c452e446cd956dd30b82687a650f7"
+}
