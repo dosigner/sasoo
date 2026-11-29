@@ -88,6 +88,14 @@ The workbench has six tabs: **Summary, Synthesis, Reading guide, Figures, Tables
 
 Check AI explanations and extracted values against the paper. A completed analysis or source link does not guarantee accuracy or experimental reproducibility. Analysis based on part of a paper is not a review of the whole source. These screens demonstrate how saved responses are displayed and explored; see [capture provenance and scope](sasoo/docs/assets/readme-2026-09-25/PROVENANCE.md) for details.
 
+## Research use cases
+
+Sasoo helps you trace reported findings and experimental conditions back to the source PDF.
+
+- **Prepare for a journal club** — Open figures and tables linked from the summary to verify the evidence you plan to cite.
+- **Compare experimental conditions** — Export parameters from each paper as CSV and check the evidence status for each value.
+- **Plan a follow-up experiment** — Identify which conditions you verified in the source and which need further review.
+
 ## Get started
 
 1. **Install:** Download the file for your platform from [official GitHub Releases](https://github.com/dosigner/sasoo/releases/latest) and install the app.
@@ -245,6 +253,12 @@ See the [release checklist](sasoo/docs/03-release/release-checklist.md) and [rel
 
 </details>
 
+## Contributing
+
+- **Report a bug** — Include your operating system, Sasoo version, and steps to reproduce in a [GitHub issue](https://github.com/dosigner/sasoo/issues/new). Add a link to a sample PDF if you can share it publicly.
+- **Suggest a feature or share a use case** — Describe the task you used Sasoo for and what would improve it in a [GitHub issue](https://github.com/dosigner/sasoo/issues/new).
+- **Update code or documentation** — Follow the [development guide](#development). Explain why you made the change and how you verified it in your pull request.
+
 ## License
 
-The package metadata declares [MIT](sasoo/package.json). A separate project `LICENSE` file has not yet been added to the repository.
+Sasoo is distributed under the [MIT License](./LICENSE).
