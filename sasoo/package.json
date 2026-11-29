@@ -52,6 +52,9 @@
     },
     "files": [
       "!backend",
+      "!backend-rust",
+      "!contract-fixtures",
+      "!frontend/validation",
       "!electron",
       "!frontend/src",
       "!frontend/node_modules",
