@@ -207,6 +207,9 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
     if payload.get("_partial").is_some_and(truthy) {
         return partial("Result is partial");
     }
+    if crate::analysis::stage::has_degenerate_repetition(&payload) {
+        return invalid("Result contains degenerate repetition");
+    }
     let required: &[(&str, &str)] = match phase {
         AnalysisPhase::Screening => &[
             ("domain", "string"),

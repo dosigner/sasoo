@@ -9,6 +9,7 @@ const GATE_CONFIDENCE_FLOOR: f64 = 0.6;
 const DEGEN_WINDOW: usize = 50;
 const DEGEN_UNIQUE_RATIO: f64 = 0.15;
 const DEGEN_MIN_CHARS: usize = 300;
+const DEGEN_CHAR_RUN: usize = 32;
 
 /// `json.dumps(value, ensure_ascii=...)` with Python's default separators.
 pub fn python_dumps(value: &Json, ensure_ascii: bool) -> String {
@@ -47,6 +48,18 @@ pub fn clean_llm_json(text: &str) -> String {
 }
 
 pub fn is_degenerate_string(text: &str) -> bool {
+    let (mut last, mut run) = (None, 0);
+    for ch in text.chars() {
+        if ch.is_alphabetic() && Some(ch) == last {
+            run += 1;
+        } else {
+            last = Some(ch);
+            run = 1;
+        }
+        if ch.is_alphabetic() && run >= DEGEN_CHAR_RUN {
+            return true;
+        }
+    }
     if text.chars().count() < DEGEN_MIN_CHARS {
         return false;
     }
