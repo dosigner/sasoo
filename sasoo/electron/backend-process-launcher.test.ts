@@ -44,6 +44,21 @@ describe('backend process launcher', () => {
     );
   });
 
+  it.each([
+    ['rust-upload-preflight', '--upload-preflight'],
+    ['rust-upload-once', '--approved-openai-upload-once'],
+  ] as const)('starts %s with its own upload scope', (backendMode, flag) => {
+    vi.mocked(spawn).mockReturnValue(new ChildProcess());
+    launchBackendProcess({
+      backendPath: '/tmp/backend', port: 8765, isDev: true, pythonPath: '',
+      backendMode, rustRoot: '/tmp/validation/new', rustBinary: '/tmp/bin/sasoo-backend',
+    }, { apiToken: 'test', shutdownToken: 'test-stop' });
+    const [program, args, options] = vi.mocked(spawn).mock.calls.at(-1)!;
+    expect(String(program)).toMatch(/approved_openai_run(?:\.exe)?$/);
+    expect(args).toEqual([flag, '/tmp/validation/new', '/tmp/bin/sasoo-backend', '8765']);
+    expect(options).toMatchObject({ cwd: '/tmp/validation' });
+  });
+
   it('selects the isolated Rust binary without forwarding ambient credentials', () => {
     const child = new ChildProcess();
     vi.mocked(spawn).mockReturnValue(child);

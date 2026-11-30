@@ -34,6 +34,7 @@ pub struct PdfCandidate {
     pub db: Db,
     pub library_root: PathBuf,
     root: PathBuf,
+    validation: bool,
     execution: Option<super::process::Policy>,
     // A producer owns admission until extraction and publication have both returned.
     pub admission: Arc<tokio::sync::Semaphore>,
@@ -126,7 +127,14 @@ impl PdfCandidate {
         super::process::extract(policy, input, options, cancel, operation, &work)
     }
     pub fn open(root: &Path) -> Result<Self> {
-        let root = validate_isolated_root(root)?;
+        Self::open_in(validate_isolated_root(root)?, false)
+    }
+
+    pub fn open_validation(root: &Path) -> Result<Self> {
+        Self::open_in(crate::runtime::validation_input::validate_validation_root(root)?, true)
+    }
+
+    fn open_in(root: PathBuf, validation: bool) -> Result<Self> {
         let marker = root.join(".sasoo-rust-pdf-candidate");
         if marker.symlink_metadata()?.file_type().is_symlink()
             || fs::read_to_string(marker)? != CANDIDATE_MARKER
@@ -205,6 +213,7 @@ impl PdfCandidate {
             db,
             library_root: library,
             root,
+            validation,
             admission: Arc::new(tokio::sync::Semaphore::new(1)),
             active: Mutex::new(None),
             execution: None,
@@ -279,8 +288,11 @@ impl PdfCandidate {
     }
 
     fn check_authority(&self) -> Result<()> {
+        let root = if self.validation {
+            crate::runtime::validation_input::validate_validation_root(&self.root)?
+        } else { validate_isolated_root(&self.root)? };
         if self.db.access() != DbAccess::ServerOwner
-            || validate_isolated_root(&self.root)? != self.root
+            || root != self.root
             || read_bounded(&self.root.join(".sasoo-rust-pdf-candidate"), 128)?
                 != CANDIDATE_MARKER.as_bytes()
             || contained(&self.root, &self.root.join("library"))? != self.library_root
@@ -371,6 +383,18 @@ impl PdfCandidate {
             domain_agents: BTreeMap::new(),
             filesystem_root: None,
         }
+    }
+
+    pub fn analysis_source(&self, id: PaperId) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
+        let (receipt, document) = self.load(id, None)?;
+        let version = receipt.version.clone();
+        let filename: String = self.db.blocking_call(move |conn| {
+            conn.query_row("SELECT filename FROM pdf_candidate_versions WHERE paper_id=?1 AND version=?2",
+                params![id.0, version], |row| row.get(0)).map_err(db_sql_error)
+        })?;
+        component(&filename)?;
+        let folder = self.folder(id)?;
+        Ok((contained(&folder, &folder.join(filename))?, receipt, document))
     }
 
     pub fn paper(&self, id: PaperId) -> Result<Value> {

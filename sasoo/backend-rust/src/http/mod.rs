@@ -53,6 +53,9 @@ const ALLOWED_ORIGINS: &[&str] = &[
 ];
 const METHODS: &str = "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT";
 
+#[cfg(feature = "pdf-xberg-native")]
+pub type UploadedPaperRun = Arc<dyn Fn(crate::types::PaperId) -> crate::providers::transport::BoxFuture<'static, crate::error::Result<Value>> + Send + Sync>;
+
 pub fn build_router(state: ApiState) -> Router {
     let mut router = Router::new();
     for path in declared_routes().keys() {
@@ -311,7 +314,19 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
     }
     #[cfg(feature = "pdf-xberg-native")]
     if let Some(candidate) = &state.pdf_candidate {
-        if path.starts_with("/api/") || path.starts_with("/static/library/") {
+        if let Some(run) = req.extensions().get::<UploadedPaperRun>().cloned() {
+            if req.method() == Method::POST && path == "/api/papers/upload" {
+                return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
+            }
+            if req.method() == Method::POST {
+                if let Some(id) = path.strip_prefix("/api/analysis/").and_then(|s| s.strip_suffix("/run")).and_then(|s| s.parse::<i64>().ok()).filter(|id| *id > 0) {
+                    return match run(crate::types::PaperId(id)).await {
+                        Ok(value) => (StatusCode::ACCEPTED, Json(value)).into_response(),
+                        Err(error) => analysis::error_response(error),
+                    };
+                }
+            }
+        } else if path.starts_with("/api/") || path.starts_with("/static/library/") {
             return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
         }
     }

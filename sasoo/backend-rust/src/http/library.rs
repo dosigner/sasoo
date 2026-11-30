@@ -32,10 +32,16 @@ pub struct LibraryReader {
     pub(crate) db: Db,
     pub(crate) root: PathBuf,
     pub assets: AssetService,
+    pub(super) upload: bool,
     pub(crate) runtime: Option<Arc<super::analysis::AnalysisService>>,
 }
 
 impl LibraryReader {
+    pub fn with_upload(mut self) -> Self {
+        self.upload = true;
+        self
+    }
+
     pub fn open(root: &Path) -> Result<Self> {
         if !root.is_absolute() || !root.is_dir() {
             return Err(SasooError::InvalidInput(
@@ -88,7 +94,7 @@ impl LibraryReader {
             }
             Some(Arc::new(super::analysis::AnalysisService::read_saved(db.clone(), artifacts)?))
         } else { None };
-        Ok(Self { db, root, assets, runtime })
+        Ok(Self { db, root, assets, upload:false, runtime })
     }
 
     pub fn with_runtime(root: &Path, runtime: Arc<super::analysis::AnalysisService>) -> Result<Self> {
@@ -101,7 +107,7 @@ impl LibraryReader {
             return Err(SasooError::Forbidden("Runtime library must share its isolated DB owner".into()));
         }
         let assets = AssetService { db: db.clone(), search_roots: vec![library], access: AssetAccess::default() };
-        Ok(Self { db, root, assets, runtime: Some(runtime) })
+        Ok(Self { db, root, assets, upload:false, runtime: Some(runtime) })
     }
 
     pub(crate) fn paper_row(&self, id: PaperId) -> Result<Map<String, Value>> {
@@ -275,6 +281,7 @@ impl LibraryReader {
             value["generation_supported"] = json!(false);
             value["mutation_supported"] = json!(false);
             value["auto_analyze"] = json!(false);
+            value["upload_analysis_supported"] = json!(self.upload);
         }
         Ok(value)
     }

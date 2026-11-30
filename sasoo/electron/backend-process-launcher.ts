@@ -7,7 +7,7 @@ type BackendProcessLaunchConfig = {
   readonly port: number;
   readonly isDev: boolean;
   readonly pythonPath: string;
-  readonly backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results';
+  readonly backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
   readonly rustRoot?: string;
   readonly rustBinary?: string;
 };
@@ -61,12 +61,17 @@ export function launchBackendProcess(
   config: BackendProcessLaunchConfig,
   credentials: BackendProcessCredentials,
 ): ChildProcess {
-  if (config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
+  const upload = config.backendMode === 'rust-upload-preflight' || config.backendMode === 'rust-upload-once';
+  if (upload || config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
     if (!config.isDev || !config.rustRoot || !config.rustBinary) {
       throw new Error('Rust backend requires an explicit development root and binary');
     }
-    return spawn(config.rustBinary, ['--host', '127.0.0.1', '--port', String(config.port)], {
-      cwd: config.rustRoot,
+    const program = upload ? path.join(path.dirname(config.rustBinary), 'examples', process.platform === 'win32' ? 'approved_openai_run.exe' : 'approved_openai_run') : config.rustBinary;
+    const args = upload
+      ? [config.backendMode === 'rust-upload-once' ? '--approved-openai-upload-once' : '--upload-preflight', config.rustRoot, config.rustBinary, String(config.port)]
+      : ['--host', '127.0.0.1', '--port', String(config.port)];
+    return spawn(program, args, {
+      cwd: upload ? path.dirname(config.rustRoot) : config.rustRoot,
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       env: {
@@ -75,7 +80,7 @@ export function launchBackendProcess(
         LANG: process.env.LANG,
         SASOO_ENV: 'development',
         SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
-        ...(config.backendMode === 'rust-synthetic' ? { SASOO_RUST_SYNTHETIC_REPLAY: '1' } : { SASOO_RUST_VALIDATION_RESULTS: '1' }),
+        ...(config.backendMode === 'rust-synthetic' ? { SASOO_RUST_SYNTHETIC_REPLAY: '1' } : !upload && { SASOO_RUST_VALIDATION_RESULTS: '1' }),
         SASOO_API_TOKEN: credentials.apiToken,
         SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
       },

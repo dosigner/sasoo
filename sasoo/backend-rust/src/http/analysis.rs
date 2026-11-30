@@ -451,7 +451,7 @@ impl AnalysisService {
     }
 }
 
-fn error_response(error: SasooError) -> Response {
+pub(super) fn error_response(error: SasooError) -> Response {
     let (status, message) = match error {
         SasooError::NotFound(m) => (StatusCode::NOT_FOUND, m),
         SasooError::Conflict(m) => (StatusCode::CONFLICT, m),

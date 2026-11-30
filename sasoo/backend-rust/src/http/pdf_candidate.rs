@@ -62,6 +62,7 @@ fn failure(error: SasooError) -> Response {
 
 pub(crate) fn reader(service: &PdfCandidate) -> super::library::LibraryReader {
     super::library::LibraryReader {
+        upload: false,
         db: service.db.clone(),
         root: service.db.path().parent().unwrap().into(),
         assets: service.assets(),

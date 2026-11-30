@@ -426,6 +426,7 @@ export interface SynthesisResult {
 export interface Settings {
   backend_mode?: string;
   mutation_supported?: boolean;
+  upload_analysis_supported?: boolean;
   generation_supported?: boolean;
   gemini_api_key: string;
   gemini_key_unreadable: boolean;

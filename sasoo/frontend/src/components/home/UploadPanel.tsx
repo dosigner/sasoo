@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import {
   ApiError,
   getSettings,
+  runAnalysis,
   uploadPaper,
   updatePaper,
   type PaperUpdateData,
@@ -116,12 +117,17 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     setUploadProgress(0);
 
     try {
-      const result = await uploadPaper(selectedFile, (progress) => {
+      const result = uploadResult ?? await uploadPaper(selectedFile, (progress) => {
         setUploadProgress(progress);
         if (progress >= 100) setStage('parsing');
       });
 
       setUploadResult(result);
+      if (settingsSnapshot?.upload_analysis_supported) {
+        await runAnalysis(String(result.id));
+        navigate(`/workbench/${result.id}`);
+        return;
+      }
       setDomainOverride(result.domain);
       setStage('classified');
       toast.success(S.toast.uploadSuccess);
@@ -137,7 +143,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       if (err instanceof Error) console.warn('[upload] error:', err.message);
       toast.error(message);
     }
-  }, [selectedFile, toast]);
+  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, navigate]);
 
   const handleStartAnalysis = useCallback(async () => {
     if (!uploadResult) return;
@@ -203,7 +209,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     return <section className="archive-panel p-6" role="status">업로드 설정을 확인하고 있어요. 설정을 불러오지 못하면 페이지를 다시 열어 주세요.</section>;
   }
 
-  if (settingsSnapshot.mutation_supported === false) {
+  if (settingsSnapshot.mutation_supported === false && !settingsSnapshot.upload_analysis_supported) {
     return <section className="archive-panel p-6" aria-label="논문 업로드">
       <h2 className="text-lg font-semibold text-fg">논문 업로드</h2>
       <p className="mt-2 text-sm text-fg-muted">Unsupported: 이 격리 Rust 실행 모드에서는 새 논문을 업로드할 수 없어요. 저장된 논문은 보관함에서 읽을 수 있어요.</p>
@@ -247,7 +253,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
             className="btn-primary shrink-0 justify-center py-3 text-sm"
           >
             <AppIcon name="upload" className="h-4 w-4" />
-            {S.upload.uploadBtn}
+            {settingsSnapshot.upload_analysis_supported ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
           </button>
         )}
       </div>
@@ -515,7 +521,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
           {stage === 'idle' && (
             <button onClick={handleUpload} className="btn-primary w-full justify-center py-3 text-sm">
               <AppIcon name="upload" className="h-4 w-4" />
-              {S.upload.uploadBtn}
+              {settingsSnapshot.upload_analysis_supported ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
             </button>
           )}
         </div>

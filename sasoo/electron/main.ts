@@ -22,7 +22,9 @@ installStdioEpipeGuard();
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
 const savedResultsDev = isDev && process.env.SASOO_DEV_BACKEND === 'rust-validation-results';
-const rustDev = savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
+const requestedBackend = process.env.SASOO_DEV_BACKEND;
+const uploadMode = isDev && (requestedBackend === 'rust-upload-once' || requestedBackend === 'rust-upload-preflight') ? requestedBackend : undefined;
+const rustDev = !!uploadMode || savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
 if (savedResultsDev) {
   app.setPath('userData', path.join(app.getPath('appData'), 'Sasoo-Rust-Results'));
 } else if (rustDev) {
@@ -101,7 +103,7 @@ async function createWindow(): Promise<void> {
     mainWindow?.webContents.send('window:maximizeChanged', false);
   });
 
-  if (isDev && !savedResultsDev) {
+  if (isDev && !savedResultsDev && !uploadMode) {
     await mainWindow.loadURL(FRONTEND_DEV_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -270,11 +272,16 @@ async function initialize(): Promise<void> {
       if (!requestedRoot || !path.isAbsolute(requestedRoot)) {
         throw new Error('Rust development selection requires an absolute isolated root');
       }
-      const marker = path.join(requestedRoot, savedResultsDev ? '.sasoo-rust-validation-root' : '.sasoo-rust-isolated-fixture');
-      if (fs.lstatSync(marker).isSymbolicLink() || fs.readFileSync(marker, 'utf8') !== (savedResultsDev ? 'isolated-validation-v1\n' : 'synthetic-only\n')) {
-        throw new Error('Rust development selection requires a marker matching the selected Rust mode');
+      if (uploadMode) {
+        if (fs.existsSync(requestedRoot)) throw new Error('An upload validation requires a new directory');
+        rustRoot = path.join(fs.realpathSync(path.dirname(requestedRoot)), path.basename(requestedRoot));
+      } else {
+        const marker = path.join(requestedRoot, savedResultsDev ? '.sasoo-rust-validation-root' : '.sasoo-rust-isolated-fixture');
+        if (fs.lstatSync(marker).isSymbolicLink() || fs.readFileSync(marker, 'utf8') !== (savedResultsDev ? 'isolated-validation-v1\n' : 'synthetic-only\n')) {
+          throw new Error('Rust development selection requires a marker matching the selected Rust mode');
+        }
+        rustRoot = fs.realpathSync(requestedRoot);
       }
-      rustRoot = fs.realpathSync(requestedRoot);
       rustBinary = path.join(__dirname, '..', 'backend-rust', 'target', 'debug', 'sasoo-backend');
       if (!fs.existsSync(rustBinary)) throw new Error('Build the Rust backend debug binary first');
     }
@@ -289,14 +296,15 @@ async function initialize(): Promise<void> {
     backendPath: getBackendPath(),
     port: currentBackendPort,
     isDev,
-    backendMode: savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python',
+    backendMode: uploadMode ?? (savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python'),
+    ...(uploadMode && { maxRestartAttempts: 0 }),
     rustRoot,
     rustBinary,
   });
 
   try {
     await pythonManager.start();
-    console.log(`[Main] ${savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python'} backend started successfully`);
+    console.log(`[Main] ${uploadMode ?? (savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python')} backend started successfully`);
   } catch (error) {
     console.error('[Main] Failed to start Python backend:', error);
     await pythonManager.stop();
