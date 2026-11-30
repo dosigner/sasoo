@@ -1,0 +1,18 @@
+{
+  "paperId": 1,
+  "uploadStatus": 200,
+  "sourceSha256": "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a",
+  "extraction": "3fbec251-99d3-4d42-a75c-b2c11dbd1437",
+  "physicalPages": 6,
+  "textPages": 6,
+  "requestPath": "/api/analysis/1/run",
+  "runHttp": 402,
+  "pids": [
+    49751,
+    49751
+  ],
+  "source_and_document_checked": true,
+  "executions": 0,
+  "model_requests": 0,
+  "settled": 0
+}
