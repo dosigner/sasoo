@@ -249,7 +249,7 @@ class RenderSlotTests(PipelineCase):
 
         class Provider:
             name = "openai"
-            cost_key = "gpt-image-2.5-flare:high"
+            cost_key = "gpt-image-2.6-flare:high"
 
             def available(self):
                 return True

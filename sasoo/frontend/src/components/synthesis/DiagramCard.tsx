@@ -7,6 +7,12 @@ import { HtmlVisualization } from '../HtmlVisualization';
 
 const MermaidRenderer = lazy(() => import('../MermaidRenderer'));
 const T = S.synthesis;
+const imageModelLabels: Record<string, string> = {
+  'gpt-image-2.5-flare': 'Flare',
+  'gpt-image-2.5-sunburst': 'Sunburst',
+  'gpt-image-2.6-flare': 'Flare 2.6',
+  'gpt-image-2.6-sunburst': 'Sunburst 2.6',
+};
 
 interface DiagramCardProps {
   item: VisualizationItem;
@@ -94,7 +100,7 @@ export function DiagramCard({
       )}
       {(item.image_quality || item.importance != null) && (
         <p className="px-4 pb-2 text-2xs text-fg-muted">
-          {item.tool === 'paperbanana' && imageModel && `${imageModel === 'gpt-image-2.5-sunburst' ? 'Sunburst' : imageModel === 'gpt-image-2.5-flare' ? 'Flare' : imageModel} / `}
+          {item.tool === 'paperbanana' && imageModel && `${imageModelLabels[imageModel] ?? imageModel} / `}
           {item.image_quality && `이미지 품질 ${item.image_quality}`}
           {item.image_quality && item.importance != null && ' / '}
           {item.importance != null && `기획 중요도 ${item.importance}/100`}

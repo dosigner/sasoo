@@ -154,8 +154,8 @@ class FigureGenTests(unittest.IsolatedAsyncioTestCase):
     async def test_model_switch_keeps_both_assets_and_changes_the_url(self):
         target = {**_target(), "id": 1}
         with patch.object(figure_gen, "build_providers", return_value=[_FakeProvider("openai")]):
-            flare = await generate_illustration(target, self.paper_dir, image_model="gpt-image-2.5-flare")
-            sunburst = await generate_illustration(target, self.paper_dir, image_model="gpt-image-2.5-sunburst")
+            flare = await generate_illustration(target, self.paper_dir, image_model="gpt-image-2.6-flare")
+            sunburst = await generate_illustration(target, self.paper_dir, image_model="gpt-image-2.6-sunburst")
         self.assertNotEqual(flare.path, sunburst.path)
         self.assertTrue(Path(flare.path).exists())
         self.assertTrue(Path(sunburst.path).exists())
@@ -163,7 +163,7 @@ class FigureGenTests(unittest.IsolatedAsyncioTestCase):
     async def test_model_prefix_leaves_room_for_long_korean_titles(self):
         with patch.object(figure_gen, "build_providers", return_value=[_FakeProvider("openai")]):
             result = await generate_illustration({**_target("긴제목" * 100), "id": 1}, self.paper_dir,
-                                                image_model="gpt-image-2.5-sunburst")
+                                                image_model="gpt-image-2.6-sunburst")
         self.assertTrue(Path(result.path).exists())
         self.assertLessEqual(len(Path(result.path).name.encode("utf-8")), 255)
 
@@ -188,9 +188,9 @@ class FlareRenderTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as directory, patch.dict("os.environ", {"OPENAI_API_KEY": "test"}), patch.object(
             figure_gen, "_plan_description", new=AsyncMock(return_value=("A scientific diagram", _DESCRIBED))
         ), patch("httpx.post", return_value=response) as post:
-            result = await generate_illustration(_target(), directory, image_model="gpt-image-2.5-sunburst")
+            result = await generate_illustration(_target(), directory, image_model="gpt-image-2.6-sunburst")
         request = post.call_args.kwargs["json"]
-        self.assertEqual(request["model"], "gpt-image-2.5-sunburst")
+        self.assertEqual(request["model"], "gpt-image-2.6-sunburst")
         self.assertEqual(request["quality"], "high")
         self.assertEqual(request["size"], "1536x1024")
         self.assertAlmostEqual(result.cost_usd, 0.031)
@@ -199,10 +199,10 @@ class FlareRenderTests(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as directory, patch.dict("os.environ", {"OPENAI_API_KEY": "test"}), patch.object(
             figure_gen, "_plan_description", new=AsyncMock(return_value=("A scientific diagram", _DESCRIBED))
         ), patch("httpx.post", side_effect=RuntimeError("render failed")) as post:
-            result = await generate_illustration(_target(), directory, image_model="gpt-image-2.5-sunburst")
+            result = await generate_illustration(_target(), directory, image_model="gpt-image-2.6-sunburst")
         self.assertIsNone(result.path)
         self.assertEqual(post.call_count, 1)
-        self.assertEqual(post.call_args.kwargs["json"]["model"], "gpt-image-2.5-sunburst")
+        self.assertEqual(post.call_args.kwargs["json"]["model"], "gpt-image-2.6-sunburst")
 
     async def test_planner_and_renderer_keep_readable_labels_and_usage(self):
         description = "Three panels labeled 'Wavefront measurement and reconstruction'."
@@ -224,7 +224,7 @@ class FlareRenderTests(unittest.IsolatedAsyncioTestCase):
             result = await generate_illustration(_target(), directory, llm_provider="openai")
             self.assertEqual(Path(result.path).read_bytes(), PNG_1PX)
         request = post.call_args.kwargs["json"]
-        self.assertEqual(request["model"], "gpt-image-2.5-flare")
+        self.assertEqual(request["model"], "gpt-image-2.6-flare")
         self.assertEqual(request["size"], "1536x1024")
         self.assertEqual(request["quality"], "high")
         self.assertEqual(request["output_format"], "png")
@@ -238,12 +238,12 @@ class FlareRenderTests(unittest.IsolatedAsyncioTestCase):
         # (1000 in x $0.10 + 200 out x $0.50 per 1M).
         self.assertAlmostEqual(result.cost_usd, 0.031 + 0.0002)
         self.assertEqual([(r["kind"], r["model"]) for r in result.requests],
-                         [("describe", "gpt-6-luna"), ("render", "gpt-image-2.5-flare")])
+                         [("describe", "gpt-6-luna"), ("render", "gpt-image-2.6-flare")])
         self.assertIsNone(result.error)
 
     async def test_missing_usage_keeps_image_without_inventing_cost(self):
         provider = _FakeProvider("openai")
-        provider.cost_key = "gpt-image-2.5-flare:high"
+        provider.cost_key = "gpt-image-2.6-flare:high"
         with (
             TemporaryDirectory() as directory,
             patch.object(figure_gen, "_plan_description", AsyncMock(return_value=("A laser.", _DESCRIBED))),

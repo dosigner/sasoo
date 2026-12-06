@@ -916,7 +916,7 @@ async def regenerate_visualization(
             # cost_usd is kept even when None: an unknown cost must replace the old known one.
             new_fields = {
                 key: pb_result[key]
-                for key in ("image_url", "image_path", "provider", "duration_s", "image_quality", "model_used", "source_evidence", "scientific_validation")
+                for key in ("image_url", "image_path", "provider", "duration_s", "image_quality", "image_model", "model_used", "source_evidence", "scientific_validation")
                 if pb_result.get(key) is not None
             }
             new_fields.update(cost_usd=pb_result.get("cost_usd"), requests=pb_result.get("requests") or [])

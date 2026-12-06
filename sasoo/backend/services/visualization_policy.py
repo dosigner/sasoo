@@ -1,6 +1,6 @@
 """Pure selection rules for paper visualizations before generation."""
 
-from services.models import MODEL_IMAGE_OPENAI, MODEL_IMAGE_SUNBURST
+from services.models import MODEL_IMAGE_OPENAI, MODEL_IMAGE_SUNBURST, current_image_model
 
 
 # Diagram types the render pipeline (prompt rules, sanitize, repair) is built
@@ -109,7 +109,8 @@ def _gate_viz_items(items: list[dict]) -> list[dict]:
                 continue
             item = dict(item)
             eligible = kind in _VIZ_CORE_PURPOSES and importance >= 60 and (_viz_score(item.get("difficulty")) or 0) >= 70
-            if item.get("image_model") == MODEL_IMAGE_SUNBURST and eligible and not sunburst:
+            if current_image_model(item.get("image_model") or MODEL_IMAGE_OPENAI) == MODEL_IMAGE_SUNBURST and eligible and not sunburst:
+                item["image_model"] = MODEL_IMAGE_SUNBURST
                 sunburst = True
             else:
                 item["image_model"] = MODEL_IMAGE_OPENAI

@@ -1,7 +1,7 @@
 """Visualization spend: every paid request once, unknown usage kept as unknown.
 
 Expected USD values are computed here from token counts and the published rates
-(gpt-6-luna $0.10 in / $0.50 out per 1M; gpt-image-2.5 text in $5, image out $30
+(gpt-6-luna $0.10 in / $0.50 out per 1M; gpt-image-2.6 text in $5, image out $30
 per 1M), not from the pricing helpers under test.
 """
 
@@ -67,7 +67,7 @@ class PipelineCostTests(PipelineCase):
         self.assertAlmostEqual(items[2]["cost_usd"], MERMAID, places=10)
         self.assertAlmostEqual(items[3]["cost_usd"], HTML, places=10)
         self.assertEqual([r["kind"] for r in items[1]["requests"]], ["describe", "render"])
-        self.assertEqual(items[1]["requests"][1]["model"], "gpt-image-2.5-flare")
+        self.assertEqual(items[1]["requests"][1]["model"], "gpt-image-2.6-flare")
         cost, payload = await self.row()
         self.assertAlmostEqual(cost, MERMAID + DESCRIBE + RENDER + HTML, places=10)
         self.assertEqual((payload["cost_unknown_count"], payload["cost_incomplete"]), (0, False))

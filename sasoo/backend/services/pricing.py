@@ -94,9 +94,11 @@ IMAGE_PRICING: dict[str, float] = {
     "gpt-image-2:high": 0.165,
 }
 
-# Image generation rates per 1M tokens; no cached-input discount applies.
-# Official OpenAI and Google pricing pages, checked 2026-10-07.
+# Standard USD rates per million tokens. The Images API reports text and image input totals.
+# GPT Image 2.6 rates: developers.openai.com/api/docs/models/gpt-image-2.6-flare (2026-12-07).
 IMAGE_TOKEN_PRICING: dict[str, dict[str, float]] = {
+    "gpt-image-2.6-flare": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
+    "gpt-image-2.6-sunburst": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
     "gpt-image-2.5-flare": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
     "gpt-image-2.5-sunburst": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
     "gemini-nano-banana-2.1": {"input": 1.50, "text_output": 7.50, "image_output": 30.00},

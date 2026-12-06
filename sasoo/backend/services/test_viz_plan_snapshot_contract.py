@@ -27,7 +27,7 @@ PLAN = {
     "interactive_html": {"applicable": True, "title": "Calculator"},
     "diagram_count": 99,
 }
-SNAPSHOT = Path(__file__).parent / "fixtures" / "viz_plan_snapshot.json"
+SNAPSHOT = Path(__file__).parent / "fixtures" / "viz_plan_snapshot_image_2_6.json"
 
 
 def test_normalized_and_legacy_gated_plan():

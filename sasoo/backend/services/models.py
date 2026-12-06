@@ -47,8 +47,18 @@ MODEL_LUNA = MODEL_GPT6_LUNA
 
 # Image generation
 MODEL_IMAGE = "gemini-nano-banana-2.1"
-MODEL_IMAGE_OPENAI = "gpt-image-2.5-flare"
-MODEL_IMAGE_SUNBURST = "gpt-image-2.5-sunburst"
+MODEL_IMAGE_OPENAI = "gpt-image-2.6-flare"
+MODEL_IMAGE_SUNBURST = "gpt-image-2.6-sunburst"
+
+
+def current_image_model(model: str) -> str:
+    """Use the current renderer for a new request from a saved plan."""
+    if model == "gpt-image-2.5-flare":
+        return MODEL_IMAGE_OPENAI
+    if model == "gpt-image-2.5-sunburst":
+        return MODEL_IMAGE_SUNBURST
+    return model
+
 
 # ---------------------------------------------------------------------------
 # Phase -> model mapping (the analysis pipeline)
