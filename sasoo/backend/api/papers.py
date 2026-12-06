@@ -9,11 +9,12 @@ import re
 import shutil
 import uuid
 from pathlib import Path
-from typing import Final, Optional
+from typing import Annotated, Final, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import WithJsonSchema
 
 from models.database import (
     execute_insert,
@@ -180,7 +181,12 @@ def _clean_domain_classification_text(text: str) -> str:
 # ---------------------------------------------------------------------------
 
 @router.post("/upload", response_model=PaperResponse, status_code=201)
-async def upload_paper(file: UploadFile = File(...)):
+async def upload_paper(
+    file: Annotated[
+        UploadFile, File(),
+        WithJsonSchema({"type": "string", "contentMediaType": "application/octet-stream"}),
+    ],
+):
     """
     Upload a PDF file.
     1. Save the PDF to the library.
