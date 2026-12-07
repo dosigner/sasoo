@@ -788,14 +788,10 @@ fn db_settings_library_fallback_and_noop_masks_preserve_storage() {
         platform: sasoo_backend::storage::paths::Platform::MacOs,
     };
     let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
-    let legacy = paths
-        .app_data_root
-        .join("legacy-library")
-        .to_string_lossy()
-        .into_owned();
+    let legacy = "/fixture/legacy-library";
     conn.execute(
         "INSERT INTO settings(key,value) VALUES('library_path',?1)",
-        [&legacy],
+        [legacy],
     )
     .unwrap();
     conn.execute(

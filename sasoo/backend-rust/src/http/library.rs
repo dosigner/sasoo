@@ -448,7 +448,7 @@ impl LibraryReader {
                 .decode_utf8()
                 .map_err(|_| SasooError::InvalidInput("Invalid asset URL".into()))?
                 .into_owned()
-        } else if Path::new(path).is_absolute() {
+        } else if Path::new(path).has_root() {
             let library = self.root.join("library");
             let mut roots = vec![library];
             let settings = read_settings(&self.db)?;
@@ -468,7 +468,9 @@ impl LibraryReader {
             else {
                 return Ok(Value::Null);
             };
-            relative.to_string_lossy().into_owned()
+            relative
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/")
         } else {
             path.into()
         };
