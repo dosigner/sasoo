@@ -18,7 +18,7 @@ flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio", "multipart"] }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "fs", "io-util"] }
 serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = { version = "=1.0.149", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 uuid = { version = "=1.28.0", features = ["serde", "v4"] }
 hmac = "=0.12.1"
 sha2 = "=0.10.9"
