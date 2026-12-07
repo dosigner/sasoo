@@ -88,7 +88,7 @@ jobs:
       - name: Run Rust tests
         env:
           PYTHONUTF8: "1"
-        run: cargo test --locked
+        run: cargo test --locked --no-fail-fast
 
       - name: Check Rust dependency advisories and licenses
         shell: bash

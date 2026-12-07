@@ -79,7 +79,7 @@ def minimal_pdf():
 def seed(root, *, trap=False):
     root.mkdir(parents=True)
     (root / "library").mkdir()
-    (root / ".sasoo-rust-isolated-fixture").write_text("synthetic-only\n")
+    (root / ".sasoo-rust-isolated-fixture").write_bytes(b"synthetic-only\n")
     conn = sqlite3.connect(root / "sasoo.db")
     conn.executescript((Path(__file__).parent / "fixtures/legacy/schema.sql").read_text())
     conn.executescript("DROP TABLE settings; CREATE VIEW settings AS SELECT 'tripwire' AS key, no_settings_read_allowed() AS value;")
@@ -311,12 +311,12 @@ def run():
         record.setdefault("malformed_shape",[]).append({"kind":kind,"status":got,"equal":True,"before":before,"after":inventory(root)})
     for kind in ["unmarked-empty","invalid-marker-empty","symlink-marker-empty"]:
         root=WORK/kind;root.mkdir()
-        if kind=="invalid-marker-empty":(root/".sasoo-rust-isolated-fixture").write_text("invalid\n")
+        if kind=="invalid-marker-empty":(root/".sasoo-rust-isolated-fixture").write_bytes(b"invalid\n")
         if kind=="symlink-marker-empty":
-            target=WORK/"external-marker";target.write_text("synthetic-only\n");(root/".sasoo-rust-isolated-fixture").symlink_to(target)
+            target=WORK/"external-marker";target.write_bytes(b"synthetic-only\n");(root/".sasoo-rust-isolated-fixture").symlink_to(target)
         before=inventory(root);_,result=start(root,blocked=True);assert inventory(root)==before
         record.setdefault("marker_startup",[]).append({"kind":kind,"result":result,"before":before,"after":inventory(root)})
-    shell=WORK/"empty-shell";shell.mkdir();(shell/".sasoo-rust-isolated-fixture").write_text("synthetic-only\n");before=inventory(shell);handle,_=start(shell)
+    shell=WORK/"empty-shell";shell.mkdir();(shell/".sasoo-rust-isolated-fixture").write_bytes(b"synthetic-only\n");before=inventory(shell);handle,_=start(shell)
     try:assert request(handle[1],"GET","/api/papers")[0]==501
     finally:stop(handle)
     assert inventory(shell)==before
