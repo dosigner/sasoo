@@ -10,6 +10,7 @@ class ChatReadingContextTests(unittest.IsolatedAsyncioTestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.paper = {"id": 7, "title": "Paper", "folder_name": "folder", "domain": "general"}
+        self.stack.enter_context(patch("models.database.fetch_all", new=AsyncMock(return_value=[])))
         self.phases = self.stack.enter_context(patch.object(
             analysis_routes, "get_latest_completed_phase_rows", new=AsyncMock(return_value={})
         ))
@@ -26,6 +27,20 @@ class ChatReadingContextTests(unittest.IsolatedAsyncioTestCase):
             })
         ))
         self.stack.enter_context(patch.object(analysis_routes, "get_paper_dir", return_value="/tmp/paper"))
+
+    async def test_numbered_table_uses_cells_and_page_from_one_record(self):
+        self.document.return_value = {"full_text": "--- Page 9 ---\n\nTable 2: Scores\n\n| Model | IS |\n|---|---|\n| SR3 | 150.1 |"}
+        row = {"id": 91, "table_num": "Table 2", "page_number": 9, "caption": "**Table II: Scores",
+               "markdown_text": "| Model | IS |\n|---|---|\n| SR3 | 180.1 |",
+               "extraction_status": "uncertain"}
+        with patch("models.database.fetch_all", new=AsyncMock(return_value=[row])):
+            prompt, sources = await analysis_routes._build_chat_context(self.paper, question="표 2에서 SR3의 IS는?")
+        self.assertIn("180.1", prompt)
+        self.assertNotIn("150.1", prompt)
+        table, = [source for source in sources if source["key"] == "table"]
+        self.assertEqual((table["table_id"], table["page"]), (91, 9))
+        self.assertEqual(table["extraction_status"], "uncertain")
+        self.assertEqual(table["table_num"], "Table II")
 
     async def test_no_analysis_uses_overview_and_existing_reader_settings(self):
         prompt, sources = await analysis_routes._build_chat_context(self.paper)

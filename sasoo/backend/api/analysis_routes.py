@@ -66,6 +66,7 @@ from services.analysis_results import (
 from services.analysis_completion import completion_progress, SETTLED
 from services.concurrency import run_chat_blocking, run_pipeline_blocking
 from services.document_context import load_or_build_document_context
+from services.chat_table_context import table_evidence, without_table_rows
 from services.chat_context import build_reading_context
 from services.selection_context import build_selection_context, validate_selection
 from api.analysis_context import build_chat_reader_instruction
@@ -1390,7 +1391,7 @@ _CHAT_PHASE_LABELS = {
 _CHAT_PHASE_SNIPPET_CHARS = 3000
 
 
-async def _build_chat_context(paper: dict, *, reading_help: bool = True, selection: dict | None = None) -> tuple[str, list[dict]]:
+async def _build_chat_context(paper: dict, *, reading_help: bool = True, selection: dict | None = None, question: str = "") -> tuple[str, list[dict]]:
     """토의 system prompt와 출처별 크기(맥락 팝오버용)를 만든다."""
     from services.agents import get_agent_for_domain
 
@@ -1400,6 +1401,7 @@ async def _build_chat_context(paper: dict, *, reading_help: bool = True, selecti
     reading_only = reading_help and not latest_phase_rows
     chat_context = ""
     source_truncated = False
+    tables = await table_evidence(paper_id, paper_dir, question) if reading_help else []
     try:
         # Reserved pool: the pipeline must never be able to queue a question
         # behind its own fan-out.
@@ -1414,6 +1416,8 @@ async def _build_chat_context(paper: dict, *, reading_help: bool = True, selecti
         # request landing inside that window raises rather than 404s. Answer from
         # the phase snippets alone instead of failing the turn.
         logger.warning("Chat context unavailable for paper %s: %s", paper_id, exc)
+
+    chat_context = without_table_rows(chat_context, tables)
 
     settings = await get_raw_settings()
     level = paper.get("explanation_level") or settings.get("default_explanation_level") or "masters"
@@ -1443,6 +1447,11 @@ async def _build_chat_context(paper: dict, *, reading_help: bool = True, selecti
     context_parts = [paper_info]
     available = [phase for phase in _CHAT_PHASES if phase in latest_phase_rows]
     context_parts.append("분석 상태: " + json.dumps({"available": available, "missing": [p for p in _CHAT_PHASES if p not in available]}, ensure_ascii=False))
+    for table in tables:
+        label = f"저장된 표 {table['table_num']}"
+        context_parts.append(label + " " + json.dumps(table, ensure_ascii=False))
+        sources.append({**{k: v for k, v in table.items() if k != "text"},
+                        "key": "table", "label": label, "chars": len(table["text"])})
     if selection:
         selected = await run_chat_blocking(build_selection_context, paper_dir, selection)
         context_parts.append("선택 구절과 주변 문맥: " + json.dumps(selected, ensure_ascii=False))
@@ -1471,7 +1480,9 @@ async def _build_chat_context(paper: dict, *, reading_help: bool = True, selecti
         _READING_RULES_KO if reading_only else
         "준비된 분석만 참고해. 목록에 없는 단계까지 분석이 끝났다고 말하지 마."
     )
-    if not chat_context:
+    if tables:
+        state_instruction += "\n표 수치는 해당 저장 표의 행, 열, 단위와 그 표의 PDF 물리 쪽수를 우선 인용해. 요청한 표나 행이 발췌에 없으면 미확인으로 답해. 쪽수가 없으면 미확인으로 표시해. 추출 상태가 uncertain이면 그 한계를 밝혀."
+    if not chat_context and not tables:
         state_instruction += "\n현재 논문 원문을 불러오지 못했어. 원문을 읽었다고 말하지 말고 이 한계를 밝혀."
     profile_parts = [EXPLANATION_LEVELS.get(level, EXPLANATION_LEVELS["masters"]), reader_profile]
     research_context = (settings.get("research_context") or "").strip()
@@ -1544,6 +1555,8 @@ async def _chat_with_agent_impl(paper_id: int, request: Request):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # Reading guides keep their broader source context and output format.
     context_kwargs = {"reading_help": persist}
+    if persist:
+        context_kwargs["question"] = message
     if selection:
         context_kwargs["selection"] = selection
     system_prompt, _sources = await _build_chat_context(paper, **context_kwargs)
