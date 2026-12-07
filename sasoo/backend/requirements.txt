@@ -1,6 +1,6 @@
 # Sasoo Backend Dependencies
 # FastAPI framework
-fastapi>=0.115.0
+fastapi>=0.165.2
 uvicorn[standard]>=0.32.0
 python-multipart>=0.0.32
 
