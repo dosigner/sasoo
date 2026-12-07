@@ -273,7 +273,7 @@ pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
         // Hash the consistent destination, not independently read source pages.
         Ok((content_hash(&dest)?, schema_hash(&dest)?))
     })?;
-    File::open(&destination)?.sync_all()?;
+    crate::storage::durability::sync_file(&destination)?;
     let destination_sha256 = hash_file(&destination)?;
     Ok(BackupReceipt {
         destination,

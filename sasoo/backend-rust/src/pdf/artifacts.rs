@@ -175,7 +175,7 @@ pub(crate) fn save_version(
         &dir.join("receipt.json"),
         &serde_json::to_vec(&receipt).map_err(|e| SasooError::Internal(e.to_string()))?,
     )?;
-    File::open(dir)?.sync_all()?;
+    crate::storage::durability::sync_directory(dir)?;
     Ok(receipt)
 }
 

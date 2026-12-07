@@ -234,8 +234,8 @@ fn materialize(root: &Path, fixture: &Fixture, execution: Uuid) -> Result<()> {
         file.write_all(data)?;
         file.sync_all()?;
     }
-    File::open(&dir)?.sync_all()?;
-    File::open(&base)?.sync_all()?;
+    crate::storage::durability::sync_directory(&dir)?;
+    crate::storage::durability::sync_directory(&base)?;
     Ok(())
 }
 

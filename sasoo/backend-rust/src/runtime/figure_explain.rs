@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -469,8 +469,8 @@ impl FigureCore {
                     "Immutable spool bytes conflict".into(),
                 ));
             }
-            File::open(&target)?.sync_all()?;
-            File::open(parent)?.sync_all()?;
+            crate::storage::durability::sync_file(&target)?;
+            crate::storage::durability::sync_directory(parent)?;
             return Ok(target);
         }
         let pending = parent.join(format!(".pending-{}", Uuid::new_v4()));
@@ -492,9 +492,9 @@ impl FigureCore {
             }
             Err(e) => return Err(e.into()),
         }
-        File::open(parent)?.sync_all()?;
+        crate::storage::durability::sync_directory(parent)?;
         fs::remove_file(pending)?;
-        File::open(parent)?.sync_all()?;
+        crate::storage::durability::sync_directory(parent)?;
         Ok(target)
     }
     pub fn spool(&self, outcome: &FigureOutcome) -> Result<PathBuf> {

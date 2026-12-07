@@ -102,11 +102,10 @@ fn durable_create(path: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(bytes)?;
     file.sync_all()?;
-    File::open(
+    crate::storage::durability::sync_directory(
         path.parent()
             .ok_or_else(|| SasooError::InvalidInput("Artifact parent is missing".into()))?,
-    )?
-    .sync_all()?;
+    )?;
     Ok(())
 }
 
@@ -260,8 +259,8 @@ impl AnalysisPublisher {
                 "Stored artifact failed verification".into(),
             ));
         }
-        File::open(&path)?.sync_all()?;
-        File::open(self.root.join("results"))?.sync_all()?;
+        crate::storage::durability::sync_file(&path)?;
+        crate::storage::durability::sync_directory(&self.root.join("results"))?;
         let at = i64::try_from(
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

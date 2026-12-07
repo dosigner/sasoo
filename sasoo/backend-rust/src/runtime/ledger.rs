@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -500,7 +500,7 @@ impl Ledger {
             Err(e) => return Err(e.into()),
         }
         fs::remove_file(pending)?;
-        File::open(&self.spool_root)?.sync_all()?;
+        crate::storage::durability::sync_directory(&self.spool_root)?;
         Ok(target)
     }
 }
