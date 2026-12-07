@@ -1,0 +1,77 @@
+{
+  "comparison": "v2 versus v3 page text, character multiset only; does not establish visual correctness",
+  "papers": [
+    {
+      "slug": "2017_COMST_OpticalComm_optical_communications",
+      "changed_pages": [
+        6,
+        11,
+        24,
+        25,
+        30
+      ],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2019_FourierSpaceDNN_optics",
+      "changed_pages": [
+        1,
+        3,
+        4
+      ],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2022_ApplOpt_PredictionNet_optics",
+      "changed_pages": [
+        3
+      ],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2022_New_Generation_Free_Space_Optical_Commun_ca76571d",
+      "changed_pages": [
+        1,
+        6,
+        7
+      ],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2022_SciRep_CoherentFsoLeo_optics",
+      "changed_pages": [],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2023_FlowMatching_ai_ml",
+      "changed_pages": [],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2025_GR00TN1_ai_ml",
+      "changed_pages": [],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2025_LSA_MetaSeeker_optics",
+      "changed_pages": [
+        1,
+        2,
+        4,
+        8,
+        10
+      ],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "2025_OptExpress_UplinkPrecomp_optics",
+      "changed_pages": [],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    },
+    {
+      "slug": "OptFor_RefractiveMCAO_optics",
+      "changed_pages": [],
+      "digit_sign_percent_micro_character_count_changed_pages": []
+    }
+  ]
+}

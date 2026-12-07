@@ -9,6 +9,9 @@ export interface PythonManagerConfig {
   backendPath: string;
   port: number;
   isDev: boolean;
+  backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  rustRoot?: string;
+  rustBinary?: string;
   pythonPath?: string;
   maxRestartAttempts?: number;
   healthCheckIntervalMs?: number;
@@ -39,6 +42,9 @@ export class PythonManager {
   constructor(config: PythonManagerConfig) {
     this.config = {
       pythonPath: '',
+      backendMode: 'python',
+      rustRoot: '',
+      rustBinary: '',
       maxRestartAttempts: 5,
       healthCheckIntervalMs: 30000,
       healthCheckTimeoutMs: 5000,

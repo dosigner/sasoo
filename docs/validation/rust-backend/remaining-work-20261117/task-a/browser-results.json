@@ -1,0 +1,235 @@
+{
+  "evidence": "synthetic full product entrypoint, no injected DB states",
+  "root": "/private/var/folders/tv/bvyx2h2x1817d915v2jhwhsm0000gn/T/sasoo-react-synthetic-lDx6yi",
+  "requests": [
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/agents"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/agents"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/status"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/status"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers/1"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers/1"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/figures"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/tables"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/results"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers/1/pdf"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings/cost"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "POST",
+      "status": 202,
+      "path": "/api/analysis/1/run"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/status"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/results"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/status"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/results"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/status"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/status"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers/1"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers/1"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/figures"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/tables"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/analysis/1/results"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers/1/pdf"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/papers"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings/cost"
+    },
+    {
+      "method": "GET",
+      "status": 200,
+      "path": "/api/settings/cost"
+    }
+  ],
+  "errors": [],
+  "blocked": [],
+  "execution": [
+    "416137e5-d887-4da2-9a06-793732cdc4b4",
+    "completed"
+  ],
+  "ledger": [
+    [
+      "settled",
+      5
+    ]
+  ],
+  "selected_text": "Synthetic Study",
+  "dimensions": {
+    "scroll": 768,
+    "width": 768
+  },
+  "synthesis_sha256": "d0323db8c183c7e27eeaf2e7c8d880110589199aeb1d80f365bd079b5d4ea241",
+  "ui_http_db_match": true
+}

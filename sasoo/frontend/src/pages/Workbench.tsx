@@ -113,6 +113,7 @@ export default function Workbench() {
     canStartAnalysis,
     terminalState,
     setTerminalState,
+    cancelPending,
   } = useWorkbenchAnalysisControls({
     paperId: id,
     paper,
@@ -275,7 +276,7 @@ export default function Workbench() {
   }, [handleStartAnalysis, toast]);
 
   const onSelectAgent = useCallback(async (agent: AgentMeta) => {
-    if (!paper || agent.domain === paper.domain) return;
+    if (!paper || paper.mutation_supported === false || agent.domain === paper.domain) return;
     setAgentChanging(true);
     try {
       const updated = await updatePaper(paper.id, { domain: agent.domain });
@@ -291,11 +292,11 @@ export default function Workbench() {
   const onCancelCurrentAnalysis = useCallback(async () => {
     try {
       await handleCancelAnalysis();
-      toast.info(S.toast.analysisCancelled);
+      toast.info(paper?.backend_mode === 'rust-synthetic' ? '취소 요청을 보냈어요.' : S.toast.analysisCancelled);
     } catch {
       toast.error(S.toast.analysisError);
     }
-  }, [handleCancelAnalysis, toast]);
+  }, [handleCancelAnalysis, paper?.backend_mode, toast]);
 
   if (paperLoading || (paper && String(paper.id) !== id)) {
     return (
@@ -357,12 +358,13 @@ export default function Workbench() {
   return (
     <ReadingGuideProvider key={paperId} paperId={paperId} level={paper.explanation_level} field={paper.openalex_field}>
     <div className="flex h-full flex-col">
-      <Modal open={showAnalysisConfirm} onClose={() => setShowAnalysisConfirm(false)} title={analysisConfirmCopy.title}>
-        <h3 className="mb-2 text-lg font-semibold text-fg">{analysisConfirmCopy.title}</h3>
+      <Modal open={showAnalysisConfirm} onClose={() => setShowAnalysisConfirm(false)} title={paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}>
+        <h3 className="mb-2 text-lg font-semibold text-fg">{paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}</h3>
         <div className="mb-4 space-y-1 text-sm text-fg-muted">
-          {analysisConfirmCopy.providerLine && <p>{analysisConfirmCopy.providerLine}</p>}
+          {paper.backend_mode === 'rust-synthetic' ? <p>Rust synthetic execution입니다. 실제 공급사 호출과 비용 청구는 없어요.</p>
+            : analysisConfirmCopy.providerLine && <p>{analysisConfirmCopy.providerLine}</p>}
           {analysisConfirmCopy.reanalyzeNotice && <p>{analysisConfirmCopy.reanalyzeNotice}</p>}
-          {analysisConfirmCopy.costLine && (
+          {paper.backend_mode !== 'rust-synthetic' && analysisConfirmCopy.costLine && (
             <p className="font-medium text-accent">{analysisConfirmCopy.costLine}</p>
           )}
         </div>
@@ -388,17 +390,18 @@ export default function Workbench() {
         domain={paperFieldLabel(paper)}
         agentLabel={agentMeta?.name || paper.agent_used}
         agentColor={agentMeta?.color}
-        agents={getAllAgents()}
+        agents={paper.mutation_supported === false ? [] : getAllAgents()}
         currentAgentKey={paper.agent_used}
         agentChanging={agentChanging}
         onSelectAgent={(agent) => void onSelectAgent(agent)}
         pdfCollapsed={pdfCollapsed}
         activeSplitPreset={activePreset}
-        statusLabel={analysisError && !status ? '상태 확인 실패' : statusSummary.displayStatusLabel}
+        statusLabel={cancelPending ? 'Cancelling' : analysisError && !status ? '상태 확인 실패' : statusSummary.displayStatusLabel}
         statusTone={analysisError && !status ? 'danger' : statusSummary.statusTone}
         analysisError={analysisError}
         canStartAnalysis={canStartAnalysis && !(analysisError && !status)}
         isRunning={isRunning && terminalState !== 'cancelled'}
+        canCancelAnalysis={!cancelPending}
         primaryActionLabel={primaryActionLabel}
         staleModel={statusSummary.staleModel}
         onBack={() => navigate('/library')}
@@ -432,12 +435,12 @@ export default function Workbench() {
                 onTextSelected={setSelection}
               />
             </Suspense>
-            <SelectionExplainPopover
+            {paper.generation_supported !== false && <SelectionExplainPopover
               selection={selection}
               containerRef={pdfAreaRef}
               onExplain={handleExplainSelection}
               tooLong={selection !== null && isSelectionTooLong(selection.text)}
-            />
+            />}
             {isResizing && (
               <div className="absolute inset-0 z-10" />
             )}
@@ -545,7 +548,8 @@ export default function Workbench() {
           fieldLabel={paper.agent_used === 'general' ? paper.openalex_field ?? undefined : undefined}
           open={chatOpen}
           ready={paper.text_ready}
-          readyMessage={S.workbench.assistantWaiting}
+          readyMessage={paper.generation_supported === false ? 'Unsupported: 이 실행 모드에서는 새 질문을 보낼 수 없어요.' : S.workbench.assistantWaiting}
+          generationSupported={paper.generation_supported !== false}
           draft={chatDraft}
           starters={chatStarters}
           onToggleOpen={() => setChatOpen((prev) => !prev)}

@@ -1,0 +1,24 @@
+
+ RUN  v4.1.11 /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo
+
+stdout | electron/backend-process-launcher.test.ts > backend process launcher > starts main.py so development uses the authenticated shutdown server
+[PythonManager] Config: {
+  "backendPath": "/tmp/sasoo-backend",
+  "port": 8765,
+  "isDev": true,
+  "pythonPath": "/usr/bin/python3"
+}
+[PythonManager] Backend path: /tmp/sasoo-backend
+[PythonManager] isDev: true
+[PythonManager] Bundled backend path: null
+[PythonManager] Starting FastAPI server on port 8765
+[PythonManager] Python: /usr/bin/python3
+[PythonManager] Backend path: /tmp/sasoo-backend
+
+··
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  21:23:41
+   Duration  144ms (transform 16ms, setup 0ms, import 24ms, tests 2ms, environment 0ms)
+

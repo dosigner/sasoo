@@ -1,0 +1,36 @@
+{
+  "approval_received": true,
+  "scope": "OpenAI only, one run, maximum 6 HTTP requests, USD 1.40 app ceiling, retries 0",
+  "model": "gpt-6-luna",
+  "source_head": "303039d1529df217dc477b41bee1d38d70686e9f",
+  "captured_at": "2026-11-17T22:21:03.086398+09:00",
+  "credential_source": "/Users/dongj/dev/논문_사수_개발중/sasoo/backend/library/sasoo.db",
+  "credential_readonly": true,
+  "credential_state": "readable, isolated encrypted epoch 1 provisioned",
+  "provider_calls": 6,
+  "gemini_authorized": false,
+  "inputs": {
+    "pdf": {
+      "sha256": "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a",
+      "bytes": 1663190
+    },
+    "text": {
+      "sha256": "779aff9ba0556dd2d343a383f4182e0a6d5381295b26b778e359ee2f3c636fd5",
+      "bytes": 25207
+    },
+    "document": {
+      "sha256": "2a259e976872e688b909419103a3c90d7279d01ff2a5a328dbac177c06aeeee1",
+      "bytes": 31802
+    },
+    "config": {
+      "sha256": "9ef65f75eae6eba8ed256aa18d0bd05307c64b237dcb7f1a663b71a75316cf28",
+      "bytes": 1404
+    }
+  },
+  "worker_binary_sha256": "ee4b9531344c8c910ff730832a9ab41d81f7e2247a4630f0c73777dff7ddfda6",
+  "preflight_result": "readable",
+  "runner_started": true,
+  "root": "/tmp/sasoo-approved-openai-20261117-one-run",
+  "completed_at": "2026-11-17T22:30:56.694342+09:00",
+  "approval_consumed": true
+}

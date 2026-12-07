@@ -18,12 +18,12 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function renderExport() {
+function renderExport(supported = true) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const mounted = createRoot(container);
   root = mounted;
-  act(() => mounted.render(<ReportExport paperId="7" />));
+  act(() => mounted.render(<ReportExport paperId="7" supported={supported} />));
   return container;
 }
 
@@ -42,6 +42,14 @@ it('reads the report only on explicit export and passes the chosen format to dow
   expect(getAnalysisReport).toHaveBeenCalledExactlyOnceWith('7');
   expect(downloadReport).toHaveBeenCalledExactlyOnceWith(report, 'html');
   expect(container.querySelector('[role="status"]')?.textContent).toContain('다운로드를 시작했어요');
+});
+
+it('disables report export when the Rust route is unavailable', async () => {
+  const container = renderExport(false);
+  expect(container.querySelector('button')?.disabled).toBe(true);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain('Unsupported');
+  await act(async () => container.querySelector('button')?.click());
+  expect(getAnalysisReport).not.toHaveBeenCalled();
 });
 
 it('reports an export failure without starting a download', async () => {

@@ -67,7 +67,7 @@ from api.analysis_helpers import (
 # _phase_cache_key를 거치지 않는 바깥 캐시라서 "Gemini 모델을 갈면 무효화"를
 # 스스로 담아야 한다. 공급사 격리는 compute_input_hash(provider/model/effort)가
 # 따로 하므로 역할이 겹치지 않는다. 테스트가 patch.object로 이 이름을 덮는다.
-from services.models import MODEL_CITATION, MODEL_IMAGE_OPENAI, MODEL_IMAGE_SUNBURST, MODEL_MERMAID, MODEL_VIZ_PLANNING
+from services.models import MODEL_CITATION, MODEL_IMAGE_OPENAI, MODEL_IMAGE_SUNBURST, MODEL_MERMAID, MODEL_VIZ_PLANNING, current_image_model
 from services.model_registry import (
     ModelChoice,
     active_provider,
@@ -3057,7 +3057,7 @@ async def _generate_single_paperbanana(
     settings = await _get_all_settings()
     purpose = viz_item.get("diagram_type")
     mixed_image = purpose in {"structure", "process", "comparison", "additional"}
-    image_model = viz_item.get("image_model") or MODEL_IMAGE_OPENAI
+    image_model = current_image_model(viz_item.get("image_model") or MODEL_IMAGE_OPENAI)
     if image_model not in {MODEL_IMAGE_OPENAI, MODEL_IMAGE_SUNBURST}:
         raise ValueError(f"Unsupported image model: {image_model}")
     quality = settings.get("image_quality", "high")
@@ -3084,6 +3084,7 @@ async def _generate_single_paperbanana(
             "duration_s": result.duration_s,
             "cost_usd": result.cost_usd,
             "image_quality": quality,
+            "image_model": image_model if mixed_image else None,
             "model_used": image_model if mixed_image else resolve_model("image", llm_provider).model,
             "requests": result.requests,
             "source_evidence": source,

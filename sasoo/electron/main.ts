@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import * as net from 'net';
 import * as crypto from 'crypto';
+import * as os from 'os';
 import { registerGracefulBackendQuit } from './app-quit-handler';
 import { installStdioEpipeGuard } from './stdio-epipe-guard';
 import { PythonManager } from './python-manager';
@@ -20,6 +21,15 @@ installStdioEpipeGuard();
 
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
+const savedResultsDev = isDev && process.env.SASOO_DEV_BACKEND === 'rust-validation-results';
+const requestedBackend = process.env.SASOO_DEV_BACKEND;
+const uploadMode = isDev && (requestedBackend === 'rust-upload-once' || requestedBackend === 'rust-upload-preflight') ? requestedBackend : undefined;
+const rustDev = !!uploadMode || savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
+if (savedResultsDev) {
+  app.setPath('userData', path.join(app.getPath('appData'), 'Sasoo-Rust-Results'));
+} else if (rustDev) {
+  app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-rust-electron-')));
+}
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
 let mainWindow: BrowserWindow | null = null;
@@ -93,7 +103,7 @@ async function createWindow(): Promise<void> {
     mainWindow?.webContents.send('window:maximizeChanged', false);
   });
 
-  if (isDev) {
+  if (isDev && !savedResultsDev && !uploadMode) {
     await mainWindow.loadURL(FRONTEND_DEV_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -126,6 +136,13 @@ async function isPortAvailable(port: number): Promise<boolean> {
 }
 
 async function resolveBackendPort(): Promise<number> {
+  if (rustDev) {
+    const port = Number(process.env.SASOO_RUST_DEV_PORT);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535 || !await isPortAvailable(port)) {
+      throw new Error('Rust development requires an available SASOO_RUST_DEV_PORT (1024-65535)');
+    }
+    return port;
+  }
   if (isDev) {
     return BACKEND_PORT;
   }
@@ -237,19 +254,57 @@ function registerIpcHandlers(): void {
 }
 
 async function initialize(): Promise<void> {
-  currentBackendPort = await resolveBackendPort();
+  try {
+    currentBackendPort = await resolveBackendPort();
+  } catch (error) {
+    console.error('[Main] Invalid backend port:', error);
+    dialog.showErrorBox('Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Backend port를 확인할 수 없어요.');
+    app.quit();
+    return;
+  }
   console.log(`[Main] Selected backend port ${currentBackendPort}`);
 
-  // Start Python backend
+  let rustRoot: string | undefined;
+  let rustBinary: string | undefined;
+  try {
+    if (rustDev) {
+      const requestedRoot = process.env.SASOO_RUST_ISOLATED_ROOT;
+      if (!requestedRoot || !path.isAbsolute(requestedRoot)) {
+        throw new Error('Rust development selection requires an absolute isolated root');
+      }
+      if (uploadMode) {
+        if (fs.existsSync(requestedRoot)) throw new Error('An upload validation requires a new directory');
+        rustRoot = path.join(fs.realpathSync(path.dirname(requestedRoot)), path.basename(requestedRoot));
+      } else {
+        const marker = path.join(requestedRoot, savedResultsDev ? '.sasoo-rust-validation-root' : '.sasoo-rust-isolated-fixture');
+        if (fs.lstatSync(marker).isSymbolicLink() || fs.readFileSync(marker, 'utf8') !== (savedResultsDev ? 'isolated-validation-v1\n' : 'synthetic-only\n')) {
+          throw new Error('Rust development selection requires a marker matching the selected Rust mode');
+        }
+        rustRoot = fs.realpathSync(requestedRoot);
+      }
+      rustBinary = path.join(__dirname, '..', 'backend-rust', 'target', 'debug', 'sasoo-backend');
+      if (!fs.existsSync(rustBinary)) throw new Error('Build the Rust backend debug binary first');
+    }
+  } catch (error) {
+    console.error('[Main] Invalid Rust development selection:', error);
+    dialog.showErrorBox('Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Rust 실행 설정을 확인할 수 없어요.');
+    app.quit();
+    return;
+  }
+
   pythonManager = new PythonManager({
     backendPath: getBackendPath(),
     port: currentBackendPort,
     isDev,
+    backendMode: uploadMode ?? (savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python'),
+    ...(uploadMode && { maxRestartAttempts: 0 }),
+    rustRoot,
+    rustBinary,
   });
 
   try {
     await pythonManager.start();
-    console.log('[Main] Python backend started successfully');
+    console.log(`[Main] ${uploadMode ?? (savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python')} backend started successfully`);
   } catch (error) {
     console.error('[Main] Failed to start Python backend:', error);
     await pythonManager.stop();

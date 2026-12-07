@@ -204,6 +204,7 @@ interface WorkbenchHeaderProps {
   analysisError?: string | null;
   canStartAnalysis: boolean;
   isRunning: boolean;
+  canCancelAnalysis?: boolean;
   primaryActionLabel: string;
   /** 완료된 phase 결과가 현재 설정과 다른 모델로 만들어졌으면 그 모델명(스펙 §D). */
   staleModel?: string | null;
@@ -230,6 +231,7 @@ export default function WorkbenchHeader({
   analysisError,
   canStartAnalysis,
   isRunning,
+  canCancelAnalysis = true,
   primaryActionLabel,
   staleModel,
   onBack,
@@ -353,7 +355,7 @@ export default function WorkbenchHeader({
               </button>
             )}
 
-            {isRunning && (
+            {isRunning && canCancelAnalysis && (
               <button
                 onClick={onCancelAnalysis}
                 className="btn-secondary border-danger/20 px-3 py-2 text-xs text-danger-fg hover:bg-danger/10"

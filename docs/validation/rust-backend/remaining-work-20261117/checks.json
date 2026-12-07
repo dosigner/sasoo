@@ -1,0 +1,18 @@
+{
+  "cargo-default-verified.log": {
+    "passed": 275,
+    "failed": 0,
+    "ignored": 5
+  },
+  "cargo-native-verified.log": {
+    "passed": 301,
+    "failed": 0,
+    "ignored": 5
+  },
+  "frontend_tests": 431,
+  "electron_tests": 325,
+  "source_head": "fca9236452c8f0f0a728100e1ac5a35c5d2f46f7",
+  "original_pdfs_unchanged": 10,
+  "provider_api_calls": 0,
+  "real_credential_reads": 0
+}

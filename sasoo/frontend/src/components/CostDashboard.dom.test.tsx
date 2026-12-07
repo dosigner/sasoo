@@ -48,3 +48,16 @@ it('shows no notice when every request was priced', async () => {
   const container = await render({ ...summary(0), totals: { ...summary(0).totals, total_cost_usd: 0.5 } });
   expect(container.textContent).not.toContain('미확인');
 });
+
+
+it('keeps unknown runtime token totals separate from measured zero', async () => {
+  const base = summary(2);
+  const container = await render({ ...base, efficiency: null, totals: {
+    ...base.totals, total_cost_usd: null, total_tokens_in: null, total_tokens_out: null,
+  } });
+  expect(container.textContent).toContain('Unsupported: 이 실행 모드에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.');
+  const cells = container.querySelectorAll('tfoot td');
+  expect(cells[2]?.textContent?.trim()).toBe('Unknown');
+  expect(cells[3]?.textContent?.trim()).toBe('Unknown');
+  expect(cells[4]?.textContent).toContain('Unknown');
+});

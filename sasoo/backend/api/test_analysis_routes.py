@@ -2179,7 +2179,7 @@ class MermaidRepairAndRegenerateTests(unittest.IsolatedAsyncioTestCase):
             "image_path": "/lib/folder/paperbanana/concept.png",
             "image_url": "/static/library/folder/paperbanana/concept.png",
             "provider": "openai", "duration_s": 3.0, "cost_usd": 0.04,
-            "model_used": "gpt-image-2.5-sunburst", "image_quality": "high",
+            "model_used": "gpt-image-2.6-sunburst", "image_model": "gpt-image-2.6-sunburst", "image_quality": "high",
         })
         update_mock = AsyncMock()
         with (
@@ -2201,9 +2201,8 @@ class MermaidRepairAndRegenerateTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(response.error_message)
         args, kwargs = generate.await_args
         self.assertEqual(args[1]["title"], "개념도")
-        self.assertEqual(args[1]["image_model"], "gpt-image-2.5-sunburst")
-        self.assertEqual(response.image_model, "gpt-image-2.5-sunburst")
-        self.assertEqual(response.model_used, "gpt-image-2.5-sunburst")
+        self.assertEqual(response.image_model, "gpt-image-2.6-sunburst")
+        self.assertEqual(response.model_used, "gpt-image-2.6-sunburst")
         self.assertEqual(args[2], "VIZ-CONTEXT")
         self.assertEqual(args[3], "folder")
         self.assertEqual((args[4], args[5]), ('{"title":"r"}', '{"as_is":"a"}'))

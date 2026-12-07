@@ -25,6 +25,7 @@ interface SynthesisViewProps {
   recipe: Recipe | null;
   /** The full analysis is active, including synthesis and visualization. */
   analysisRunning: boolean;
+  generationSupported?: boolean;
   onRefreshSynthesis?: () => Promise<void>;
   onOpenFigure: (anchor: string) => void;
   onOpenRecipe: () => void;
@@ -50,6 +51,7 @@ export function SynthesisView({
   figures,
   recipe,
   analysisRunning,
+  generationSupported = true,
   onRefreshSynthesis,
   onOpenFigure,
   onOpenRecipe,
@@ -84,7 +86,7 @@ export function SynthesisView({
   );
 
   const build = useCallback(async () => {
-    if (!pid) return;
+    if (!pid || !generationSupported) return;
     setBuilding(true);
     setBuildError('');
     try {
@@ -95,7 +97,7 @@ export function SynthesisView({
     } finally {
       setBuilding(false);
     }
-  }, [pid, onRefreshSynthesis]);
+  }, [pid, generationSupported, onRefreshSynthesis]);
 
   const card = (item: VisualizationItem) => (
     <DiagramCard
@@ -124,12 +126,13 @@ export function SynthesisView({
             <p className="mt-1 break-keep text-xs leading-relaxed text-fg-muted">{analysisRunning ? T.loading : T.createGuide}</p>
           </div>
           {!analysisRunning && (
-            <button className="btn-primary px-3 py-1.5 text-xs" disabled={building || !pid} onClick={() => void build()}>
+            <button className="btn-primary px-3 py-1.5 text-xs" disabled={building || !pid || !generationSupported} onClick={() => void build()}>
               {building ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
               {building ? T.loading : T.createTitle}
             </button>
           )}
         </div>
+        {!generationSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
         {buildError && <p className="text-2xs text-danger">{buildError}</p>}
         <VisualizationGallery visualizations={visualizations} legacyMermaid={legacyMermaid} loading={analysisRunning} />
       </div>
@@ -165,13 +168,14 @@ export function SynthesisView({
             {expandAll ? <ChevronsDownUp className="h-3 w-3" /> : <ChevronsUpDown className="h-3 w-3" />}
             {expandAll ? T.collapseAll : T.expandAll}
           </button>
-          <button className="btn-ghost text-2xs px-2 py-1" disabled={building || !pid} onClick={() => setConfirmOpen(true)}>
+          <button className="btn-ghost text-2xs px-2 py-1" disabled={building || !pid || !generationSupported} onClick={() => setConfirmOpen(true)}>
             <RefreshCw className={`h-3 w-3 ${building ? 'animate-spin' : ''}`} />
             {T.regenerateButton}
           </button>
         </div>
       </div>
       {actions.exportError && <p className="text-2xs text-danger">{actions.exportError}</p>}
+      {!generationSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
       {buildError && <p className="text-2xs text-danger">{buildError}</p>}
 
       <BlockSection icon={<FileText className="h-4 w-4 text-accent" />} title={T.blockTitleSummary}>

@@ -1,0 +1,25 @@
+{
+  "head": "ec0efd514a2933ce32ba882f3ae7423ac20211e5\n",
+  "branch": "codex/rust-m1-execution-20261117\n",
+  "status": " M sasoo/backend-rust/src/http/analysis.rs\n M sasoo/backend-rust/src/runtime/gateway.rs\n M sasoo/backend-rust/src/storage/executions.rs\n M sasoo/frontend/src/hooks/useWorkbenchAnalysisControls.ts\n M sasoo/frontend/src/lib/api.ts\n?? docs/superpowers/plans/2026-11-17-rust-next-session-tasks-1-5-plan.md\n?? docs/superpowers/plans/2026-11-17-rust-react-isolated-validation.md\n?? docs/superpowers/plans/2026-11-17-rust-remaining-work-plan.md\n?? docs/superpowers/prompts/2026-11-17-rust-next-session-tasks-1-5-handoff.md\n?? docs/validation/rust-backend/free-validation-20261117-135234/\n?? docs/validation/rust-backend/next-session-task1-20261117/\n?? docs/validation/rust-backend/react-validation-20261117-192239/\n?? docs/validation/rust-backend/reference/\n?? docs/validation/rust-backend/remaining-work-20261117/\n?? sasoo/backend/.venv\n",
+  "worktrees": "worktree /Users/dongj/dev/논문_사수_개발중\nHEAD 24de77f9705cb42570abf835f552aa558380ba55\nbranch refs/heads/main\n\nworktree /private/tmp/sasoo-rust-task1-pL7BOD/checkout\nHEAD 28c3a90d598d19d3f7cf6b880643c6c8f52b032d\ndetached\n\nworktree /private/tmp/sasoo-rust-task1-pL7BOD/online-checkout\nHEAD 28c3a90d598d19d3f7cf6b880643c6c8f52b032d\ndetached\n\nworktree /Users/dongj/dev/sasoo-m1-merged-20261117\nHEAD a3c3747ff1042e68ad854074621f1899b7887bff\nbranch refs/heads/codex/sasoo-m1-merged-20261117\n\nworktree /Users/dongj/dev/sasoo-rust-m1-claude-20261116\nHEAD 5d788a40022ffbd1432f741dc101b10ddcbc719c\nbranch refs/heads/claude/rust-m1-20261116-v2\n\nworktree /Users/dongj/dev/sasoo-rust-m1-contracts-20261116\nHEAD 7813af5b896fe1a7daa3469a03c7e61afc348c0e\nbranch refs/heads/codex/sasoo-rust-m1-contracts-20261116\n\nworktree /Users/dongj/dev/sasoo-rust-m1-execution-20261117\nHEAD ec0efd514a2933ce32ba882f3ae7423ac20211e5\nbranch refs/heads/codex/rust-m1-execution-20261117\n\nworktree /Users/dongj/dev/sasoo-rust-m1-integration-20261116\nHEAD ecb8078293d963fb72e5f0149c8d818708cb4b6a\nbranch refs/heads/codex/sasoo-rust-m1-integration-20261116\n\nworktree /Users/dongj/dev/sasoo-rust-m1-request-20261116\nHEAD c18cdadebfd70a72037b79f559a5b58b32f411c0\nbranch refs/heads/codex/rust-m1-request-20261116\n\nworktree /Users/dongj/dev/sasoo-rust-phase17-baseline-20261116\nHEAD ddce88d0072cf63c1ca683cc426e34989312f078\nbranch refs/heads/codex/rust-phase17-baseline-20261116\n\nworktree /Users/dongj/orca/workspaces/논문_사수_개발중/sasoo-analysis-m1-runtime\nHEAD fec4caf051984983502f90a7dc927d03d7df016c\nbranch refs/heads/codex/sasoo-analysis-m1-runtime\n\nworktree /Users/dongj/orca/workspaces/논문_사수_개발중/sasoo-rust-m1-baseline\nHEAD fec4caf051984983502f90a7dc927d03d7df016c\nbranch refs/heads/codex/sasoo-rust-m1-baseline\n\n",
+  "rust": "rustc 1.94.1 (e408947bf 2026-03-25)\n",
+  "captured_at": "2026-11-17T21:02:39.398666+09:00",
+  "status_capture_note": "HEAD/worktree baseline capture; the status field was recorded after this session delegated initial implementation. Those five modified source paths are this session edits, not pre-existing user edits.",
+  "initial_observation": {
+    "head": "ec0efd514a2933ce32ba882f3ae7423ac20211e5",
+    "branch": "codex/rust-m1-execution-20261117",
+    "tracked_changes": false,
+    "preexisting_untracked": [
+      "docs/superpowers/plans/2026-11-17-rust-next-session-tasks-1-5-plan.md",
+      "docs/superpowers/plans/2026-11-17-rust-react-isolated-validation.md",
+      "docs/superpowers/plans/2026-11-17-rust-remaining-work-plan.md",
+      "docs/superpowers/prompts/2026-11-17-rust-next-session-tasks-1-5-handoff.md",
+      "docs/validation/rust-backend/free-validation-20261117-135234/",
+      "docs/validation/rust-backend/next-session-task1-20261117/",
+      "docs/validation/rust-backend/react-validation-20261117-192239/",
+      "docs/validation/rust-backend/reference/",
+      "sasoo/backend/.venv"
+    ]
+  }
+}

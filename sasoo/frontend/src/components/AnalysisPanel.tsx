@@ -44,6 +44,7 @@ import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
 import { SynthesisView } from './synthesis/SynthesisView';
 import ProgressTracker from './ProgressTracker';
+import AnalysisRuntimeDetails from './AnalysisRuntimeDetails';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -149,6 +150,8 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
   label: string;
 } {
   switch (phaseStatus) {
+    case 'partial':
+      return { icon: <AlertCircle className="w-3.5 h-3.5 text-fg-muted" />, label: 'Partial' };
     case 'skipped':
       return { icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />, label: S.status.skipped };
     case 'completed':
@@ -999,6 +1002,8 @@ export default function AnalysisPanel({
             )}
           </div>}
 
+          <AnalysisRuntimeDetails status={status} results={results} />
+
           {Boolean(status?.completion_checks?.length) && (
             <details className="mt-2 rounded-surface border border-border/60 px-3 py-2 text-xs">
               <summary className="cursor-pointer text-fg-secondary focus-visible:outline-2 focus-visible:outline-accent">
@@ -1008,7 +1013,9 @@ export default function AnalysisPanel({
               <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-accent" aria-label="단계별 산출물 상태" tabIndex={0}>
                 {status?.completion_checks?.map((check) => (
                   <li key={check.stage} className="min-w-0 break-words">
-                    <span className="font-medium text-fg">{check.label}: {{ completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패' }[check.status]}</span>
+                    <span className="font-medium text-fg">{check.label}: {(status?.runtime_state !== undefined
+                      ? { completed: 'Completed', skipped: 'Skipped', partial: 'Partial', missing: 'Missing', error: 'Failed', unsupported: 'Unsupported' }
+                      : { completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패', unsupported: 'Unsupported' })[check.status]}</span>
                     <p className="mt-0.5 text-fg-muted">{check.reason}</p>
                   </li>
                 ))}
@@ -1099,7 +1106,7 @@ export default function AnalysisPanel({
                 citations={summaryCitations}
               />
             </div>
-            {paperId && results && <ReportExport paperId={paperId} />}
+            {paperId && results && <ReportExport paperId={paperId} supported={status?.runtime_state === undefined} />}
           </div>
 
         {activeTab === 'synthesis' && (
@@ -1113,6 +1120,7 @@ export default function AnalysisPanel({
               figures={figureList}
               recipe={recipe}
               analysisRunning={isRunning}
+              generationSupported={status?.runtime_state === undefined}
               onRefreshSynthesis={onRefreshSynthesis}
               onOpenFigure={openFigureFromSynthesis}
               onOpenRecipe={() => selectTab('recipe')}
@@ -1132,6 +1140,7 @@ export default function AnalysisPanel({
           <ReadingGuideTab
             key={paperId}
             paperId={paperId ?? null}
+            generationSupported={status?.runtime_state === undefined}
             onJumpToPage={onGuideJumpToPage}
             onSearchInPdf={onGuideSearchInPdf}
             sectionAnswers={extensions?.kind === 'current' ? extensions.sectionAnswers : undefined}
@@ -1140,7 +1149,7 @@ export default function AnalysisPanel({
         </div>
 
         <div hidden={activeTab !== 'terminology'} className="reading-panel-content">
-          <TerminologyTab key={paperId} paperId={paperId ?? null} onSearchInPdf={onGuideSearchInPdf} />
+          <TerminologyTab key={paperId} paperId={paperId ?? null} generationSupported={status?.runtime_state === undefined} onSearchInPdf={onGuideSearchInPdf} />
         </div>
 
         {activeTab === 'figures' && (
@@ -1162,6 +1171,7 @@ export default function AnalysisPanel({
             <FigureGallery
               figures={figureList}
               paperId={paperId ?? ''}
+              generationSupported={status?.runtime_state === undefined}
               loading={getPhaseStatus('visual') === 'running'}
               visualState={figures?.visual_state}
               visualError={figures?.visual_error}
@@ -1228,7 +1238,9 @@ export default function AnalysisPanel({
                 <AppIcon name="experiment" className="h-4 w-4 text-accent" />
                 <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
               </div>
-              {recipeReady && paperId ? (
+              {status?.runtime_state !== undefined ? (
+                <p className="text-sm text-fg-muted">Unsupported: 이 실행 모드에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
+              ) : recipeReady && paperId ? (
                 <ExperimentPlanTab paperId={paperId} recipeAvailable={recipeReady} />
               ) : (
                 <ContentState
