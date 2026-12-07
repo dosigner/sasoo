@@ -91,47 +91,136 @@ fn provenance() -> ArtifactProvenance {
 
 #[tokio::test]
 async fn synthesis_transport_failure_is_stored_while_injected_visualization_finishes() {
-    use sasoo_backend::{analysis::{graph::{AnalysisPhase, PriorStage}, pipeline::{run_pipeline, PipelineDriver, StageFailure, VisualLease}, visual::VisualSnapshot}, providers::transport::BoxFuture, types::VersionId};
-    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    use sasoo_backend::{
+        analysis::{
+            graph::{AnalysisPhase, PriorStage},
+            pipeline::{PipelineDriver, StageFailure, VisualLease, run_pipeline},
+            visual::VisualSnapshot,
+        },
+        providers::transport::BoxFuture,
+        types::VersionId,
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     use tokio::sync::Barrier;
     use tokio_util::sync::CancellationToken;
     struct Lease(VisualSnapshot);
     impl VisualLease for Lease {
-        fn snapshot(&self) -> &VisualSnapshot { &self.0 }
-        fn refresh_running(&self) -> bool { false }
-        fn parallel_safe(&self) -> bool { false }
+        fn snapshot(&self) -> &VisualSnapshot {
+            &self.0
+        }
+        fn refresh_running(&self) -> bool {
+            false
+        }
+        fn parallel_safe(&self) -> bool {
+            false
+        }
     }
-    struct TestDriver { publisher: AnalysisPublisher, scope: CommitScope, barrier: Arc<Barrier>, visual_done: AtomicBool }
+    struct TestDriver {
+        publisher: AnalysisPublisher,
+        scope: CommitScope,
+        barrier: Arc<Barrier>,
+        visual_done: AtomicBool,
+    }
     impl PipelineDriver for TestDriver {
-        fn visual_lease(&self) -> BoxFuture<'_, sasoo_backend::error::Result<Box<dyn VisualLease>>> {
-            Box::pin(async { Ok(Box::new(Lease(VisualSnapshot { contract: serde_json::json!({"visual_state":"pending"}), figures:vec![], tables:vec![] })) as Box<dyn VisualLease>) })
-        }
-        fn run<'a>(&'a self, phase: AnalysisPhase, _: &'a [PriorStage], _: Option<&'a VisualSnapshot>) -> BoxFuture<'a, std::result::Result<PriorStage, StageFailure>> {
-            Box::pin(async move {
-                if matches!(phase, AnalysisPhase::Synthesis | AnalysisPhase::Visualization) { self.barrier.wait().await; }
-                if phase == AnalysisPhase::Synthesis { return Err(StageFailure::ProviderTransport(SasooError::ProviderTransport("synthetic".into()))); }
-                if phase == AnalysisPhase::Visualization { self.visual_done.store(true, Ordering::SeqCst); }
-                Ok(PriorStage { phase, version_id:VersionId(Uuid::new_v4()), payload:serde_json::json!({"result":"{}"}), remote_id:None, in_chain:false })
+        fn visual_lease(
+            &self,
+        ) -> BoxFuture<'_, sasoo_backend::error::Result<Box<dyn VisualLease>>> {
+            Box::pin(async {
+                Ok(Box::new(Lease(VisualSnapshot {
+                    contract: serde_json::json!({"visual_state":"pending"}),
+                    figures: vec![],
+                    tables: vec![],
+                })) as Box<dyn VisualLease>)
             })
         }
-        fn save_synthesis_transport_error<'a>(&'a self, _: SasooError, _: &'a [PriorStage]) -> BoxFuture<'a, sasoo_backend::error::Result<PriorStage>> {
+        fn run<'a>(
+            &'a self,
+            phase: AnalysisPhase,
+            _: &'a [PriorStage],
+            _: Option<&'a VisualSnapshot>,
+        ) -> BoxFuture<'a, std::result::Result<PriorStage, StageFailure>> {
             Box::pin(async move {
-                let row=serde_json::json!({"phase":"synthesis","result":"{\"error\":\"synthetic transport\"}","model_used":"system","tokens_in":null,"tokens_out":null,"cost_usd":null,"interaction_id":null});
-                let bytes=serde_json::to_vec(&row).unwrap();
-                let staged=self.publisher.stage_artifact(&self.scope,"analysis/synthesis",&bytes,provenance(),&Valid)?;
-                let version_id=self.publisher.publish_synthesis_transport_error(&staged,&Valid)?;
-                Ok(PriorStage {phase:AnalysisPhase::Synthesis,version_id,payload:row,remote_id:None,in_chain:false})
+                if matches!(
+                    phase,
+                    AnalysisPhase::Synthesis | AnalysisPhase::Visualization
+                ) {
+                    self.barrier.wait().await;
+                }
+                if phase == AnalysisPhase::Synthesis {
+                    return Err(StageFailure::ProviderTransport(
+                        SasooError::ProviderTransport("synthetic".into()),
+                    ));
+                }
+                if phase == AnalysisPhase::Visualization {
+                    self.visual_done.store(true, Ordering::SeqCst);
+                }
+                Ok(PriorStage {
+                    phase,
+                    version_id: VersionId(Uuid::new_v4()),
+                    payload: serde_json::json!({"result":"{}"}),
+                    remote_id: None,
+                    in_chain: false,
+                })
             })
         }
-        fn visualization_supported(&self) -> bool { true }
+        fn save_synthesis_transport_error<'a>(
+            &'a self,
+            _: SasooError,
+            _: &'a [PriorStage],
+        ) -> BoxFuture<'a, sasoo_backend::error::Result<PriorStage>> {
+            Box::pin(async move {
+                let row = serde_json::json!({"phase":"synthesis","result":"{\"error\":\"synthetic transport\"}","model_used":"system","tokens_in":null,"tokens_out":null,"cost_usd":null,"interaction_id":null});
+                let bytes = serde_json::to_vec(&row).unwrap();
+                let staged = self.publisher.stage_artifact(
+                    &self.scope,
+                    "analysis/synthesis",
+                    &bytes,
+                    provenance(),
+                    &Valid,
+                )?;
+                let version_id = self
+                    .publisher
+                    .publish_synthesis_transport_error(&staged, &Valid)?;
+                Ok(PriorStage {
+                    phase: AnalysisPhase::Synthesis,
+                    version_id,
+                    payload: row,
+                    remote_id: None,
+                    in_chain: false,
+                })
+            })
+        }
+        fn visualization_supported(&self) -> bool {
+            true
+        }
     }
-    let (_dir, db, publisher, scope)=fixture();
-    let driver=TestDriver {publisher,scope,barrier:Arc::new(Barrier::new(2)),visual_done:AtomicBool::new(false)};
-    let result=tokio::time::timeout(std::time::Duration::from_secs(3),run_pipeline(&driver,&CancellationToken::new(),true,true)).await.unwrap().unwrap();
+    let (_dir, db, publisher, scope) = fixture();
+    let driver = TestDriver {
+        publisher,
+        scope,
+        barrier: Arc::new(Barrier::new(2)),
+        visual_done: AtomicBool::new(false),
+    };
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        run_pipeline(&driver, &CancellationToken::new(), true, true),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     assert!(driver.visual_done.load(Ordering::SeqCst));
-    let version=result.stages.iter().find(|p|p.phase==AnalysisPhase::Synthesis).unwrap().version_id;
-    let saved: Json=serde_json::from_slice(&driver.publisher.read_version(version).unwrap()).unwrap();
-    assert_eq!(saved["result"],"{\"error\":\"synthetic transport\"}");
+    let version = result
+        .stages
+        .iter()
+        .find(|p| p.phase == AnalysisPhase::Synthesis)
+        .unwrap()
+        .version_id;
+    let saved: Json =
+        serde_json::from_slice(&driver.publisher.read_version(version).unwrap()).unwrap();
+    assert_eq!(saved["result"], "{\"error\":\"synthetic transport\"}");
     let count=db.blocking_call(move |c| Ok(c.query_row("SELECT COUNT(*) FROM runtime_artifact_versions WHERE version_id=?1 AND resource_key='analysis/synthesis'",[version.0.to_string()],|r|r.get::<_,i64>(0)).unwrap())).unwrap();
-    assert_eq!(count,1);
+    assert_eq!(count, 1);
 }

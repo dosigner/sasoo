@@ -14,16 +14,27 @@ pub struct RecoveryReport {
 }
 
 #[cfg(unix)]
-unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
+unsafe extern "C" {
+    fn kill(pid: i32, signal: i32) -> i32;
+}
 
 #[cfg(unix)]
 fn process_may_be_alive(pid: u32) -> Result<bool> {
-    let pid = i32::try_from(pid).map_err(|_| SasooError::Conflict("Previous worker PID is out of range".into()))?;
-    if pid <= 0 { return Err(SasooError::Conflict("Previous worker PID is invalid".into())); }
+    let pid = i32::try_from(pid)
+        .map_err(|_| SasooError::Conflict("Previous worker PID is out of range".into()))?;
+    if pid <= 0 {
+        return Err(SasooError::Conflict(
+            "Previous worker PID is invalid".into(),
+        ));
+    }
     // Signal zero checks process existence without changing it.
-    if unsafe { kill(pid, 0) } == 0 { return Ok(true); }
+    if unsafe { kill(pid, 0) } == 0 {
+        return Ok(true);
+    }
     let error = std::io::Error::last_os_error();
-    if error.raw_os_error() == Some(3) { return Ok(false); } // ESRCH
+    if error.raw_os_error() == Some(3) {
+        return Ok(false);
+    } // ESRCH
     Err(SasooError::Io(error))
 }
 
@@ -48,11 +59,15 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
     for identity in workers {
         let value: serde_json::Value = serde_json::from_str(&identity)
             .map_err(|_| SasooError::Conflict("Previous worker identity is invalid".into()))?;
-        let pid = value.get("pid").and_then(serde_json::Value::as_u64)
+        let pid = value
+            .get("pid")
+            .and_then(serde_json::Value::as_u64)
             .and_then(|pid| u32::try_from(pid).ok())
             .ok_or_else(|| SasooError::Conflict("Previous worker PID is invalid".into()))?;
         if process_may_be_alive(pid)? {
-            return Err(SasooError::Conflict("Previous worker is still alive; ownership is retained".into()));
+            return Err(SasooError::Conflict(
+                "Previous worker is still alive; ownership is retained".into(),
+            ));
         }
     }
 
@@ -61,7 +76,8 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
     for entry in fs::read_dir(ledger.spool_root())? {
         let entry = entry?;
         if entry.file_name().to_string_lossy().ends_with(".json")
-            && ledger.replay_spool(&entry.path())?.inserted {
+            && ledger.replay_spool(&entry.path())?.inserted
+        {
             replayed_outcomes += 1;
         }
     }
@@ -97,5 +113,8 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
         tx.commit().map_err(db_sql_error)?;
         Ok(runs.len())
     })?;
-    Ok(RecoveryReport { replayed_outcomes, recovered_runs })
+    Ok(RecoveryReport {
+        replayed_outcomes,
+        recovered_runs,
+    })
 }

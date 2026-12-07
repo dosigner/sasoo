@@ -16,8 +16,9 @@ use crate::{
 };
 use serde_json::json;
 use stage::{
-    call, choice, clean_llm_json, combine_retry_usage, is_unfinished, parse_error_text, python_dumps,
-    python_loads, result_cost_or_mark, result_row, salvage_truncated_json, stage_output, stage_result_defect,
+    call, choice, clean_llm_json, combine_retry_usage, is_unfinished, parse_error_text,
+    python_dumps, python_loads, result_cost_or_mark, result_row, salvage_truncated_json,
+    stage_output, stage_result_defect,
 };
 
 pub const UNFINISHED: &str = "응답이 완료되지 않았습니다";
@@ -62,7 +63,10 @@ pub struct ScreeningExecutor {
 
 fn incomplete_status(result: &Json) -> bool {
     result.get("incomplete").is_some_and(stage::truthy)
-        || matches!(result.get("response_status").and_then(Json::as_str), Some("incomplete" | "failed" | "cancelled"))
+        || matches!(
+            result.get("response_status").and_then(Json::as_str),
+            Some("incomplete" | "failed" | "cancelled")
+        )
 }
 
 impl PhaseExecutor for ScreeningExecutor {
@@ -88,7 +92,9 @@ impl PhaseExecutor for ScreeningExecutor {
                 provider: choice.provider,
                 single_attempt: self.single_attempt,
                 model: choice.model.clone(),
-                input: ProviderInput { parts: vec![InputPart::Text(prompt)] },
+                input: ProviderInput {
+                    parts: vec![InputPart::Text(prompt)],
+                },
                 instructions: None,
                 schema: Some(stage::stage_schema("screening")?),
                 strict_schema: false,
@@ -128,7 +134,10 @@ impl PhaseExecutor for ScreeningExecutor {
             result["text"] = if python_loads(&cleaned).is_some() {
                 json!(cleaned)
             } else {
-                json!(parse_error_text(&cleaned, &crate::analysis::screening::stage::json_error_message(&cleaned)))
+                json!(parse_error_text(
+                    &cleaned,
+                    &crate::analysis::screening::stage::json_error_message(&cleaned)
+                ))
             };
             let cost = result_cost_or_mark(&mut result, at);
             let row = result_row("screening", &result, cost, &cache_key, &choice);

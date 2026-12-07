@@ -285,7 +285,10 @@ pub fn open(
     let spool = child_dir(&root, "replay-spool", true)?;
     let recovery = recover_owner(&db, &spool)?;
     if recovery.replayed_outcomes != 0 || recovery.recovered_runs != 0 {
-        eprintln!("Synthetic recovery: {} outcomes, {} runs", recovery.replayed_outcomes, recovery.recovered_runs);
+        eprintln!(
+            "Synthetic recovery: {} outcomes, {} runs",
+            recovery.replayed_outcomes, recovery.recovered_runs
+        );
     }
     let artifacts = child_dir(&root, "analysis-artifacts", true)?;
     child_dir(&artifacts, "staging", true)?;
@@ -297,8 +300,10 @@ pub fn open(
     let prepare = Arc::new(move |paper| prepare(&prepare_db, &prepare_fixtures, paper));
     let signal = notify.clone();
     let (done_tx, done_rx) = watch::channel(false);
-    let service =
-        AnalysisService::new(db.clone(), reader, prepare)?.with_synthetic_accept().with_shutdown_done(done_rx).with_supervisor(Arc::new(move |_| {
+    let service = AnalysisService::new(db.clone(), reader, prepare)?
+        .with_synthetic_accept()
+        .with_shutdown_done(done_rx)
+        .with_supervisor(Arc::new(move |_| {
             let signal = signal.clone();
             Box::pin(async move {
                 signal.notify_one();
@@ -358,7 +363,9 @@ async fn supervise(
                 eprintln!("Synthetic fixture preparation failed: {error}");
                 if let Err(error) = mark_unstarted(&db, &lease) {
                     eprintln!("Synthetic attempt reconciliation required: {error}");
-                    if let Err(error) = reconcile_child_exit(&db, &lease) { eprintln!("Synthetic attempt remains unresolved: {error}"); }
+                    if let Err(error) = reconcile_child_exit(&db, &lease) {
+                        eprintln!("Synthetic attempt remains unresolved: {error}");
+                    }
                 }
                 break;
             }
@@ -366,7 +373,9 @@ async fn supervise(
                 Ok(child) => child,
                 Err(error) => {
                     eprintln!("Synthetic spawn requires inspection: {error:?}");
-                    if let Err(error) = reconcile_child_exit(&db, &lease) { eprintln!("Synthetic spawn reconciliation required: {error}"); }
+                    if let Err(error) = reconcile_child_exit(&db, &lease) {
+                        eprintln!("Synthetic spawn reconciliation required: {error}");
+                    }
                     break;
                 }
             };
@@ -389,7 +398,9 @@ async fn supervise(
                         break;
                     }
                 }
-                if stop_at.is_some_and(|at: std::time::Instant| at.elapsed() > Duration::from_secs(3)) {
+                if stop_at
+                    .is_some_and(|at: std::time::Instant| at.elapsed() > Duration::from_secs(3))
+                {
                     let _ = child.kill();
                     let _ = child.wait();
                     break;
@@ -422,14 +433,26 @@ async fn supervise(
             }
         }
     }
-    if let Err(error) = quiesce(&db).await { eprintln!("Synthetic shutdown fence failed: {error}"); }
+    if let Err(error) = quiesce(&db).await {
+        eprintln!("Synthetic shutdown fence failed: {error}");
+    }
 }
 
 async fn quiesce(db: &Db) -> Result<()> {
     let owner = db.owner_id()?.to_owned();
     db.call(move |conn| {
-        let changed = conn.execute("UPDATE runtime_server_state SET quiescing=1 WHERE singleton=1 AND owner_id=?1", [owner]).map_err(db_sql_error)?;
-        if changed != 1 { return Err(SasooError::FenceLost("Shutdown lost server ownership".into())); }
+        let changed = conn
+            .execute(
+                "UPDATE runtime_server_state SET quiescing=1 WHERE singleton=1 AND owner_id=?1",
+                [owner],
+            )
+            .map_err(db_sql_error)?;
+        if changed != 1 {
+            return Err(SasooError::FenceLost(
+                "Shutdown lost server ownership".into(),
+            ));
+        }
         Ok(())
-    }).await
+    })
+    .await
 }

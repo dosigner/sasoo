@@ -441,10 +441,15 @@ pub(crate) fn legacy_snapshot_rows(db: &Db, query: PaperQuery) -> Result<PaperPa
 }
 pub(crate) fn runtime_snapshot_rows(db: &Db, query: PaperQuery) -> Result<PaperPageRows> {
     if db.access() == DbAccess::ReadOnly {
-        let root = db.path().parent().ok_or_else(|| SasooError::Forbidden("Missing validation root".into()))?;
+        let root = db
+            .path()
+            .parent()
+            .ok_or_else(|| SasooError::Forbidden("Missing validation root".into()))?;
         crate::runtime::validation_input::validate_validation_root(root)?;
     } else if db.access() != DbAccess::ServerOwner {
-        return Err(SasooError::Forbidden("Runtime reads require the server owner or a saved validation library".into()));
+        return Err(SasooError::Forbidden(
+            "Runtime reads require the server owner or a saved validation library".into(),
+        ));
     }
     db.blocking_call(move |conn| {
         let tx = conn.transaction().map_err(db_sql_error)?;
@@ -463,7 +468,11 @@ pub(crate) fn runtime_snapshot_rows(db: &Db, query: PaperQuery) -> Result<PaperP
     })
 }
 
-fn read_page(conn: &rusqlite::Connection, query: PaperQuery, source: &str) -> Result<PaperPageRows> {
+fn read_page(
+    conn: &rusqlite::Connection,
+    query: PaperQuery,
+    source: &str,
+) -> Result<PaperPageRows> {
     if query.page < 1 || !(1..=100).contains(&query.page_size) {
         return Err(SasooError::InvalidInput(
             "page must be at least 1; page_size must be between 1 and 100".into(),

@@ -48,12 +48,19 @@ async fn run() -> Result<()> {
             let saved_results = env::var("SASOO_RUST_VALIDATION_RESULTS").as_deref() == Ok("1");
             let root = if saved_results {
                 if env::var("SASOO_API_TOKEN").unwrap_or_default().is_empty()
-                    || ["SASOO_RUST_PDF_CANDIDATE", "SASOO_RUST_SYNTHETIC_REPLAY"].iter().any(|k| env::var(k).as_deref() == Ok("1"))
-                    || env::var("SASOO_ENV").as_deref() == Ok("production") {
-                    return Err(SasooError::Forbidden("Saved results require a separate authenticated development server".into()));
+                    || ["SASOO_RUST_PDF_CANDIDATE", "SASOO_RUST_SYNTHETIC_REPLAY"]
+                        .iter()
+                        .any(|k| env::var(k).as_deref() == Ok("1"))
+                    || env::var("SASOO_ENV").as_deref() == Ok("production")
+                {
+                    return Err(SasooError::Forbidden(
+                        "Saved results require a separate authenticated development server".into(),
+                    ));
                 }
                 sasoo_backend::runtime::validation_input::validate_validation_root(&root)?
-            } else { sasoo_backend::http::papers::validate_isolated_root(&root)? };
+            } else {
+                sasoo_backend::http::papers::validate_isolated_root(&root)?
+            };
             let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
             #[cfg(feature = "pdf-xberg-native")]
             let pdf_candidate = match env::var("SASOO_RUST_PDF_CANDIDATE").ok().as_deref() {
@@ -93,15 +100,26 @@ async fn run() -> Result<()> {
             let synthetic = match env::var("SASOO_RUST_SYNTHETIC_REPLAY").ok().as_deref() {
                 None | Some("0") => false,
                 Some("1") => true,
-                _ => return Err(SasooError::InvalidInput("SASOO_RUST_SYNTHETIC_REPLAY must be 0 or 1".into())),
+                _ => {
+                    return Err(SasooError::InvalidInput(
+                        "SASOO_RUST_SYNTHETIC_REPLAY must be 0 or 1".into(),
+                    ));
+                }
             };
-            if synthetic && (candidate_enabled
-                || env::var("SASOO_ENV").is_ok_and(|value| value == "production")
-                || env::var("SASOO_API_TOKEN").ok().is_none_or(|token| token.is_empty()))
+            if synthetic
+                && (candidate_enabled
+                    || env::var("SASOO_ENV").is_ok_and(|value| value == "production")
+                    || env::var("SASOO_API_TOKEN")
+                        .ok()
+                        .is_none_or(|token| token.is_empty()))
             {
                 return Err(SasooError::Forbidden("Synthetic replay requires a local API token and excludes production and PDF candidate mode".into()));
             }
-            let paper_service = if !saved_results && !synthetic && !candidate_enabled && root.join("sasoo.db").is_file() {
+            let paper_service = if !saved_results
+                && !synthetic
+                && !candidate_enabled
+                && root.join("sasoo.db").is_file()
+            {
                 Some(Arc::new(
                     sasoo_backend::http::papers::PaperService::open_isolated(&root)?,
                 ))
@@ -109,14 +127,30 @@ async fn run() -> Result<()> {
                 None
             };
             let analysis = if synthetic {
-                Some(sasoo_backend::runtime::synthetic_server::open(&root, env::current_exe()?, shutdown_rx.clone())?)
+                Some(sasoo_backend::runtime::synthetic_server::open(
+                    &root,
+                    env::current_exe()?,
+                    shutdown_rx.clone(),
+                )?)
             } else {
                 None
             };
-            let library = if saved_results { Some(Arc::new(sasoo_backend::http::library::LibraryReader::open_validation(&root)?)) } else { analysis.as_ref().map(|service| {
-                sasoo_backend::http::library::LibraryReader::with_runtime(&root, service.clone())
-                    .map(Arc::new)
-            }).transpose()? };
+            let library = if saved_results {
+                Some(Arc::new(
+                    sasoo_backend::http::library::LibraryReader::open_validation(&root)?,
+                ))
+            } else {
+                analysis
+                    .as_ref()
+                    .map(|service| {
+                        sasoo_backend::http::library::LibraryReader::with_runtime(
+                            &root,
+                            service.clone(),
+                        )
+                        .map(Arc::new)
+                    })
+                    .transpose()?
+            };
             let state = ApiState {
                 api_token: env::var("SASOO_API_TOKEN").ok(),
                 shutdown_token: env::var("SASOO_SHUTDOWN_TOKEN").ok(),
@@ -140,7 +174,9 @@ async fn run() -> Result<()> {
                 })
                 .await
                 .map_err(SasooError::Io)?;
-            if let Some(analysis) = analysis_shutdown { analysis.wait_shutdown().await?; }
+            if let Some(analysis) = analysis_shutdown {
+                analysis.wait_shutdown().await?;
+            }
             Ok(())
         }
     }

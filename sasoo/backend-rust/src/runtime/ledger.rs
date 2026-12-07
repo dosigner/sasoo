@@ -49,20 +49,38 @@ pub struct LiveBudget {
 
 impl LiveBudget {
     fn reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
-        if !spec.single_attempt || spec.provider != self.provider || spec.model != self.model || spec.service_tier.is_some()
-            || spec.max_output_tokens.is_none_or(|n| n == 0 || n > self.max_output_tokens)
-            || self.max_requests == 0 || self.max_input_tokens == 0 || self.max_output_tokens == 0
-            || self.policy_version.len() != 64 || !self.policy_version.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            || self.input_usd_per_million < Decimal::ZERO || self.output_usd_per_million < Decimal::ZERO
+        if !spec.single_attempt
+            || spec.provider != self.provider
+            || spec.model != self.model
+            || spec.service_tier.is_some()
+            || spec
+                .max_output_tokens
+                .is_none_or(|n| n == 0 || n > self.max_output_tokens)
+            || self.max_requests == 0
+            || self.max_input_tokens == 0
+            || self.max_output_tokens == 0
+            || self.policy_version.len() != 64
+            || !self
+                .policy_version
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            || self.input_usd_per_million < Decimal::ZERO
+            || self.output_usd_per_million < Decimal::ZERO
             || self.max_usd <= Decimal::ZERO
         {
-            return Err(SasooError::BudgetBlocked("Live request is outside the frozen budget policy".into()));
+            return Err(SasooError::BudgetBlocked(
+                "Live request is outside the frozen budget policy".into(),
+            ));
         }
-        let input = Decimal::from(self.max_input_tokens).checked_mul(self.input_usd_per_million)
+        let input = Decimal::from(self.max_input_tokens)
+            .checked_mul(self.input_usd_per_million)
             .ok_or_else(|| SasooError::BudgetBlocked("Input reservation overflows".into()))?;
-        let output = Decimal::from(self.max_output_tokens).checked_mul(self.output_usd_per_million)
+        let output = Decimal::from(self.max_output_tokens)
+            .checked_mul(self.output_usd_per_million)
             .ok_or_else(|| SasooError::BudgetBlocked("Output reservation overflows".into()))?;
-        input.checked_add(output).and_then(|n| n.checked_div(Decimal::from(1_000_000)))
+        input
+            .checked_add(output)
+            .and_then(|n| n.checked_div(Decimal::from(1_000_000)))
             .filter(|n| *n > Decimal::ZERO)
             .ok_or_else(|| SasooError::BudgetBlocked("Live reservation is unavailable".into()))
     }
@@ -154,14 +172,22 @@ impl Ledger {
     /// Insert, reserve, validate ownership, and dispatch in one SQLite transaction.
     /// Reservations remain charged after settlement; unknown usage is never released.
     pub fn prepare_admit_live(
-        &self, scope: &crate::types::CommitScope, owner: &str, worker_instance: Uuid,
-        spec: NewRequestSpec, budget: &LiveBudget, wire_sha256: [u8;32],
+        &self,
+        scope: &crate::types::CommitScope,
+        owner: &str,
+        worker_instance: Uuid,
+        spec: NewRequestSpec,
+        budget: &LiveBudget,
+        wire_sha256: [u8; 32],
     ) -> Result<PreparedRequest> {
         let reserve = budget.reservation(&spec)?;
         let id = LocalRequestId(Uuid::new_v4());
         let request = id.0.to_string();
         let scope_json = PublicationScope::Analysis(scope.clone());
-        let wire_hex = wire_sha256.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let wire_hex = wire_sha256
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
         let spec_json = serde_json::to_string(&json!({"scope": scope_json, "spec": &spec, "request_sha256":wire_hex,
             "reservation_usd":reserve.to_string(),"input_usd_per_million":budget.input_usd_per_million.to_string(),
             "output_usd_per_million":budget.output_usd_per_million.to_string()}))
@@ -205,24 +231,52 @@ impl Ledger {
                 params![request,format!("{:?}",policy.provider).to_ascii_lowercase(),reserve.to_string(),policy.policy_version,created]).map_err(db_sql_error)?;
             tx.commit().map_err(db_sql_error)
         })?;
-        Ok(PreparedRequest { spec: RequestSpec { id, new: spec } })
+        Ok(PreparedRequest {
+            spec: RequestSpec { id, new: spec },
+        })
     }
 
     /// Keep the original reservation and the reported usage as separate durable
     /// records. A reported excess blocks every later request in this execution.
-    pub fn settle_live_permit(&self, id: LocalRequestId, outcome: &ProviderOutcome, budget: &LiveBudget) -> Result<()> {
+    pub fn settle_live_permit(
+        &self,
+        id: LocalRequestId,
+        outcome: &ProviderOutcome,
+        budget: &LiveBudget,
+    ) -> Result<()> {
         let request = id.0.to_string();
         let state = match &outcome.usage {
             UsageState::Known(usage) => {
-                let actual = Decimal::from(usage.tokens_in).checked_mul(budget.input_usd_per_million)
-                    .and_then(|n| Decimal::from(usage.tokens_out).checked_mul(budget.output_usd_per_million).and_then(|o| n.checked_add(o)))
+                let actual = Decimal::from(usage.tokens_in)
+                    .checked_mul(budget.input_usd_per_million)
+                    .and_then(|n| {
+                        Decimal::from(usage.tokens_out)
+                            .checked_mul(budget.output_usd_per_million)
+                            .and_then(|o| n.checked_add(o))
+                    })
                     .and_then(|n| n.checked_div(Decimal::from(1_000_000)))
-                    .ok_or_else(|| SasooError::BudgetBlocked("Reported live usage cost overflows".into()))?;
-                let reserved = Decimal::from(budget.max_input_tokens).checked_mul(budget.input_usd_per_million)
-                    .and_then(|n| Decimal::from(budget.max_output_tokens).checked_mul(budget.output_usd_per_million).and_then(|o| n.checked_add(o)))
+                    .ok_or_else(|| {
+                        SasooError::BudgetBlocked("Reported live usage cost overflows".into())
+                    })?;
+                let reserved = Decimal::from(budget.max_input_tokens)
+                    .checked_mul(budget.input_usd_per_million)
+                    .and_then(|n| {
+                        Decimal::from(budget.max_output_tokens)
+                            .checked_mul(budget.output_usd_per_million)
+                            .and_then(|o| n.checked_add(o))
+                    })
                     .and_then(|n| n.checked_div(Decimal::from(1_000_000)))
-                    .ok_or_else(|| SasooError::BudgetBlocked("Live reservation overflows".into()))?;
-                if usage.tokens_in > budget.max_input_tokens || usage.tokens_out > u64::from(budget.max_output_tokens) || actual > reserved { "over_budget" } else { "settled_known" }
+                    .ok_or_else(|| {
+                        SasooError::BudgetBlocked("Live reservation overflows".into())
+                    })?;
+                if usage.tokens_in > budget.max_input_tokens
+                    || usage.tokens_out > u64::from(budget.max_output_tokens)
+                    || actual > reserved
+                {
+                    "over_budget"
+                } else {
+                    "settled_known"
+                }
             }
             _ if outcome.terminal == RequestOutcome::OutcomeUnknown => "remote_unknown",
             _ => "settled_usage_unknown",
@@ -233,7 +287,11 @@ impl Ledger {
             if changed != 1 { return Err(SasooError::Conflict("Live permit was already settled or is missing".into())); }
             Ok(())
         })?;
-        if state == "over_budget" { return Err(SasooError::BudgetBlocked("Provider reported usage above the live reservation; stop further requests".into())); }
+        if state == "over_budget" {
+            return Err(SasooError::BudgetBlocked(
+                "Provider reported usage above the live reservation; stop further requests".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -261,7 +319,13 @@ impl Ledger {
     }
 
     /// Admit a provider attempt only while the server and worker still own the run.
-    pub fn admit_analysis(&self, id: LocalRequestId, scope: &crate::types::CommitScope, owner: &str, worker_instance: Uuid) -> Result<()> {
+    pub fn admit_analysis(
+        &self,
+        id: LocalRequestId,
+        scope: &crate::types::CommitScope,
+        owner: &str,
+        worker_instance: Uuid,
+    ) -> Result<()> {
         let owner = owner.to_owned();
         let pid = std::process::id();
         let scope = scope.clone();
@@ -409,12 +473,17 @@ impl Ledger {
                 ));
             }
             if fs::read(&target)? != bytes {
-                return Err(SasooError::Conflict("Immutable spool bytes conflict".into()));
+                return Err(SasooError::Conflict(
+                    "Immutable spool bytes conflict".into(),
+                ));
             }
             return Ok(target);
         }
         let pending = self.spool_root.join(format!(".pending-{}", Uuid::new_v4()));
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&pending)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&pending)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -423,7 +492,9 @@ impl Ledger {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 if fs::read(&target)? != bytes {
                     fs::remove_file(&pending)?;
-                    return Err(SasooError::Conflict("Immutable spool bytes conflict".into()));
+                    return Err(SasooError::Conflict(
+                        "Immutable spool bytes conflict".into(),
+                    ));
                 }
             }
             Err(e) => return Err(e.into()),

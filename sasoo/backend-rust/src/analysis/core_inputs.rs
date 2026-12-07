@@ -47,7 +47,8 @@ pub fn verify_core_inputs(
             .any(|p| *p != ProviderId::OpenAi)
         || frozen.provider_roles.get("visual").is_none()
         || frozen.provider_roles.get("deep_dive").is_none()
-        || (visual_sha256.is_some() && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
+        || (visual_sha256.is_some()
+            && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
     {
         return Err(invalid());
     }
@@ -72,8 +73,18 @@ pub fn verify_core_inputs(
         build_document_context_from_text(full_text, None, "synthetic-text")
     } else {
         let pdf = &frozen.pdf_identity;
-        let options: String = pdf.options_hash.iter().map(|b| format!("{b:02x}")).collect();
-        build_document_context_from_text(full_text, Some(json!({"pdf_sha256":source_hash,"text_sha256":format!("{:x}",Sha256::digest(full_text.as_bytes())),"options_sha256":options})), &format!("{}@{}",pdf.engine,pdf.engine_revision))
+        let options: String = pdf
+            .options_hash
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        build_document_context_from_text(
+            full_text,
+            Some(
+                json!({"pdf_sha256":source_hash,"text_sha256":format!("{:x}",Sha256::digest(full_text.as_bytes())),"options_sha256":options}),
+            ),
+            &format!("{}@{}", pdf.engine, pdf.engine_revision),
+        )
     };
     let mut prior: Vec<Json> = Vec::new();
     for phase in phases {

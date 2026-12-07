@@ -89,25 +89,56 @@ impl LibraryReader {
         };
         let runtime = if validation {
             let artifacts = root.join("analysis-artifacts");
-            if artifacts.canonicalize()? != artifacts || root.join("sasoo.db").canonicalize()? != root.join("sasoo.db") {
-                return Err(SasooError::Forbidden("Saved results must stay in the validation root".into()));
+            if artifacts.canonicalize()? != artifacts
+                || root.join("sasoo.db").canonicalize()? != root.join("sasoo.db")
+            {
+                return Err(SasooError::Forbidden(
+                    "Saved results must stay in the validation root".into(),
+                ));
             }
-            Some(Arc::new(super::analysis::AnalysisService::read_saved(db.clone(), artifacts)?))
-        } else { None };
-        Ok(Self { db, root, assets, upload:false, runtime })
+            Some(Arc::new(super::analysis::AnalysisService::read_saved(
+                db.clone(),
+                artifacts,
+            )?))
+        } else {
+            None
+        };
+        Ok(Self {
+            db,
+            root,
+            assets,
+            upload: false,
+            runtime,
+        })
     }
 
-    pub fn with_runtime(root: &Path, runtime: Arc<super::analysis::AnalysisService>) -> Result<Self> {
+    pub fn with_runtime(
+        root: &Path,
+        runtime: Arc<super::analysis::AnalysisService>,
+    ) -> Result<Self> {
         let root = super::papers::validate_isolated_root(root)?;
         let db = runtime.db().clone();
         let library = root.join("library").canonicalize()?;
-        if db.access() != DbAccess::ServerOwner || db.path() != root.join("sasoo.db")
+        if db.access() != DbAccess::ServerOwner
+            || db.path() != root.join("sasoo.db")
             || library.parent() != Some(root.as_path())
         {
-            return Err(SasooError::Forbidden("Runtime library must share its isolated DB owner".into()));
+            return Err(SasooError::Forbidden(
+                "Runtime library must share its isolated DB owner".into(),
+            ));
         }
-        let assets = AssetService { db: db.clone(), search_roots: vec![library], access: AssetAccess::default() };
-        Ok(Self { db, root, assets, upload:false, runtime: Some(runtime) })
+        let assets = AssetService {
+            db: db.clone(),
+            search_roots: vec![library],
+            access: AssetAccess::default(),
+        };
+        Ok(Self {
+            db,
+            root,
+            assets,
+            upload: false,
+            runtime: Some(runtime),
+        })
     }
 
     pub(crate) fn paper_row(&self, id: PaperId) -> Result<Map<String, Value>> {
@@ -202,13 +233,25 @@ impl LibraryReader {
         let mut service = self.service();
         service.observations.insert(id, self.observation(&row)?);
         let mut dto = service.present(row)?;
-        dto.fields.insert("read_only".into(), json!(self.db.access() == DbAccess::ReadOnly));
+        dto.fields.insert(
+            "read_only".into(),
+            json!(self.db.access() == DbAccess::ReadOnly),
+        );
         if let Some(runtime) = &self.runtime {
             let status = runtime.status(PaperId(id))?;
-            dto.fields.insert("status".into(), if status["overall_status"] == "running" { json!("analyzing") } else { status["overall_status"].clone() });
-            dto.fields.insert("runtime_state".into(), status["runtime_state"].clone());
+            dto.fields.insert(
+                "status".into(),
+                if status["overall_status"] == "running" {
+                    json!("analyzing")
+                } else {
+                    status["overall_status"].clone()
+                },
+            );
+            dto.fields
+                .insert("runtime_state".into(), status["runtime_state"].clone());
             dto.fields.insert("backend_mode".into(), json!(self.mode()));
-            dto.fields.insert("generation_supported".into(), json!(false));
+            dto.fields
+                .insert("generation_supported".into(), json!(false));
             dto.fields.insert("mutation_supported".into(), json!(false));
         } else if dto.fields["status"] == "analyzing" {
             dto.fields.insert("saved_status".into(), json!("analyzing"));
@@ -226,9 +269,11 @@ impl LibraryReader {
     }
 
     pub fn papers(&self, query: PaperQuery) -> Result<Value> {
-        let (rows, total, completed, page, page_size) =
-            if self.runtime.is_some() { super::papers::runtime_snapshot_rows(&self.db, query)? }
-            else { super::papers::legacy_snapshot_rows(&self.db, query)? };
+        let (rows, total, completed, page, page_size) = if self.runtime.is_some() {
+            super::papers::runtime_snapshot_rows(&self.db, query)?
+        } else {
+            super::papers::legacy_snapshot_rows(&self.db, query)?
+        };
         let papers = rows
             .into_iter()
             .map(|row| self.present(row))
@@ -263,7 +308,9 @@ impl LibraryReader {
                 &mut secrets.gemini_unreadable,
             ),
         ] {
-            if self.runtime.is_some() { continue; }
+            if self.runtime.is_some() {
+                continue;
+            }
             let stored = rows.get(name).map(String::as_str).unwrap_or("");
             *unreadable = stored.starts_with("enc:v1:");
             if !stored.is_empty() && !stored.starts_with("enc:v1:") {
@@ -288,7 +335,9 @@ impl LibraryReader {
 
     fn agents(&self) -> Result<Value> {
         if self.runtime.is_none() {
-            return Err(SasooError::Unsupported("Agent catalog is not connected in legacy preview".into()));
+            return Err(SasooError::Unsupported(
+                "Agent catalog is not connected in legacy preview".into(),
+            ));
         }
         let mut catalogs = Vec::new();
         if self.db.access() == DbAccess::ReadOnly {
@@ -296,13 +345,19 @@ impl LibraryReader {
                 conn.query_row("SELECT config_bytes FROM runtime_executions ORDER BY created_at_ms DESC, rowid DESC LIMIT 1", [], |r| r.get::<_, Vec<u8>>(0)).optional().map_err(db_sql_error)
             })?;
             if let Some(blob) = bytes {
-                catalogs.push(serde_json::from_slice(&blob).map_err(|_| SasooError::Incomplete("Invalid saved analysis configuration".into()))?);
+                catalogs.push(serde_json::from_slice(&blob).map_err(|_| {
+                    SasooError::Incomplete("Invalid saved analysis configuration".into())
+                })?);
             }
         } else {
             let base = self.root.join("synthetic/papers");
             for entry in std::fs::read_dir(&base)? {
                 let value = read_json(&base, &entry?.path().join("config.json"))?;
-                catalogs.push(serde_json::from_value(value).map_err(|_| SasooError::Incomplete("Invalid frozen agent catalog".into()))?);
+                catalogs.push(
+                    serde_json::from_value(value).map_err(|_| {
+                        SasooError::Incomplete("Invalid frozen agent catalog".into())
+                    })?,
+                );
             }
         }
         let mut agents = BTreeMap::new();
@@ -318,13 +373,22 @@ impl LibraryReader {
 
     fn cost_summary(&self) -> Result<Value> {
         if self.runtime.is_none() {
-            return Err(SasooError::Unsupported("Runtime cost accounting is not connected".into()));
+            return Err(SasooError::Unsupported(
+                "Runtime cost accounting is not connected".into(),
+            ));
         }
         let (papers, requests): (i64, i64) = self.db.blocking_call(|conn| {
-            conn.query_row("SELECT (SELECT COUNT(*) FROM papers),(SELECT COUNT(*) FROM runtime_requests)", [], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)
+            conn.query_row(
+                "SELECT (SELECT COUNT(*) FROM papers),(SELECT COUNT(*) FROM runtime_requests)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(db_sql_error)
         })?;
         // Stage estimates are not provider bills; keep unverified requests visible.
-        Ok(json!({"accounting_state":if requests == 0 {"known_empty"} else {"unknown"},"monthly_costs":[],"per_paper_costs":[],"by_model":[],"current_month":{"month":"","cost_usd":if requests == 0 { Some(0) } else { None },"known_cost_usd":0,"unknown_cost_count":requests,"tokens_in":if requests == 0 { Some(0) } else { None },"tokens_out":if requests == 0 { Some(0) } else { None },"papers_analyzed":0},"totals":{"total_papers":papers,"total_cost_usd":if requests == 0 { Some(0) } else { None },"known_cost_usd":0,"unknown_cost_count":requests,"avg_cost_per_paper":0,"total_tokens_in":if requests == 0 { Some(0) } else { None },"total_tokens_out":if requests == 0 { Some(0) } else { None }},"efficiency":null}))
+        Ok(
+            json!({"accounting_state":if requests == 0 {"known_empty"} else {"unknown"},"monthly_costs":[],"per_paper_costs":[],"by_model":[],"current_month":{"month":"","cost_usd":if requests == 0 { Some(0) } else { None },"known_cost_usd":0,"unknown_cost_count":requests,"tokens_in":if requests == 0 { Some(0) } else { None },"tokens_out":if requests == 0 { Some(0) } else { None },"papers_analyzed":0},"totals":{"total_papers":papers,"total_cost_usd":if requests == 0 { Some(0) } else { None },"known_cost_usd":0,"unknown_cost_count":requests,"avg_cost_per_paper":0,"total_tokens_in":if requests == 0 { Some(0) } else { None },"total_tokens_out":if requests == 0 { Some(0) } else { None }},"efficiency":null}),
+        )
     }
 
     fn rows(
@@ -423,19 +487,29 @@ impl LibraryReader {
     pub fn analysis(&self, id: PaperId, resource: &str) -> Result<Value> {
         let paper = self.paper_row(id)?;
         if let Some(runtime) = &self.runtime {
-            if resource == "status" { return runtime.status(id); }
-            if resource == "results" { return runtime.results(id); }
+            if resource == "status" {
+                return runtime.status(id);
+            }
+            if resource == "results" {
+                return runtime.results(id);
+            }
             if matches!(resource, "recipe" | "synthesis" | "visualizations") {
                 let response = runtime.results(id)?;
                 if resource == "visualizations" {
-                    return Ok(json!({"paper_id":id.0,"total_count":0,"items":[],"status":"unsupported"}));
+                    return Ok(
+                        json!({"paper_id":id.0,"total_count":0,"items":[],"status":"unsupported"}),
+                    );
                 }
                 let mut current = response["current_results"][resource].clone();
                 if current.is_null() || current["skipped"] == true {
-                    return Err(SasooError::NotFound("No result for the current execution".into()));
+                    return Err(SasooError::NotFound(
+                        "No result for the current execution".into(),
+                    ));
                 }
                 if resource == "recipe" {
-                    return Ok(json!({"paper_id":id.0,"recipe":current,"model_used":null,"created_at":null}));
+                    return Ok(
+                        json!({"paper_id":id.0,"recipe":current,"model_used":null,"created_at":null}),
+                    );
                 }
                 current["paper_id"] = json!(id.0);
                 current["model_used"] = Value::Null;
@@ -762,9 +836,8 @@ pub(crate) async fn dispatch(
         Ok(Err(error)) => error_response(error),
         Err(_) => error_response(SasooError::Internal("Library reader stopped".into())),
     };
-    response.headers_mut().insert(
-        "x-sasoo-backend-mode",
-        HeaderValue::from_static(mode),
-    );
+    response
+        .headers_mut()
+        .insert("x-sasoo-backend-mode", HeaderValue::from_static(mode));
     Some(response)
 }

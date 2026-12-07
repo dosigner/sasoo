@@ -2,7 +2,10 @@
 use crate::{
     analysis::{
         graph::{AnalysisPhase, InputCoverage, StageOutput},
-        stage::{paper_type, parse_summary_json, screening_gate_decision, stage_schema, truthy, validate_summary_extensions, REVIEW_SKIP_REASON},
+        stage::{
+            REVIEW_SKIP_REASON, paper_type, parse_summary_json, screening_gate_decision,
+            stage_schema, truthy, validate_summary_extensions,
+        },
     },
     error::{Result, SasooError},
     types::{Json, StageVerdict},
@@ -36,7 +39,8 @@ fn phase_name(phase: AnalysisPhase) -> &'static str {
 /// Validate the M1 analysis core. Visualization generation is outside this scope.
 pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> Result<()> {
     use AnalysisPhase::*;
-    let missing = || SasooError::Incomplete("Required analysis core stage is missing or invalid".into());
+    let missing =
+        || SasooError::Incomplete("Required analysis core stage is missing or invalid".into());
     let required = |phase| -> Result<&StageOutput> {
         let output = outputs.get(&phase).ok_or_else(missing)?;
         if output.payload.get("phase").and_then(Json::as_str) != Some(phase_name(phase)) {
@@ -45,28 +49,47 @@ pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> 
         Ok(output)
     };
     let valid = |phase| -> Result<()> {
-        if validate_stage(phase, required(phase)?) != StageVerdict::Valid { return Err(missing()); }
+        if validate_stage(phase, required(phase)?) != StageVerdict::Valid {
+            return Err(missing());
+        }
         Ok(())
     };
-    for phase in [Screening, Citation, Visual] { valid(phase)?; }
-    let screening = required(Screening)?.payload["result"].as_str().ok_or_else(missing)?;
+    for phase in [Screening, Citation, Visual] {
+        valid(phase)?;
+    }
+    let screening = required(Screening)?.payload["result"]
+        .as_str()
+        .ok_or_else(missing)?;
     let screening_json = parse_summary_json(screening).map_err(|_| missing())?;
     for phase in [Recipe, DeepDive] {
         let output = required(phase)?;
         let (skip, reason) = screening_gate_decision(Some(screening), phase_name(phase));
-        let expected = if skip { StageVerdict::SkippedWithReason { reason } } else { StageVerdict::Valid };
-        if validate_stage(phase, output) != expected { return Err(missing()); }
+        let expected = if skip {
+            StageVerdict::SkippedWithReason { reason }
+        } else {
+            StageVerdict::Valid
+        };
+        if validate_stage(phase, output) != expected {
+            return Err(missing());
+        }
     }
     if paper_type(&screening_json) == "review" {
         if required(DeepDive)?.skip_reason.as_deref() != Some(REVIEW_SKIP_REASON)
-            || outputs.contains_key(&Synthesis) { return Err(missing()); }
+            || outputs.contains_key(&Synthesis)
+        {
+            return Err(missing());
+        }
         valid(ReviewMap)?;
     } else {
         valid(DeepDive)?;
         valid(Synthesis)?;
-        if outputs.contains_key(&ReviewMap) { return Err(missing()); }
+        if outputs.contains_key(&ReviewMap) {
+            return Err(missing());
+        }
     }
-    if outputs.contains_key(&Visualization) { return Err(missing()); }
+    if outputs.contains_key(&Visualization) {
+        return Err(missing());
+    }
     Ok(())
 }
 

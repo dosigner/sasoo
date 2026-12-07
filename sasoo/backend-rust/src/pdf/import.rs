@@ -131,7 +131,10 @@ impl PdfCandidate {
     }
 
     pub fn open_validation(root: &Path) -> Result<Self> {
-        Self::open_in(crate::runtime::validation_input::validate_validation_root(root)?, true)
+        Self::open_in(
+            crate::runtime::validation_input::validate_validation_root(root)?,
+            true,
+        )
     }
 
     fn open_in(root: PathBuf, validation: bool) -> Result<Self> {
@@ -290,7 +293,9 @@ impl PdfCandidate {
     fn check_authority(&self) -> Result<()> {
         let root = if self.validation {
             crate::runtime::validation_input::validate_validation_root(&self.root)?
-        } else { validate_isolated_root(&self.root)? };
+        } else {
+            validate_isolated_root(&self.root)?
+        };
         if self.db.access() != DbAccess::ServerOwner
             || root != self.root
             || read_bounded(&self.root.join(".sasoo-rust-pdf-candidate"), 128)?
@@ -385,16 +390,27 @@ impl PdfCandidate {
         }
     }
 
-    pub fn analysis_source(&self, id: PaperId) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
+    pub fn analysis_source(
+        &self,
+        id: PaperId,
+    ) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
         let (receipt, document) = self.load(id, None)?;
         let version = receipt.version.clone();
         let filename: String = self.db.blocking_call(move |conn| {
-            conn.query_row("SELECT filename FROM pdf_candidate_versions WHERE paper_id=?1 AND version=?2",
-                params![id.0, version], |row| row.get(0)).map_err(db_sql_error)
+            conn.query_row(
+                "SELECT filename FROM pdf_candidate_versions WHERE paper_id=?1 AND version=?2",
+                params![id.0, version],
+                |row| row.get(0),
+            )
+            .map_err(db_sql_error)
         })?;
         component(&filename)?;
         let folder = self.folder(id)?;
-        Ok((contained(&folder, &folder.join(filename))?, receipt, document))
+        Ok((
+            contained(&folder, &folder.join(filename))?,
+            receipt,
+            document,
+        ))
     }
 
     pub fn paper(&self, id: PaperId) -> Result<Value> {

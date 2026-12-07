@@ -474,11 +474,9 @@ fn database_fixture() -> (
 }
 
 fn credential_database_snapshot(path: &std::path::Path) -> serde_json::Value {
-    let conn = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
     let settings = conn
         .prepare("SELECT key,value FROM settings ORDER BY key")
         .unwrap()
@@ -566,7 +564,12 @@ fn nonowners_clear_and_settings_are_forbidden_before_file_or_key_access() {
             assert!(!lock.exists());
             let before = credential_database_snapshot(&paths.db_path);
             let updates = if clear_secret {
-                vec![(SecretUpdate::Clear { provider: ProviderId::OpenAi }, KeyEpoch(0))]
+                vec![(
+                    SecretUpdate::Clear {
+                        provider: ProviderId::OpenAi,
+                    },
+                    KeyEpoch(0),
+                )]
             } else {
                 Vec::new()
             };
@@ -587,10 +590,15 @@ fn nonowner_repository_commit_keeps_its_final_authorization_check() {
     use sasoo_backend::storage::db::{DbAccess, open_db};
     for access in [DbAccess::Worker, DbAccess::ReadOnly] {
         let (_temp, _owner, paths) = database_fixture();
-        let repository = DbCredentialRepository { db: open_db(&paths, access).unwrap() };
+        let repository = DbCredentialRepository {
+            db: open_db(&paths, access).unwrap(),
+        };
         let before = credential_database_snapshot(&paths.db_path);
         let error = repository
-            .commit_batch(Vec::new(), BTreeMap::from([("theme".into(), "dark".into())]))
+            .commit_batch(
+                Vec::new(),
+                BTreeMap::from([("theme".into(), "dark".into())]),
+            )
             .unwrap_err();
         assert!(matches!(error, SasooError::Forbidden(_)));
         assert!(before == credential_database_snapshot(&paths.db_path));

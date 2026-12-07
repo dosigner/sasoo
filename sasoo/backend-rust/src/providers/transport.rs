@@ -20,7 +20,9 @@ pub struct HttpResponse {
 }
 
 pub trait Transport: Send + Sync {
-    fn is_external(&self) -> bool { false }
+    fn is_external(&self) -> bool {
+        false
+    }
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse>>;
     fn send_stream(&self, req: HttpRequest) -> BoxFuture<'_, Result<(u16, ResponseStream)>>;
 }
@@ -43,11 +45,20 @@ impl HttpsTransport {
     }
 
     fn request(&self, req: HttpRequest) -> Result<reqwest::RequestBuilder> {
-        let allowed = req.url == super::openai::RESPONSES_URL || req.url == super::gemini::INTERACTIONS_URL
+        let allowed = req.url == super::openai::RESPONSES_URL
+            || req.url == super::gemini::INTERACTIONS_URL
             || req.url == super::gemini::UPLOAD_URL
-            || req.url.starts_with(&format!("{}?", super::gemini::UPLOAD_URL))
-            || req.url.starts_with(&format!("{}/", super::gemini::FILES_URL));
-        if !allowed { return Err(crate::error::SasooError::Forbidden("Provider URL is outside the approved API endpoints".into())); }
+            || req
+                .url
+                .starts_with(&format!("{}?", super::gemini::UPLOAD_URL))
+            || req
+                .url
+                .starts_with(&format!("{}/", super::gemini::FILES_URL));
+        if !allowed {
+            return Err(crate::error::SasooError::Forbidden(
+                "Provider URL is outside the approved API endpoints".into(),
+            ));
+        }
         let method = reqwest::Method::from_bytes(req.method.as_bytes())
             .map_err(|_| crate::error::SasooError::InvalidInput("HTTP method is invalid".into()))?;
         let mut builder = self.client.request(method, &req.url).body(req.body);
@@ -70,14 +81,20 @@ fn headers_of(map: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
 }
 
 impl Transport for HttpsTransport {
-    fn is_external(&self) -> bool { true }
+    fn is_external(&self) -> bool {
+        true
+    }
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse>> {
         Box::pin(async move {
             let response = self.request(req)?.send().await.map_err(transport_error)?;
             let status = response.status().as_u16();
             let headers = headers_of(response.headers());
             let body = response.bytes().await.map_err(transport_error)?.to_vec();
-            Ok(HttpResponse { status, headers, body })
+            Ok(HttpResponse {
+                status,
+                headers,
+                body,
+            })
         })
     }
 

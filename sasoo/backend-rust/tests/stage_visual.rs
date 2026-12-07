@@ -12,7 +12,11 @@ async fn visual_matches_python_requests_and_rows() {
     assert!(cases.len() >= 13);
     for case in cases {
         assert!(case["error"].is_null(), "{}", case["name"]);
-        let ctx = context("visual", provider_of(case["provider"].as_str().unwrap()), &case["choice"]);
+        let ctx = context(
+            "visual",
+            provider_of(case["provider"].as_str().unwrap()),
+            &case["choice"],
+        );
         let gateway = OracleGateway::new(case);
         let (source, pdf_sha256) = source_of(&case["source"]);
         let snap = case["snapshot"].as_array().unwrap();
@@ -29,7 +33,10 @@ async fn visual_matches_python_requests_and_rows() {
             single_attempt: false,
             max_output_tokens: None,
         };
-        let out = executor.run(&ctx, &gateway, &input(AnalysisPhase::Visual)).await.unwrap();
+        let out = executor
+            .run(&ctx, &gateway, &input(AnalysisPhase::Visual))
+            .await
+            .unwrap();
         gateway.finished();
         assert_eq!(out.payload, case["rows"][0], "{} row", case["name"]);
     }

@@ -113,20 +113,36 @@ pub struct Number {
 
 impl Number {
     fn new(mantissa: &str, exponent: Option<&str>) -> Self {
-        let (negative, body) = mantissa.strip_prefix('-').map_or((false, mantissa), |b| (true, b));
+        let (negative, body) = mantissa
+            .strip_prefix('-')
+            .map_or((false, mantissa), |b| (true, b));
         let (int, frac) = body.split_once('.').unwrap_or((body, ""));
         // shortcut: exponents beyond i128 saturate; Python keeps them exact.
-        let exp: i128 = exponent.map_or(0, |e| e.parse().unwrap_or(if e.starts_with('-') { i128::MIN / 2 } else { i128::MAX / 2 }));
+        let exp: i128 = exponent.map_or(0, |e| {
+            e.parse().unwrap_or(if e.starts_with('-') {
+                i128::MIN / 2
+            } else {
+                i128::MAX / 2
+            })
+        });
         let mut digits: String = format!("{int}{frac}").trim_start_matches('0').to_owned();
         let mut exponent = exp - frac.len() as i128;
         if digits.is_empty() {
-            return Self { negative: false, digits: "0".into(), exponent: 0 };
+            return Self {
+                negative: false,
+                digits: "0".into(),
+                exponent: 0,
+            };
         }
         while digits.ends_with('0') {
             digits.pop();
             exponent += 1;
         }
-        Self { negative, digits, exponent }
+        Self {
+            negative,
+            digits,
+            exponent,
+        }
     }
 }
 
@@ -135,11 +151,17 @@ fn is_digit(c: Option<&char>) -> bool {
 }
 
 fn digits_from(s: &[char], i: usize) -> usize {
-    s[i.min(s.len())..].iter().take_while(|c| c.is_ascii_digit()).count()
+    s[i.min(s.len())..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count()
 }
 
 fn spaces_from(s: &[char], i: usize) -> usize {
-    s[i.min(s.len())..].iter().take_while(|c| is_py_space(**c)).count()
+    s[i.min(s.len())..]
+        .iter()
+        .take_while(|c| is_py_space(**c))
+        .count()
 }
 
 /// `(?!\.?\d)` at `i`.
@@ -164,7 +186,9 @@ fn exponents(s: &[char], m: usize) -> Vec<(usize, Option<String>)> {
         }
     }
     let mut k = m + spaces_from(s, m);
-    if s.get(k).is_some_and(|c| matches!(c, '×' | 'x' | '*' | '·' | '⋅')) {
+    if s.get(k)
+        .is_some_and(|c| matches!(c, '×' | 'x' | '*' | '·' | '⋅'))
+    {
         k += 1;
         k += spaces_from(s, k);
         if s.get(k) == Some(&'1') && s.get(k + 1) == Some(&'0') {

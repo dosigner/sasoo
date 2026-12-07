@@ -234,7 +234,9 @@ pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
         .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
     // A Rust owner lock cannot attest that the legacy Python owner has stopped.
     if std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
-        .ok().as_deref() != Some(ISOLATION_MARKER)
+        .ok()
+        .as_deref()
+        != Some(ISOLATION_MARKER)
         && crate::runtime::validation_input::validate_validation_root(root).is_err()
     {
         return Err(SasooError::Forbidden("Backup/migration requires an isolated synthetic or validation root; live roots need frozen-writes evidence".into()));
@@ -421,17 +423,24 @@ pub fn migrate_pdf_candidate(db: &Db, receipt: &BackupReceipt) -> Result<()> {
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
     {
-        return Err(SasooError::Conflict("PDF backup receipt no longer matches".into()));
+        return Err(SasooError::Conflict(
+            "PDF backup receipt no longer matches".into(),
+        ));
     }
     let content = receipt.source_content_sha256;
     let schema = receipt.source_schema_sha256;
     db.blocking_call(move |conn| {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
         if content_hash(&tx)? != content || schema_hash(&tx)? != schema {
-            return Err(SasooError::Conflict("Database changed after the PDF backup".into()));
+            return Err(SasooError::Conflict(
+                "Database changed after the PDF backup".into(),
+            ));
         }
         crate::http::papers::ensure_idle(&tx)?;
-        tx.execute_batch(include_str!("../../migrations/pdf_candidate.sql")).map_err(db_sql_error)?;
+        tx.execute_batch(include_str!("../../migrations/pdf_candidate.sql"))
+            .map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
     })
 }
@@ -442,17 +451,24 @@ pub fn migrate_pdf_process(db: &Db, receipt: &BackupReceipt) -> Result<()> {
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
     {
-        return Err(SasooError::Conflict("PDF backup receipt no longer matches".into()));
+        return Err(SasooError::Conflict(
+            "PDF backup receipt no longer matches".into(),
+        ));
     }
     let content = receipt.source_content_sha256;
     let schema = receipt.source_schema_sha256;
     db.blocking_call(move |conn| {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
         if content_hash(&tx)? != content || schema_hash(&tx)? != schema {
-            return Err(SasooError::Conflict("Database changed after the PDF backup".into()));
+            return Err(SasooError::Conflict(
+                "Database changed after the PDF backup".into(),
+            ));
         }
         crate::http::papers::ensure_idle(&tx)?;
-        tx.execute_batch(include_str!("../../migrations/pdf_process.sql")).map_err(db_sql_error)?;
+        tx.execute_batch(include_str!("../../migrations/pdf_process.sql"))
+            .map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
     })
 }

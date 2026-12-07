@@ -85,7 +85,9 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
                         "A provider file reference cannot cross providers".into(),
                     ));
                 }
-                content.push(json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}));
+                content.push(
+                    json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}),
+                );
             }
             InputPart::Pdf(PdfPart::Inline { .. }) => {
                 return Err(SasooError::InvalidInput(
@@ -99,7 +101,12 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
 }
 
 /// Port of `_response_metadata` (call path, completed=False) plus the SDK `output_text`.
-pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMillis) -> ProviderOutcome {
+pub fn parse_response(
+    model: &str,
+    status: u16,
+    body: &[u8],
+    received_at: UtcMillis,
+) -> ProviderOutcome {
     if !(200..300).contains(&status) {
         return http_error_outcome(status, body, received_at);
     }
@@ -121,7 +128,10 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
         _ => Json::Null,
     };
     let incomplete = !usage_complete
-        || matches!(status_value.as_str(), Some("incomplete" | "failed" | "cancelled"));
+        || matches!(
+            status_value.as_str(),
+            Some("incomplete" | "failed" | "cancelled")
+        );
     let result = json!({
         "text": output_text(&interaction),
         "model": model,
@@ -196,7 +206,9 @@ pub async fn upload_pdf(
 ) -> Result<ProviderFileRef> {
     let data = std::fs::read(path)?;
     if Sha256::digest(&data).as_slice() != source_sha256.as_slice() {
-        return Err(SasooError::Conflict("PDF bytes differ from the source identity".into()));
+        return Err(SasooError::Conflict(
+            "PDF bytes differ from the source identity".into(),
+        ));
     }
     let name = path
         .file_name()
@@ -208,8 +220,14 @@ pub async fn upload_pdf(
             ("content-type".to_owned(), "application/json".to_owned()),
             ("x-goog-upload-protocol".to_owned(), "resumable".to_owned()),
             ("x-goog-upload-command".to_owned(), command.to_owned()),
-            ("x-goog-upload-header-content-length".to_owned(), size.clone()),
-            ("x-goog-upload-header-content-type".to_owned(), "application/pdf".to_owned()),
+            (
+                "x-goog-upload-header-content-length".to_owned(),
+                size.clone(),
+            ),
+            (
+                "x-goog-upload-header-content-type".to_owned(),
+                "application/pdf".to_owned(),
+            ),
         ]
     };
     let mut start_headers = common("start");
@@ -227,9 +245,13 @@ pub async fn upload_pdf(
         .await?;
     let upload_url = header(&start.headers, "x-goog-upload-url")
         .filter(|_| (200..300).contains(&start.status))
-        .ok_or_else(|| SasooError::Incomplete(format!("Gemini upload start failed: HTTP {}", start.status)))?;
+        .ok_or_else(|| {
+            SasooError::Incomplete(format!("Gemini upload start failed: HTTP {}", start.status))
+        })?;
     if !upload_url.starts_with(UPLOAD_URL) {
-        return Err(SasooError::Forbidden("Gemini upload URL leaves the upload endpoint".into()));
+        return Err(SasooError::Forbidden(
+            "Gemini upload URL leaves the upload endpoint".into(),
+        ));
     }
     let mut finish_headers = common("upload, finalize");
     finish_headers.push(("x-goog-upload-offset".into(), "0".into()));
@@ -245,7 +267,9 @@ pub async fn upload_pdf(
         .ok()
         .filter(|_| (200..300).contains(&finish.status))
         .and_then(|v| v.get("file")?.get("uri")?.as_str().map(str::to_owned))
-        .ok_or_else(|| SasooError::Incomplete(format!("Gemini upload failed: HTTP {}", finish.status)))?;
+        .ok_or_else(|| {
+            SasooError::Incomplete(format!("Gemini upload failed: HTTP {}", finish.status))
+        })?;
     Ok(ProviderFileRef {
         provider: ProviderId::Gemini,
         uri,
@@ -257,29 +281,60 @@ pub async fn upload_pdf(
 /// Check file readiness with a caller-frozen poll limit. Each GET is an
 /// external request and must be counted in the approved validation manifest.
 pub async fn poll_pdf_ready(
-    name: &str, max_polls: u32, interval: Duration,
-    transport: &dyn Transport, api_key: &SecretString,
+    name: &str,
+    max_polls: u32,
+    interval: Duration,
+    transport: &dyn Transport,
+    api_key: &SecretString,
 ) -> Result<()> {
-    let id = name.strip_prefix("files/").ok_or_else(|| SasooError::InvalidInput("Gemini file name is invalid".into()))?;
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') || max_polls == 0 {
-        return Err(SasooError::InvalidInput("Gemini file poll name or limit is invalid".into()));
+    let id = name
+        .strip_prefix("files/")
+        .ok_or_else(|| SasooError::InvalidInput("Gemini file name is invalid".into()))?;
+    if id.is_empty()
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || max_polls == 0
+    {
+        return Err(SasooError::InvalidInput(
+            "Gemini file poll name or limit is invalid".into(),
+        ));
     }
     for poll in 0..max_polls {
-        let response = transport.send(HttpRequest {
-            method: "GET".into(), url: format!("{FILES_URL}/{id}"),
-            headers: vec![("x-goog-api-key".into(), api_key.expose_secret().to_owned())], body: vec![],
-        }).await?;
+        let response = transport
+            .send(HttpRequest {
+                method: "GET".into(),
+                url: format!("{FILES_URL}/{id}"),
+                headers: vec![("x-goog-api-key".into(), api_key.expose_secret().to_owned())],
+                body: vec![],
+            })
+            .await?;
         if !(200..300).contains(&response.status) {
-            return Err(SasooError::Incomplete(format!("Gemini file status failed: HTTP {}", response.status)));
+            return Err(SasooError::Incomplete(format!(
+                "Gemini file status failed: HTTP {}",
+                response.status
+            )));
         }
         let body: Json = serde_json::from_slice(&response.body)
             .map_err(|_| SasooError::Incomplete("Gemini file status is invalid".into()))?;
         match body.get("state").and_then(Json::as_str) {
             Some("ACTIVE") => return Ok(()),
             Some("PROCESSING") if poll + 1 < max_polls => tokio::time::sleep(interval).await,
-            Some("PROCESSING") => return Err(SasooError::Incomplete("Gemini file poll limit reached".into())),
-            Some("FAILED") => return Err(SasooError::Incomplete("Gemini file processing failed".into())),
-            _ => return Err(SasooError::Incomplete("Gemini file state is unknown".into())),
+            Some("PROCESSING") => {
+                return Err(SasooError::Incomplete(
+                    "Gemini file poll limit reached".into(),
+                ));
+            }
+            Some("FAILED") => {
+                return Err(SasooError::Incomplete(
+                    "Gemini file processing failed".into(),
+                ));
+            }
+            _ => {
+                return Err(SasooError::Incomplete(
+                    "Gemini file state is unknown".into(),
+                ));
+            }
         }
     }
     unreachable!()

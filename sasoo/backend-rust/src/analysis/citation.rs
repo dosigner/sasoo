@@ -11,8 +11,8 @@ use crate::{
         prompts::python_json_bytes,
         schemas::legacy_schema,
         screening::stage::{
-            call, choice, clean_llm_json, python_dumps, python_loads, result_cost, result_cost_or_mark, result_row,
-            stage_output, truthy,
+            call, choice, clean_llm_json, python_dumps, python_loads, result_cost,
+            result_cost_or_mark, result_row, stage_output, truthy,
         },
     },
     error::{Result, SasooError},
@@ -60,7 +60,9 @@ fn py_str(value: Option<&Json>) -> String {
 
 /// `_norm_ref_id`. shortcut: only ASCII leading digits are normalised (Python `\d` is Unicode).
 pub fn norm_ref_id(raw: &str) -> String {
-    let mut s = py_strip(raw).to_lowercase().replace(['[', ']', '(', ')', '#'], "");
+    let mut s = py_strip(raw)
+        .to_lowercase()
+        .replace(['[', ']', '(', ')', '#'], "");
     if s.starts_with("ref") {
         s.drain(..3);
     }
@@ -70,20 +72,31 @@ pub fn norm_ref_id(raw: &str) -> String {
         return s.to_owned();
     }
     let trimmed = digits.trim_start_matches('0');
-    if trimmed.is_empty() { "0".into() } else { trimmed.to_owned() }
+    if trimmed.is_empty() {
+        "0".into()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 /// `_select_citation_top_refs`.
 pub fn select_top_refs(local: &Json) -> Vec<Json> {
     let top = local["top_cited"].as_array().cloned().unwrap_or_default();
     let labels = |r: &Json| -> Vec<String> {
-        r.get("section_counts").and_then(Json::as_object).map(|m| m.keys().cloned().collect()).unwrap_or_default()
+        r.get("section_counts")
+            .and_then(Json::as_object)
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default()
     };
     if !top.iter().any(|r| labels(r).iter().any(|s| !s.is_empty())) {
         return top.into_iter().take(TOP_N).collect();
     }
     top.into_iter()
-        .filter(|r| labels(r).iter().any(|s| !BACKGROUND_SECTIONS.contains(&s.as_str())))
+        .filter(|r| {
+            labels(r)
+                .iter()
+                .any(|s| !BACKGROUND_SECTIONS.contains(&s.as_str()))
+        })
         .take(TOP_N)
         .collect()
 }
@@ -119,7 +132,8 @@ pub fn citation_cache_key(local: &Json, body: &str) -> Result<String> {
 }
 
 fn sorted_dumps(value: &Json) -> Result<String> {
-    String::from_utf8(python_json_bytes(value, false)?).map_err(|_| SasooError::Internal("JSON is not UTF-8".into()))
+    String::from_utf8(python_json_bytes(value, false)?)
+        .map_err(|_| SasooError::Internal("JSON is not UTF-8".into()))
 }
 
 pub fn citation_prompt(local: &Json, top_refs: &[Json], body: &str) -> String {
@@ -137,7 +151,10 @@ pub fn citation_prompt(local: &Json, top_refs: &[Json], body: &str) -> String {
                         if sentence.is_empty() {
                             String::new()
                         } else {
-                            format!("[{}] {sentence}", if sec.is_empty() { "위치미상" } else { sec })
+                            format!(
+                                "[{}] {sentence}",
+                                if sec.is_empty() { "위치미상" } else { sec }
+                            )
                         }
                     })
                     .filter(|p| !p.is_empty())
@@ -200,12 +217,26 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
         Some("boolean") => value.is_boolean(),
         _ => true,
     };
-    let enum_ok = schema.get("enum").and_then(Json::as_array).is_none_or(|e| e.contains(value));
-    let required_ok = schema.get("required").and_then(Json::as_array).is_none_or(|keys| {
-        value.as_object().is_none_or(|o| keys.iter().all(|k| k.as_str().is_some_and(|k| o.contains_key(k))))
-    });
-    let props_ok = match (value.as_object(), schema.get("properties").and_then(Json::as_object)) {
-        (Some(o), Some(props)) => props.iter().all(|(k, s)| o.get(k).is_none_or(|v| schema_valid(v, s))),
+    let enum_ok = schema
+        .get("enum")
+        .and_then(Json::as_array)
+        .is_none_or(|e| e.contains(value));
+    let required_ok = schema
+        .get("required")
+        .and_then(Json::as_array)
+        .is_none_or(|keys| {
+            value.as_object().is_none_or(|o| {
+                keys.iter()
+                    .all(|k| k.as_str().is_some_and(|k| o.contains_key(k)))
+            })
+        });
+    let props_ok = match (
+        value.as_object(),
+        schema.get("properties").and_then(Json::as_object),
+    ) {
+        (Some(o), Some(props)) => props
+            .iter()
+            .all(|(k, s)| o.get(k).is_none_or(|v| schema_valid(v, s))),
         _ => true,
     };
     let items_ok = match (value.as_array(), schema.get("items")) {
@@ -220,7 +251,12 @@ pub fn py_json_loads(text: &str) -> std::result::Result<Json, String> {
     let chars: Vec<char> = text.chars().collect();
     let fail = |msg: &str, pos: usize| {
         let line = chars[..pos].iter().filter(|c| **c == '\n').count() + 1;
-        let col = pos - chars[..pos].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1) + 1;
+        let col = pos
+            - chars[..pos]
+                .iter()
+                .rposition(|c| *c == '\n')
+                .map_or(0, |i| i + 1)
+            + 1;
         format!("{msg}: line {line} column {col} (char {pos})")
     };
     if chars.first() == Some(&'\u{feff}') {
@@ -256,7 +292,9 @@ impl PyScanner<'_> {
     }
 
     fn literal(&self, i: usize, word: &str) -> bool {
-        word.chars().enumerate().all(|(k, c)| self.at(i + k) == Some(c))
+        word.chars()
+            .enumerate()
+            .all(|(k, c)| self.at(i + k) == Some(c))
     }
 
     fn value(&self, i: usize) -> ScanResult {
@@ -319,7 +357,9 @@ impl PyScanner<'_> {
                 None => return Err(("Unterminated string starting at", begin)),
                 Some('"') => return Ok(i + 1),
                 Some('\\') => {
-                    let Some(c) = self.at(i + 1) else { return Err(("Unterminated string starting at", begin)) };
+                    let Some(c) = self.at(i + 1) else {
+                        return Err(("Unterminated string starting at", begin));
+                    };
                     if c != 'u' {
                         if !"\"\\/bfnrt".contains(c) {
                             return Err(("Invalid \\escape", i));
@@ -328,13 +368,16 @@ impl PyScanner<'_> {
                         continue;
                     }
                     let hex = |from: usize| -> Option<u32> {
-                        (from..from + 4).try_fold(0, |acc, k| self.at(k)?.to_digit(16).map(|d| acc * 16 + d))
+                        (from..from + 4)
+                            .try_fold(0, |acc, k| self.at(k)?.to_digit(16).map(|d| acc * 16 + d))
                     };
                     let u = i + 1;
                     if u + 5 >= self.s.len() {
                         return Err(("Invalid \\uXXXX escape", u));
                     }
-                    let Some(code) = hex(u + 1) else { return Err(("Invalid \\uXXXX escape", u)) };
+                    let Some(code) = hex(u + 1) else {
+                        return Err(("Invalid \\uXXXX escape", u));
+                    };
                     i = u + 5;
                     if (0xd800..0xdc00).contains(&code)
                         && i + 6 < self.s.len()
@@ -403,11 +446,19 @@ impl PyScanner<'_> {
 
 fn status_unfinished(result: &Json) -> bool {
     result.get("incomplete").is_some_and(truthy)
-        || matches!(result.get("response_status").and_then(Json::as_str), Some("incomplete" | "failed" | "cancelled"))
+        || matches!(
+            result.get("response_status").and_then(Json::as_str),
+            Some("incomplete" | "failed" | "cancelled")
+        )
 }
 
 /// The `try` body of `_run_citation` after the call: validate and merge into `local`.
-fn interpret(result: &Json, at: i64, schema: &Json, local: &mut Json) -> std::result::Result<Option<f64>, String> {
+fn interpret(
+    result: &Json,
+    at: i64,
+    schema: &Json,
+    local: &mut Json,
+) -> std::result::Result<Option<f64>, String> {
     let cost = result_cost(result, at).map_err(|e| e.to_string())?;
     if status_unfinished(result) {
         return Err(UNFINISHED.into());
@@ -417,11 +468,21 @@ fn interpret(result: &Json, at: i64, schema: &Json, local: &mut Json) -> std::re
         return Err(INVALID.into());
     }
     let mut first_by_norm: Map<String, Json> = Map::new();
-    for (index, tc) in local["top_cited"].as_array().into_iter().flatten().enumerate() {
-        first_by_norm.entry(norm_ref_id(&py_str(tc.get("ref_id")))).or_insert(json!(index));
+    for (index, tc) in local["top_cited"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        first_by_norm
+            .entry(norm_ref_id(&py_str(tc.get("ref_id"))))
+            .or_insert(json!(index));
     }
     for ra in data["ref_analyses"].as_array().into_iter().flatten() {
-        let Some(index) = first_by_norm.get(&norm_ref_id(&text_of(ra.get("ref_id")))).and_then(Json::as_u64) else {
+        let Some(index) = first_by_norm
+            .get(&norm_ref_id(&text_of(ra.get("ref_id"))))
+            .and_then(Json::as_u64)
+        else {
             continue;
         };
         let tc = &mut local["top_cited"][index as usize];
@@ -463,10 +524,15 @@ impl PhaseExecutor for CitationExecutor {
                 let schema = legacy_schema("citation")?;
                 let spec = NewRequestSpec {
                     provider: choice.provider,
-                    single_attempt: ctx.snapshot.snapshot().limits.get("single_attempt") == Some(&1),
+                    single_attempt: ctx.snapshot.snapshot().limits.get("single_attempt")
+                        == Some(&1),
                     model: choice.model.clone(),
                     input: ProviderInput {
-                        parts: vec![InputPart::Text(citation_prompt(&local, &top_refs, &self.citation_body))],
+                        parts: vec![InputPart::Text(citation_prompt(
+                            &local,
+                            &top_refs,
+                            &self.citation_body,
+                        ))],
                     },
                     instructions: None,
                     schema: Some(schema.clone()),
@@ -492,21 +558,39 @@ impl PhaseExecutor for CitationExecutor {
                     Err(message) => Err(message.clone()),
                 };
                 match (outcome, called) {
-                    (Ok(cost), Ok((result, _))) => (result["model"].clone(), result["tokens_in"].clone(), result["tokens_out"].clone(), cost),
+                    (Ok(cost), Ok((result, _))) => (
+                        result["model"].clone(),
+                        result["tokens_in"].clone(),
+                        result["tokens_out"].clone(),
+                        cost,
+                    ),
                     (Err(message), called) => {
                         local["interpretation_status"] = json!("failed");
-                        local["summary"] = json!(format!("LLM 분석 실패 ({message}). 로컬 파싱 결과만 제공됩니다."));
+                        local["summary"] = json!(format!(
+                            "LLM 분석 실패 ({message}). 로컬 파싱 결과만 제공됩니다."
+                        ));
                         local["error"] = json!(format!("citation LLM 분석 실패: {message}"));
                         match called {
                             Ok((mut result, at)) => {
-                                let usage: Map<String, Json> = ["tokens_in", "tokens_out", "usage_complete"]
-                                    .iter()
-                                    .map(|k| ((*k).to_owned(), result.get(*k).cloned().unwrap_or(Json::Null)))
-                                    .collect();
+                                let usage: Map<String, Json> =
+                                    ["tokens_in", "tokens_out", "usage_complete"]
+                                        .iter()
+                                        .map(|k| {
+                                            (
+                                                (*k).to_owned(),
+                                                result.get(*k).cloned().unwrap_or(Json::Null),
+                                            )
+                                        })
+                                        .collect();
                                 local["_raw"] = result["raw_text"].clone();
                                 local["_usage"] = Value::Object(usage);
                                 let cost = result_cost_or_mark(&mut result, at);
-                                (result["model"].clone(), result.get("tokens_in").cloned().unwrap_or(Json::Null), result.get("tokens_out").cloned().unwrap_or(Json::Null), cost)
+                                (
+                                    result["model"].clone(),
+                                    result.get("tokens_in").cloned().unwrap_or(Json::Null),
+                                    result.get("tokens_out").cloned().unwrap_or(Json::Null),
+                                    cost,
+                                )
                             }
                             Err(_) => (Json::Null, Json::Null, Json::Null, None),
                         }
@@ -525,7 +609,11 @@ impl PhaseExecutor for CitationExecutor {
             } else {
                 citation_cache_key(&local, &self.citation_body)?
             };
-            let model_used = if truthy(&model_used) { model_used } else { json!("local") };
+            let model_used = if truthy(&model_used) {
+                model_used
+            } else {
+                json!("local")
+            };
             let stored = json!({
                 "text": python_dumps(&local, false),
                 "model": model_used,
@@ -544,7 +632,14 @@ mod tests {
 
     #[test]
     fn norm_ref_id_matches_python_examples() {
-        for (raw, want) in [("[52] Zhiqi Li et al. (2025)", "52"), ("ref 6", "6"), ("#007", "7"), ("(9)", "9"), (" Smith ", "smith"), ("", "")] {
+        for (raw, want) in [
+            ("[52] Zhiqi Li et al. (2025)", "52"),
+            ("ref 6", "6"),
+            ("#007", "7"),
+            ("(9)", "9"),
+            (" Smith ", "smith"),
+            ("", ""),
+        ] {
             assert_eq!(norm_ref_id(raw), want, "{raw}");
         }
     }

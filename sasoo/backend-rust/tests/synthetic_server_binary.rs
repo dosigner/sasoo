@@ -353,7 +353,10 @@ async fn full_server_fixture(root: &Path) {
 #[tokio::test]
 #[ignore = "Manual React validation: exports a synthetic-only root without starting a server"]
 async fn export_react_validation_fixture() {
-    let temp = tempfile::Builder::new().prefix("sasoo-react-synthetic-").tempdir().unwrap();
+    let temp = tempfile::Builder::new()
+        .prefix("sasoo-react-synthetic-")
+        .tempdir()
+        .unwrap();
     full_server_fixture(temp.path()).await;
     let root = temp.keep();
     println!("REACT_VALIDATION_ROOT={}", root.display());
@@ -673,38 +676,97 @@ async fn binary_cancels_only_the_observed_queued_execution_without_a_child() {
     ready(&mut server, &client, &base).await;
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let blocker = Uuid::new_v4().to_string();
-    conn.execute("INSERT INTO papers(id,title,folder_name,status) VALUES(2,'blocker','blocker','analyzing')", []).unwrap();
+    conn.execute(
+        "INSERT INTO papers(id,title,folder_name,status) VALUES(2,'blocker','blocker','analyzing')",
+        [],
+    )
+    .unwrap();
     conn.execute("INSERT INTO runtime_paper_epochs(paper_id,paper_epoch,source_sha256,current_execution_id) VALUES(2,1,zeroblob(32),?1)", [&blocker]).unwrap();
     conn.execute("INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,created_at_ms) VALUES(?1,2,1,zeroblob(32),'fixture',x'00',zeroblob(32),0,'needs_reconciliation',1)", [&blocker]).unwrap();
     drop(conn);
     let url = format!("{base}/api/analysis/1");
-    let accepted: Value = client.post(format!("{url}/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let accepted: Value = client
+        .post(format!("{url}/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let execution = accepted["execution_id"].as_str().unwrap();
-    let status: Value = client.get(format!("{url}/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let status: Value = client
+        .get(format!("{url}/status"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(status["execution_id"], execution);
     assert_eq!(status["runtime_state"], "queued");
-    let stale = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":Uuid::new_v4()})).send().await.unwrap();
+    let stale = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":Uuid::new_v4()}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(stale.status(), 409);
-    let cancel = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":execution})).send().await.unwrap();
+    let cancel = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":execution}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(cancel.status(), 200);
     let cancelled: Value = cancel.json().await.unwrap();
     assert_eq!(cancelled["runtime_state"], "cancelled");
     assert_eq!(cancelled["cancel_requested"], true);
-    let repeat: Value = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":execution})).send().await.unwrap().json().await.unwrap();
+    let repeat: Value = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":execution}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(repeat, cancelled);
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let (attempts, requests): (i64, i64) = conn.query_row("SELECT (SELECT COUNT(*) FROM runtime_attempts WHERE execution_id=?1),(SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1)", [execution], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!((attempts, requests), (0, 0));
     drop(conn);
-    let new: Value = client.post(format!("{url}/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let new: Value = client
+        .post(format!("{url}/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_ne!(new["execution_id"], execution);
-    let stale = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":execution})).send().await.unwrap();
+    let stale = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":execution}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(stale.status(), 409);
-    let current: Value = client.get(format!("{url}/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let current: Value = client
+        .get(format!("{url}/status"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(current["execution_id"], new["execution_id"]);
     assert_eq!(current["runtime_state"], "queued");
 }
@@ -723,7 +785,15 @@ async fn binary_cancels_owned_worker_after_dispatch_and_keeps_unknown_outcome() 
     let client = reqwest::Client::new();
     ready(&mut server, &client, &base).await;
     let url = format!("{base}/api/analysis/1");
-    let accepted: Value = client.post(format!("{url}/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let accepted: Value = client
+        .post(format!("{url}/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let execution = accepted["execution_id"].as_str().unwrap().to_owned();
     let pid = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -733,33 +803,78 @@ async fn binary_cancels_owned_worker_after_dispatch_and_keeps_unknown_outcome() 
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }).await.expect("worker did not dispatch the fake request");
-    let cancel = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":execution})).send().await.unwrap();
+    let cancel = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":execution}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(cancel.status(), 200);
     let cancelling: Value = cancel.json().await.unwrap();
     assert_eq!(cancelling["runtime_state"], "cancelling");
     let status = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let status: Value = client.get(format!("{url}/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
-            if matches!(status["runtime_state"].as_str(), Some("cancelled" | "needs_reconciliation")) { break status; }
+            let status: Value = client
+                .get(format!("{url}/status"))
+                .bearer_auth("synthetic-token")
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if matches!(
+                status["runtime_state"].as_str(),
+                Some("cancelled" | "needs_reconciliation")
+            ) {
+                break status;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.expect("worker did not settle after cancellation");
+    })
+    .await
+    .expect("worker did not settle after cancellation");
     assert_eq!(status["execution_id"], execution);
     assert_eq!(status["runtime_state"], "needs_reconciliation");
     assert_eq!(status["usage_unknown"], true);
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let (request_count, unknown_count, latest_count): (i64, i64, i64) = conn.query_row("SELECT (SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1),(SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1 AND state IN ('outcome_unknown','recovery_unknown')),(SELECT COUNT(*) FROM runtime_latest WHERE paper_id=1)", [&execution], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
     assert_eq!((request_count, unknown_count, latest_count), (1, 1, 0));
-    let alive = Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success();
-    assert!(!alive, "owned worker must exit before the runtime leaves cancelling");
-    let shutdown = client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap();
+    let alive = Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(
+        !alive,
+        "owned worker must exit before the runtime leaves cancelling"
+    );
+    let shutdown = client
+        .post(format!("{base}/shutdown"))
+        .bearer_auth("synthetic-token")
+        .header("x-shutdown-token", "synthetic-shutdown")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(shutdown.status(), 200);
     tokio::time::timeout(Duration::from_secs(5), async {
-        while server.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("server did not shut down");
-    assert_eq!(conn.query_row("SELECT quiescing FROM runtime_server_state WHERE singleton=1", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        while server.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server did not shut down");
+    assert_eq!(
+        conn.query_row(
+            "SELECT quiescing FROM runtime_server_state WHERE singleton=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
 }
 
 #[cfg(unix)]
@@ -776,7 +891,15 @@ async fn binary_restarts_after_worker_kill_and_replays_durable_outcome_without_d
     let client = reqwest::Client::new();
     ready(&mut server, &client, &base).await;
     let url = format!("{base}/api/analysis/1");
-    let accepted: Value = client.post(format!("{url}/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let accepted: Value = client
+        .post(format!("{url}/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let execution = accepted["execution_id"].as_str().unwrap().to_owned();
     let pid = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -789,55 +912,115 @@ async fn binary_restarts_after_worker_kill_and_replays_durable_outcome_without_d
     let lock = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
-        while fs::read_dir(root.join("replay-spool")).unwrap().filter_map(std::result::Result::ok)
-            .all(|entry| !entry.file_name().to_string_lossy().ends_with(".json")) {
+        while fs::read_dir(root.join("replay-spool"))
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .all(|entry| !entry.file_name().to_string_lossy().ends_with(".json"))
+        {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.expect("worker did not durably spool the fake response");
+    })
+    .await
+    .expect("worker did not durably spool the fake response");
     let in_flight: (String, i64) = lock.query_row("SELECT r.state,(SELECT COUNT(*) FROM runtime_usage_events WHERE request_id=r.request_id) FROM runtime_requests r WHERE r.execution_id=?1", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(in_flight, ("dispatched".into(), 0));
-    assert!(Command::new("kill").args(["-KILL", &pid.to_string()]).status().unwrap().success());
+    assert!(
+        Command::new("kill")
+            .args(["-KILL", &pid.to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
     lock.execute_batch("COMMIT").unwrap();
     let state = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
-            let state: String = conn.query_row("SELECT state FROM runtime_executions WHERE execution_id=?1", [&execution], |r| r.get(0)).unwrap();
-            if state != "running" { break state; }
+            let state: String = conn
+                .query_row(
+                    "SELECT state FROM runtime_executions WHERE execution_id=?1",
+                    [&execution],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            if state != "running" {
+                break state;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.expect("server did not record killed child");
+    })
+    .await
+    .expect("server did not record killed child");
     assert_eq!(state, "needs_reconciliation");
-    let shutdown = client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap();
+    let shutdown = client
+        .post(format!("{base}/shutdown"))
+        .bearer_auth("synthetic-token")
+        .header("x-shutdown-token", "synthetic-shutdown")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(shutdown.status(), 200);
     tokio::time::timeout(Duration::from_secs(5), async {
-        while server.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("first server did not shut down");
+        while server.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("first server did not shut down");
     let before: (i64, i64) = rusqlite::Connection::open(root.join("sasoo.db")).unwrap().query_row("SELECT (SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1),(SELECT COUNT(*) FROM runtime_usage_events WHERE request_id IN (SELECT request_id FROM runtime_requests WHERE execution_id=?1))", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(before, (1, 0));
     let (mut restarted, next_base) = spawn_server(&root);
     ready(&mut restarted, &client, &next_base).await;
-    let status: Value = client.get(format!("{next_base}/api/analysis/1/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let status: Value = client
+        .get(format!("{next_base}/api/analysis/1/status"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(status["execution_id"], execution);
     assert_eq!(status["runtime_state"], "needs_reconciliation");
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let recovered: (String, i64, i64, i64) = conn.query_row("SELECT r.state,(SELECT COUNT(*) FROM runtime_usage_events WHERE request_id=r.request_id),(SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1),(SELECT COUNT(*) FROM runtime_attempts WHERE execution_id=?1) FROM runtime_requests r WHERE r.execution_id=?1", [&execution], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
     assert_eq!(recovered, ("settled".into(), 1, 1, 1));
-    let shutdown = client.post(format!("{next_base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap();
+    let shutdown = client
+        .post(format!("{next_base}/shutdown"))
+        .bearer_auth("synthetic-token")
+        .header("x-shutdown-token", "synthetic-shutdown")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(shutdown.status(), 200);
     tokio::time::timeout(Duration::from_secs(5), async {
-        while restarted.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("restarted server did not shut down");
+        while restarted.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("restarted server did not shut down");
     let (mut third, third_base) = spawn_server(&root);
     ready(&mut third, &client, &third_base).await;
     let unchanged: (String, i64, i64) = rusqlite::Connection::open(root.join("sasoo.db")).unwrap().query_row("SELECT r.state,(SELECT COUNT(*) FROM runtime_usage_events WHERE request_id=r.request_id),(SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1) FROM runtime_requests r WHERE r.execution_id=?1", [&execution], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
     assert_eq!(unchanged, ("settled".into(), 1, 1));
-    assert_eq!(client.post(format!("{third_base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap().status(), 200);
+    assert_eq!(
+        client
+            .post(format!("{third_base}/shutdown"))
+            .bearer_auth("synthetic-token")
+            .header("x-shutdown-token", "synthetic-shutdown")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
-        while third.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("third server did not shut down");
+        while third.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("third server did not shut down");
 }
 
 #[cfg(unix)]
@@ -846,14 +1029,34 @@ async fn binary_refuses_takeover_while_previous_worker_pid_is_alive() {
     let temp = TempDir::new().unwrap();
     let root = temp.path().canonicalize().unwrap();
     fixture(&root).await;
-    let mut child = Command::new("sleep").arg("10").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let mut child = Command::new("sleep")
+        .arg("10")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     let execution = Uuid::new_v4().to_string();
     let attempt = Uuid::new_v4().to_string();
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
-    let owner: String = conn.query_row("SELECT owner_id FROM runtime_server_state WHERE singleton=1", [], |r| r.get(0)).unwrap();
-    let source = synthetic_replay::config().snapshot().pdf_identity.source_sha256;
-    conn.execute("UPDATE papers SET status='analyzing' WHERE id=1", []).unwrap();
-    conn.execute("UPDATE runtime_paper_epochs SET paper_epoch=4,current_execution_id=?1 WHERE paper_id=1", [&execution]).unwrap();
+    let owner: String = conn
+        .query_row(
+            "SELECT owner_id FROM runtime_server_state WHERE singleton=1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let source = synthetic_replay::config()
+        .snapshot()
+        .pdf_identity
+        .source_sha256;
+    conn.execute("UPDATE papers SET status='analyzing' WHERE id=1", [])
+        .unwrap();
+    conn.execute(
+        "UPDATE runtime_paper_epochs SET paper_epoch=4,current_execution_id=?1 WHERE paper_id=1",
+        [&execution],
+    )
+    .unwrap();
     conn.execute("INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,current_attempt_id,generation,created_at_ms) VALUES(?1,1,4,?2,'fixture',x'00',zeroblob(32),0,'running',?3,1,1)", rusqlite::params![execution,source.as_slice(),attempt]).unwrap();
     conn.execute("INSERT INTO analysis_runs(paper_id,status,generation,attempts,pid) VALUES(1,'running',1,1,?1)", [child.id()]).unwrap();
     conn.execute("INSERT INTO runtime_attempts(attempt_id,execution_id,paper_id,generation,state,claim_nonce,boot_id,worker_identity_json,started_at_ms) VALUES(?1,?2,1,1,'running','prior','prior',?3,1)", rusqlite::params![attempt,execution,serde_json::json!({"owner_id":owner,"pid":child.id(),"instance_id":Uuid::new_v4()}).to_string()]).unwrap();
@@ -870,7 +1073,15 @@ async fn binary_refuses_takeover_while_previous_worker_pid_is_alive() {
     let (mut restarted, base) = spawn_server(&root);
     let client = reqwest::Client::new();
     ready(&mut restarted, &client, &base).await;
-    let status: Value = client.get(format!("{base}/api/analysis/1/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let status: Value = client
+        .get(format!("{base}/api/analysis/1/status"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(status["runtime_state"], "recovery_pending");
     assert_eq!(status["execution_id"], execution);
     let prepared_state: (String, String, i64) = rusqlite::Connection::open(root.join("sasoo.db")).unwrap().query_row(
@@ -878,11 +1089,24 @@ async fn binary_refuses_takeover_while_previous_worker_pid_is_alive() {
         [&prepared], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
     ).unwrap();
     assert_eq!(prepared_state, ("settled".into(), "incomplete".into(), 0));
-    assert_eq!(client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap().status(), 200);
+    assert_eq!(
+        client
+            .post(format!("{base}/shutdown"))
+            .bearer_auth("synthetic-token")
+            .header("x-shutdown-token", "synthetic-shutdown")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
-        while restarted.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("server did not shut down");
+        while restarted.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server did not shut down");
 }
 
 #[cfg(unix)]
@@ -898,7 +1122,15 @@ async fn binary_shutdown_fences_new_work_and_reaps_owned_worker() {
     let (mut server, base) = spawn_server(&root);
     let client = reqwest::Client::new();
     ready(&mut server, &client, &base).await;
-    let accepted: Value = client.post(format!("{base}/api/analysis/1/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let accepted: Value = client
+        .post(format!("{base}/api/analysis/1/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let execution = accepted["execution_id"].as_str().unwrap().to_owned();
     let pid = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -908,17 +1140,33 @@ async fn binary_shutdown_fences_new_work_and_reaps_owned_worker() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }).await.expect("worker did not dispatch");
-    let shutdown = client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap();
+    let shutdown = client
+        .post(format!("{base}/shutdown"))
+        .bearer_auth("synthetic-token")
+        .header("x-shutdown-token", "synthetic-shutdown")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(shutdown.status(), 200);
     tokio::time::timeout(Duration::from_secs(8), async {
-        while server.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("server did not wait for worker cleanup");
+        while server.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server did not wait for worker cleanup");
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let (quiescing, state): (i64, String) = conn.query_row("SELECT s.quiescing,e.state FROM runtime_server_state s JOIN runtime_executions e ON e.execution_id=?1 WHERE s.singleton=1", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(quiescing, 1);
     assert_eq!(state, "needs_reconciliation");
-    assert!(!Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success());
+    assert!(
+        !Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 #[cfg(unix)]
@@ -927,14 +1175,27 @@ async fn binary_cancels_registered_worker_before_fake_dispatch() {
     let temp = TempDir::new().unwrap();
     let root = temp.path().canonicalize().unwrap();
     fixture(&root).await;
-    fs::write(root.join("synthetic/papers/1/options.json"), serde_json::json!({
-        "single_attempt": false, "pdf_input": false, "pre_dispatch_delay_ms": 2_000,
-    }).to_string()).unwrap();
+    fs::write(
+        root.join("synthetic/papers/1/options.json"),
+        serde_json::json!({
+            "single_attempt": false, "pdf_input": false, "pre_dispatch_delay_ms": 2_000,
+        })
+        .to_string(),
+    )
+    .unwrap();
     let (mut server, base) = spawn_server(&root);
     let client = reqwest::Client::new();
     ready(&mut server, &client, &base).await;
     let url = format!("{base}/api/analysis/1");
-    let accepted: Value = client.post(format!("{url}/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let accepted: Value = client
+        .post(format!("{url}/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let execution = accepted["execution_id"].as_str().unwrap().to_owned();
     let pid = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -944,26 +1205,63 @@ async fn binary_cancels_registered_worker_before_fake_dispatch() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }).await.expect("worker did not register");
-    let cancel = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":execution})).send().await.unwrap();
+    let cancel = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":execution}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(cancel.status(), 200);
     let status = tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            let status: Value = client.get(format!("{url}/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
-            if status["runtime_state"] == "cancelled" { break status; }
+            let status: Value = client
+                .get(format!("{url}/status"))
+                .bearer_auth("synthetic-token")
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if status["runtime_state"] == "cancelled" {
+                break status;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.expect("registered worker was not cancelled");
+    })
+    .await
+    .expect("registered worker was not cancelled");
     assert_eq!(status["execution_id"], execution);
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let (requests, attempts): (i64, i64) = conn.query_row("SELECT (SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1),(SELECT COUNT(*) FROM runtime_attempts WHERE execution_id=?1 AND state='cancelled')", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!((requests, attempts), (0, 1));
-    assert!(!Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success());
-    assert_eq!(client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap().status(), 200);
+    assert!(
+        !Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(
+        client
+            .post(format!("{base}/shutdown"))
+            .bearer_auth("synthetic-token")
+            .header("x-shutdown-token", "synthetic-shutdown")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
-        while server.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("server did not shut down");
+        while server.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server did not shut down");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -985,7 +1283,15 @@ async fn binary_cancellation_before_publication_preserves_previous_latest() {
     let (mut second, base) = spawn_server(&root);
     ready(&mut second, &client, &base).await;
     let url = format!("{base}/api/analysis/1");
-    let accepted: Value = client.post(format!("{url}/run")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let accepted: Value = client
+        .post(format!("{url}/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     let execution = accepted["execution_id"].as_str().unwrap().to_owned();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -995,30 +1301,71 @@ async fn binary_cancellation_before_publication_preserves_previous_latest() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }).await.expect("second replay did not reach the publication gate");
-    let cancel = client.post(format!("{url}/cancel")).bearer_auth("synthetic-token")
-        .json(&serde_json::json!({"execution_id":execution})).send().await.unwrap();
+    let cancel = client
+        .post(format!("{url}/cancel"))
+        .bearer_auth("synthetic-token")
+        .json(&serde_json::json!({"execution_id":execution}))
+        .send()
+        .await
+        .unwrap();
     assert_eq!(cancel.status(), 200);
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            let status: Value = client.get(format!("{url}/status")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
-            if status["runtime_state"] == "cancelled" { break; }
+            let status: Value = client
+                .get(format!("{url}/status"))
+                .bearer_auth("synthetic-token")
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            if status["runtime_state"] == "cancelled" {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.expect("second replay was not cancelled");
+    })
+    .await
+    .expect("second replay was not cancelled");
     let after: Vec<(String, String)> = {
         let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
         conn.prepare("SELECT resource_key,version_id FROM runtime_latest WHERE paper_id=1 ORDER BY resource_key").unwrap()
             .query_map([], |r| Ok((r.get(0)?,r.get(1)?))).unwrap().map(std::result::Result::unwrap).collect()
     };
     assert_eq!(after, previous);
-    let results: Value = client.get(format!("{url}/results")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let results: Value = client
+        .get(format!("{url}/results"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(results["status"]["runtime_state"], "cancelled");
-    assert_eq!(results["previous_results"]["screening"]["summary"], "Previous success");
-    assert_eq!(client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap().status(), 200);
+    assert_eq!(
+        results["previous_results"]["screening"]["summary"],
+        "Previous success"
+    );
+    assert_eq!(
+        client
+            .post(format!("{base}/shutdown"))
+            .bearer_auth("synthetic-token")
+            .header("x-shutdown-token", "synthetic-shutdown")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
     tokio::time::timeout(Duration::from_secs(5), async {
-        while second.0.try_wait().unwrap().is_none() { tokio::time::sleep(Duration::from_millis(20)).await; }
-    }).await.expect("second server did not shut down");
+        while second.0.try_wait().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("second server did not shut down");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1027,26 +1374,84 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
     let root = temp.path().canonicalize().unwrap();
     full_server_fixture(&root).await;
     let (mut server, base) = spawn_server(&root);
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().unwrap();
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .unwrap();
     ready(&mut server, &client, &base).await;
-    assert_eq!(client.get(format!("{base}/api/papers")).send().await.unwrap().status(), 401);
-    for path in ["/api/papers", "/api/papers/1", "/api/settings", "/api/settings/cost", "/api/agents",
-        "/api/analysis/1/figures", "/api/analysis/1/tables", "/api/analysis/1/discussion"] {
-        let response = client.get(format!("{base}{path}")).bearer_auth("synthetic-token").send().await.unwrap();
-        assert_eq!(response.status(), 200, "{path}: {}", response.text().await.unwrap());
+    assert_eq!(
+        client
+            .get(format!("{base}/api/papers"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    for path in [
+        "/api/papers",
+        "/api/papers/1",
+        "/api/settings",
+        "/api/settings/cost",
+        "/api/agents",
+        "/api/analysis/1/figures",
+        "/api/analysis/1/tables",
+        "/api/analysis/1/discussion",
+    ] {
+        let response = client
+            .get(format!("{base}{path}"))
+            .bearer_auth("synthetic-token")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            200,
+            "{path}: {}",
+            response.text().await.unwrap()
+        );
     }
-    let pdf = client.get(format!("{base}/api/papers/1/pdf")).bearer_auth("synthetic-token").header("range", "bytes=0-4").send().await.unwrap();
+    let pdf = client
+        .get(format!("{base}/api/papers/1/pdf"))
+        .bearer_auth("synthetic-token")
+        .header("range", "bytes=0-4")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(pdf.status(), 206);
     assert_eq!(pdf.bytes().await.unwrap().as_ref(), b"%PDF-");
-    for path in ["/static/library/one/%2e%2e/%2e%2e/sasoo.db", "/static/library/one/.odl_manifest.json"] {
-        let response = client.get(format!("{base}{path}")).bearer_auth("synthetic-token").send().await.unwrap();
+    for path in [
+        "/static/library/one/%2e%2e/%2e%2e/sasoo.db",
+        "/static/library/one/.odl_manifest.json",
+    ] {
+        let response = client
+            .get(format!("{base}{path}"))
+            .bearer_auth("synthetic-token")
+            .send()
+            .await
+            .unwrap();
         assert!(!response.status().is_success(), "{path}");
     }
-    let run = client.post(format!("{base}/api/analysis/1/run")).bearer_auth("synthetic-token").send().await.unwrap();
+    let run = client
+        .post(format!("{base}/api/analysis/1/run"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(run.status(), 202);
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
-            let paper: Value = client.get(format!("{base}/api/papers/1")).bearer_auth("synthetic-token").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+            let paper: Value = client
+                .get(format!("{base}/api/papers/1"))
+                .bearer_auth("synthetic-token")
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
             assert_eq!(paper["backend_mode"], "rust-synthetic");
             assert_eq!(paper["generation_supported"], false);
             assert_eq!(paper["mutation_supported"], false);
@@ -1058,21 +1463,70 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.unwrap();
-    let list: Value = client.get(format!("{base}/api/papers?status=partial")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    })
+    .await
+    .unwrap();
+    let list: Value = client
+        .get(format!("{base}/api/papers?status=partial"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(list["total"], 1);
     assert_eq!(list["completed_count"], 0);
-    let costs: Value = client.get(format!("{base}/api/settings/cost")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
+    let costs: Value = client
+        .get(format!("{base}/api/settings/cost"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(costs["accounting_state"], "unknown");
     assert_eq!(costs["totals"]["unknown_cost_count"], 5);
     assert!(costs["totals"]["total_cost_usd"].is_null());
     assert!(costs["totals"]["total_tokens_in"].is_null());
     assert!(costs["totals"]["total_tokens_out"].is_null());
     assert!(costs["efficiency"].is_null());
-    let results: Value = client.get(format!("{base}/api/analysis/1/results")).bearer_auth("synthetic-token").send().await.unwrap().json().await.unwrap();
-    let synthesis: Value = client.get(format!("{base}/api/analysis/1/synthesis")).bearer_auth("synthetic-token").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
-    assert_eq!(synthesis["problem_sentence"], results["current_results"]["synthesis"]["problem_sentence"]);
-    let recipe: Value = client.get(format!("{base}/api/analysis/1/recipe")).bearer_auth("synthetic-token").send().await.unwrap().error_for_status().unwrap().json().await.unwrap();
+    let results: Value = client
+        .get(format!("{base}/api/analysis/1/results"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let synthesis: Value = client
+        .get(format!("{base}/api/analysis/1/synthesis"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        synthesis["problem_sentence"],
+        results["current_results"]["synthesis"]["problem_sentence"]
+    );
+    let recipe: Value = client
+        .get(format!("{base}/api/analysis/1/recipe"))
+        .bearer_auth("synthetic-token")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(recipe["recipe"], results["current_results"]["recipe"]);
     // The old isolated service still refuses runtime history.
     let preview = sasoo_backend::http::papers::PaperService::open_isolated(&root)
@@ -1080,12 +1534,19 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
     assert!(preview.is_err());
     let (mut duplicate, _) = spawn_server(&root);
     assert!(startup_failure(&mut duplicate).await.contains("owner"));
-    let shutdown = client.post(format!("{base}/shutdown")).bearer_auth("synthetic-token")
-        .header("x-shutdown-token", "synthetic-shutdown").send().await.unwrap();
+    let shutdown = client
+        .post(format!("{base}/shutdown"))
+        .bearer_auth("synthetic-token")
+        .header("x-shutdown-token", "synthetic-shutdown")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(shutdown.status(), 200);
     tokio::time::timeout(Duration::from_secs(5), async {
         while server.0.try_wait().unwrap().is_none() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 }

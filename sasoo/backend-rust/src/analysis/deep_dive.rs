@@ -5,12 +5,15 @@ pub(crate) mod instructions;
 use crate::{
     analysis::{
         cache::{CacheInput, phase_cache_key},
-        graph::{AnalysisPhase, PhaseExecutor, ProviderGateway, RunContext, StageInput, StageOutput},
+        graph::{
+            AnalysisPhase, PhaseExecutor, ProviderGateway, RunContext, StageInput, StageOutput,
+        },
         screening::stage::{
-            ChainCall, ChainSource, OPENAI_DOC_TEXT_CHAR_LIMIT, REVIEW_SKIP_REASON, chain_previous_id,
-            chain_restart_context, choice, clean_llm_json, input_coverage, parse_error_text, parse_summary_json,
-            previous_results, prior_result, python_dumps, python_loads, python_str, result_cost_or_mark, result_row,
-            run_chain_stage, screening_gate_decision, skipped_row, source_signature, stage_max_output_tokens,
+            ChainCall, ChainSource, OPENAI_DOC_TEXT_CHAR_LIMIT, REVIEW_SKIP_REASON,
+            chain_previous_id, chain_restart_context, choice, clean_llm_json, input_coverage,
+            parse_error_text, parse_summary_json, previous_results, prior_result, python_dumps,
+            python_loads, python_str, result_cost_or_mark, result_row, run_chain_stage,
+            screening_gate_decision, skipped_row, source_signature, stage_max_output_tokens,
             stage_output, truthy, validate_summary_extensions,
         },
         visual::doc_reference_phrase,
@@ -33,7 +36,9 @@ pub struct StageSource {
 impl StageSource {
     pub fn source_hash(&self) -> Option<&str> {
         match self.source {
-            ChainSource::OpenAiPdf { .. } | ChainSource::GeminiFile(_) => self.pdf_sha256.as_deref(),
+            ChainSource::OpenAiPdf { .. } | ChainSource::GeminiFile(_) => {
+                self.pdf_sha256.as_deref()
+            }
             _ => None,
         }
     }
@@ -63,11 +68,21 @@ fn joined_or_q(v: &Json, k: &str) -> String {
         Some(Json::Object(o)) => o.keys().cloned().collect::<Vec<_>>().join(", "),
         _ => String::new(),
     };
-    if joined.is_empty() { "?".into() } else { joined }
+    if joined.is_empty() {
+        "?".into()
+    } else {
+        joined
+    }
 }
 
 fn summary_of(v: &Json) -> String {
-    chars(&v.get("summary").filter(|s| truthy(s)).map(python_str).unwrap_or_default(), 500)
+    chars(
+        &v.get("summary")
+            .filter(|s| truthy(s))
+            .map(python_str)
+            .unwrap_or_default(),
+        500,
+    )
 }
 
 /// `_stateless_digest`.
@@ -77,8 +92,12 @@ pub fn stateless_digest(screening: &str, citation: &str) -> String {
         match python_loads(&clean_llm_json(screening)).filter(Json::is_object) {
             Some(s) => parts.push(format!(
                 "[스크리닝] 도메인={}, 관련성={}, 방법론={}, 실험여부={}, 핵심주제={}\n요약: {}",
-                get_or_q(&s, "domain"), get_or_q(&s, "relevance_score"), get_or_q(&s, "methodology_type"),
-                get_or_q(&s, "is_experimental"), joined_or_q(&s, "key_topics"), summary_of(&s)
+                get_or_q(&s, "domain"),
+                get_or_q(&s, "relevance_score"),
+                get_or_q(&s, "methodology_type"),
+                get_or_q(&s, "is_experimental"),
+                joined_or_q(&s, "key_topics"),
+                summary_of(&s)
             )),
             None => parts.push(format!("[스크리닝 결과]\n{}", chars(screening, 1500))),
         }
@@ -87,8 +106,10 @@ pub fn stateless_digest(screening: &str, citation: &str) -> String {
         match python_loads(&clean_llm_json(citation)).filter(Json::is_object) {
             Some(c) => parts.push(format!(
                 "[인용 분석] 총 참고문헌={}, 균형={}, 핵심영향={}\n종합: {}",
-                get_or_q(&c, "total_references"), get_or_q(&c, "citation_balance"),
-                joined_or_q(&c, "key_influences"), summary_of(&c)
+                get_or_q(&c, "total_references"),
+                get_or_q(&c, "citation_balance"),
+                joined_or_q(&c, "key_influences"),
+                summary_of(&c)
             )),
             None => parts.push(format!("[인용 분석 결과]\n{}", chars(citation, 1500))),
         }
@@ -123,14 +144,26 @@ impl PhaseExecutor for DeepDiveExecutor {
             }
             let source_hash = self.source.source_hash();
             let doc_text = self.source.doc_text();
-            let source_text = if doc_text.is_empty() { self.deep_dive_input.as_str() } else { doc_text };
+            let source_text = if doc_text.is_empty() {
+                self.deep_dive_input.as_str()
+            } else {
+                doc_text
+            };
             let previous = previous_results(input);
-            let prev_context = previous.iter().take(4).cloned().collect::<Vec<_>>().join("\n\n");
+            let prev_context = previous
+                .iter()
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n\n");
             let instruction = instructions::DEEP_DIVE_INSTRUCTION;
             let digest = stateless_digest(&screening, &citation);
             let mut prompt_chain = format!(
                 "{instruction}\n\n{}와 앞선 체인 단계(시각·레시피) 결과, 그리고 아래 스크리닝·인용 분석 digest를 바탕으로 포괄적인 심층 분석을 제공해줘.",
-                doc_reference_phrase(choice.provider == ProviderId::OpenAi, self.source.openai_pdf())
+                doc_reference_phrase(
+                    choice.provider == ProviderId::OpenAi,
+                    self.source.openai_pdf()
+                )
             );
             if !digest.is_empty() {
                 prompt_chain.push_str(&format!("\n\n--- 스크리닝·인용 분석 digest ---\n{digest}"));
@@ -146,17 +179,27 @@ impl PhaseExecutor for DeepDiveExecutor {
                 system_instruction: self.system_instruction.clone(),
                 prompt: prompt_fallback.clone(),
                 source_signature: source_signature(source_text, source_hash, "high"),
-                max_output_tokens: self.max_output_tokens.or_else(|| stage_max_output_tokens("deep_dive")).map(u64::from),
+                max_output_tokens: self
+                    .max_output_tokens
+                    .or_else(|| stage_max_output_tokens("deep_dive"))
+                    .map(u64::from),
             })?)
             .unwrap_or_default();
-            let chain_results: Vec<String> = previous.into_iter().filter(|r| *r != screening && *r != citation).collect();
+            let chain_results: Vec<String> = previous
+                .into_iter()
+                .filter(|r| *r != screening && *r != citation)
+                .collect();
             let mut ids = Vec::new();
             let call = ChainCall {
                 phase: "deep_dive",
                 prompt_chain,
                 prompt_fallback,
                 system_instruction: self.system_instruction.clone(),
-                previous_id: if self.source.chained { chain_previous_id(input) } else { None },
+                previous_id: if self.source.chained {
+                    chain_previous_id(input)
+                } else {
+                    None
+                },
                 source: self.source.source.clone(),
                 restart_context: chain_restart_context(&chain_results, 4000),
                 choice: choice.clone(),
@@ -171,23 +214,37 @@ impl PhaseExecutor for DeepDiveExecutor {
             } else {
                 parse_summary_json(&cleaned).and_then(|mut payload| {
                     validate_summary_extensions(&payload)?;
-                    payload["_input_coverage"] = input_coverage(source_text, source_hash, Some(OPENAI_DOC_TEXT_CHAR_LIMIT));
+                    payload["_input_coverage"] =
+                        input_coverage(source_text, source_hash, Some(OPENAI_DOC_TEXT_CHAR_LIMIT));
                     Ok(payload)
                 })
             };
             result["text"] = json!(match validated {
                 Ok(payload) => python_dumps(&payload, false),
-                Err(message) => parse_error_text(result.get("raw_text").and_then(Json::as_str).unwrap_or(&cleaned), &message),
+                Err(message) => parse_error_text(
+                    result
+                        .get("raw_text")
+                        .and_then(Json::as_str)
+                        .unwrap_or(&cleaned),
+                    &message
+                ),
             });
             let cost = result_cost_or_mark(&mut result, at);
-            Ok(stage_output(result_row("deep_dive", &result, cost, &cache_key, &choice), ids, None))
+            Ok(stage_output(
+                result_row("deep_dive", &result, cost, &cache_key, &choice),
+                ids,
+                None,
+            ))
         })
     }
 }
 
 pub(crate) fn unfinished(result: &Json) -> bool {
     result.get("incomplete").is_some_and(truthy)
-        || matches!(result.get("response_status").and_then(Json::as_str), Some("incomplete" | "failed" | "cancelled"))
+        || matches!(
+            result.get("response_status").and_then(Json::as_str),
+            Some("incomplete" | "failed" | "cancelled")
+        )
 }
 
 pub const REVIEW_MAP_REASON: &str = REVIEW_SKIP_REASON;

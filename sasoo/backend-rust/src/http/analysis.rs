@@ -11,9 +11,9 @@ use crate::{
     types::{PaperId, VersionId},
 };
 use axum::{
+    Json,
     body::{Body, to_bytes},
     extract::Request,
-    Json,
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -59,12 +59,19 @@ pub struct AnalysisService {
 impl AnalysisService {
     pub(super) fn read_saved(db: Db, artifacts: std::path::PathBuf) -> Result<Self> {
         let reader = AnalysisReader::open(db.clone(), artifacts)?;
-        Ok(Self { db, reader,
+        Ok(Self {
+            db,
+            reader,
             prepare: Arc::new(|_| Err(SasooError::Forbidden("Saved analysis is read only".into()))),
-            synthetic_accept: false, shutdown_done: None, supervisor: None })
+            synthetic_accept: false,
+            shutdown_done: None,
+            supervisor: None,
+        })
     }
 
-    pub fn db(&self) -> &Db { &self.db }
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
 
     pub fn status(&self, paper: PaperId) -> Result<Value> {
         self.snapshot(paper).map(|(status, _)| status)
@@ -73,7 +80,9 @@ impl AnalysisService {
     pub async fn wait_shutdown(&self) -> Result<()> {
         if let Some(mut done) = self.shutdown_done.clone() {
             while !*done.borrow() {
-                done.changed().await.map_err(|_| SasooError::Incomplete("Runtime supervisor stopped before cleanup".into()))?;
+                done.changed().await.map_err(|_| {
+                    SasooError::Incomplete("Runtime supervisor stopped before cleanup".into())
+                })?;
             }
         }
         Ok(())
@@ -256,17 +265,33 @@ impl AnalysisService {
             }
         }
         let core_completed = if let Some((manifest_id, metadata)) = manifest {
-            let id = uuid::Uuid::parse_str(&manifest_id).map_err(|_| SasooError::Incomplete("Invalid completion manifest ID".into()))?;
+            let id = uuid::Uuid::parse_str(&manifest_id)
+                .map_err(|_| SasooError::Incomplete("Invalid completion manifest ID".into()))?;
             let value: Value = serde_json::from_slice(&self.reader.read_version(VersionId(id))?)
                 .map_err(|_| SasooError::Incomplete("Invalid completion manifest".into()))?;
-            let meta: Value = serde_json::from_str(&metadata).map_err(|_| SasooError::Incomplete("Invalid completion manifest metadata".into()))?;
-            let version_list = value.get("versions").and_then(Value::as_array).ok_or_else(|| SasooError::Incomplete("Completion manifest versions are missing".into()))?;
+            let meta: Value = serde_json::from_str(&metadata).map_err(|_| {
+                SasooError::Incomplete("Invalid completion manifest metadata".into())
+            })?;
+            let version_list =
+                value
+                    .get("versions")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| {
+                        SasooError::Incomplete("Completion manifest versions are missing".into())
+                    })?;
             let mut manifest_versions = std::collections::BTreeSet::new();
             for version in version_list {
-                let version = version.as_str().ok_or_else(|| SasooError::Incomplete("Invalid completion manifest version".into()))?;
-                if !manifest_versions.insert(version.to_owned()) { return Err(SasooError::Incomplete("Duplicate completion manifest version".into())); }
+                let version = version.as_str().ok_or_else(|| {
+                    SasooError::Incomplete("Invalid completion manifest version".into())
+                })?;
+                if !manifest_versions.insert(version.to_owned()) {
+                    return Err(SasooError::Incomplete(
+                        "Duplicate completion manifest version".into(),
+                    ));
+                }
             }
-            let actual_versions: std::collections::BTreeSet<_> = current_versions.values().cloned().collect();
+            let actual_versions: std::collections::BTreeSet<_> =
+                current_versions.values().cloned().collect();
             if meta["completion_scope"] != "analysis_core"
                 || value["completion_scope"] != "analysis_core"
                 || value["scope"]["paper_id"] != paper.0
@@ -275,9 +300,15 @@ impl AnalysisService {
                 || value["scope"]["generation"].as_i64() != generation
                 || actual_versions != manifest_versions
                 || current_versions != published_versions
-            { return Err(SasooError::Incomplete("Completion manifest does not match current results".into())); }
+            {
+                return Err(SasooError::Incomplete(
+                    "Completion manifest does not match current results".into(),
+                ));
+            }
             true
-        } else { false };
+        } else {
+            false
+        };
         let deep_reason = rows
             .get("current/deep_dive")
             .filter(|_| verdicts.get("deep_dive") == Some(&"skipped"))
@@ -300,7 +331,9 @@ impl AnalysisService {
         {
             verdicts.insert("review_map".into(), "skipped");
         }
-        if core_completed { verdicts.insert("visualization".into(), "unsupported"); }
+        if core_completed {
+            verdicts.insert("visualization".into(), "unsupported");
+        }
         let definitions: [(&str, &[&str]); 8] = [
             ("스크리닝", &["domain", "summary", "key_topics"]),
             (
@@ -441,9 +474,14 @@ impl AnalysisService {
         result.insert("current_results".into(), Value::Object(current));
         let mut previous = serde_json::Map::new();
         for phase in CHECK_PHASES {
-            let value = rows.get(&format!("previous/{phase}")).and_then(|row| row.get("result")).and_then(Value::as_str)
-                .map(crate::analysis::stage::parse_summary_json).transpose()
-                .map_err(|_| SasooError::Incomplete("Invalid previous result".into()))?.unwrap_or(Value::Null);
+            let value = rows
+                .get(&format!("previous/{phase}"))
+                .and_then(|row| row.get("result"))
+                .and_then(Value::as_str)
+                .map(crate::analysis::stage::parse_summary_json)
+                .transpose()
+                .map_err(|_| SasooError::Incomplete("Invalid previous result".into()))?
+                .unwrap_or(Value::Null);
             previous.insert(phase.into(), value);
         }
         result.insert("previous_results".into(), Value::Object(previous));
@@ -499,14 +537,28 @@ pub(crate) async fn dispatch(
             let body = std::mem::replace(req.body_mut(), Body::empty());
             let bytes = match to_bytes(body, 1024).await {
                 Ok(bytes) => bytes,
-                Err(_) => return Some(error_response(SasooError::InvalidInput("Invalid cancel request size".into()))),
+                Err(_) => {
+                    return Some(error_response(SasooError::InvalidInput(
+                        "Invalid cancel request size".into(),
+                    )));
+                }
             };
-            let execution: Option<String> = serde_json::from_slice::<Value>(&bytes).ok()
-                .and_then(|value| value.get("execution_id").and_then(Value::as_str).map(str::to_owned));
+            let execution: Option<String> =
+                serde_json::from_slice::<Value>(&bytes)
+                    .ok()
+                    .and_then(|value| {
+                        value
+                            .get("execution_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    });
             let Some(execution) = execution else {
-                return Some(error_response(SasooError::InvalidInput("Cancel requires execution_id".into())));
+                return Some(error_response(SasooError::InvalidInput(
+                    "Cancel requires execution_id".into(),
+                )));
             };
-            crate::storage::executions::cancel_execution(&service.db, id, &execution).await
+            crate::storage::executions::cancel_execution(&service.db, id, &execution)
+                .await
                 .map(|v| Json(v).into_response())
         }
         _ => return None,

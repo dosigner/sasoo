@@ -19,7 +19,11 @@ pub(crate) struct NewExecution {
     pub secret_refs: Vec<SecretRef>,
 }
 
-pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution, preserve_paper_status: bool) -> Result<()> {
+pub(crate) async fn enqueue_execution(
+    db: &Db,
+    input: NewExecution,
+    preserve_paper_status: bool,
+) -> Result<()> {
     let owner_id = db.owner_id()?.to_string();
     let created_at_ms = i64::try_from(
         SystemTime::now()
@@ -71,7 +75,8 @@ pub(crate) async fn enqueue_execution(db: &Db, input: NewExecution, preserve_pap
 /// Cancel only the execution the caller observed. A queued run has no child to collect.
 pub async fn cancel_execution(db: &Db, paper: PaperId, execution_id: &str) -> Result<Value> {
     let requested = uuid::Uuid::parse_str(execution_id)
-        .map_err(|_| SasooError::InvalidInput("Invalid execution_id".into()))?.to_string();
+        .map_err(|_| SasooError::InvalidInput("Invalid execution_id".into()))?
+        .to_string();
     let owner = db.owner_id()?.to_owned();
     db.call(move |conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;

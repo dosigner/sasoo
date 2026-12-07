@@ -99,7 +99,9 @@ pub async fn spawn_replay_claim(
 
 /// Explicit entrypoint after a reviewed validation manifest is pinned.
 pub async fn spawn_validation_claim(
-    db: &Db, lease: &Lease, executable: &std::path::Path,
+    db: &Db,
+    lease: &Lease,
+    executable: &std::path::Path,
     manifest_sha256: crate::types::Hash256,
 ) -> std::result::Result<std::process::Child, SpawnError> {
     spawn_inner(db, lease, executable, false, Some(manifest_sha256)).await
@@ -129,8 +131,10 @@ async fn spawn_inner(
         .to_path_buf();
     let root = if validation_manifest_sha256.is_some() {
         crate::runtime::validation_input::validate_validation_root(&root)
-    } else { crate::http::papers::validate_isolated_root(&root) }
-        .map_err(SpawnError::NotSpawned)?;
+    } else {
+        crate::http::papers::validate_isolated_root(&root)
+    }
+    .map_err(SpawnError::NotSpawned)?;
     let scope = lease.scope.clone();
     let nonce = lease.claim_nonce;
     let boot_id = lease.boot_id.clone();
@@ -208,7 +212,9 @@ async fn spawn_inner(
         Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(SpawnError::Spawned(SasooError::Internal("Invalid worker start message".into())));
+            return Err(SpawnError::Spawned(SasooError::Internal(
+                "Invalid worker start message".into(),
+            )));
         }
     };
     wire.push(b'\n');
@@ -227,7 +233,9 @@ async fn spawn_inner(
         None => {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(SpawnError::Spawned(SasooError::Incomplete("Worker output pipe missing".into())));
+            return Err(SpawnError::Spawned(SasooError::Incomplete(
+                "Worker output pipe missing".into(),
+            )));
         }
     };
     let (tx, rx) = mpsc::sync_channel(1);
@@ -236,8 +244,10 @@ async fn spawn_inner(
         let result = BufReader::new(output).read_line(&mut line);
         let _ = tx.send((result, line));
     });
-    let received = tokio::task::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10))).await;
-    let matched = matches!(received,Ok(Ok((Ok(_),line))) if line.trim()==identity.instance_id.to_string());
+    let received =
+        tokio::task::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10))).await;
+    let matched =
+        matches!(received,Ok(Ok((Ok(_),line))) if line.trim()==identity.instance_id.to_string());
     if !matched {
         let _ = child.kill();
         let _ = child.wait();

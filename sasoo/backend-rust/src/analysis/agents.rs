@@ -90,11 +90,22 @@ fn frontmatter(text: &str) -> Result<HashMap<String, Yaml>> {
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        if let Some(item) = trimmed.strip_prefix("- ").or_else(|| (trimmed == "-").then_some("")) {
-            let key = list_key.clone().ok_or_else(|| SasooError::InvalidInput("List item without a key".into()))?;
+        if let Some(item) = trimmed
+            .strip_prefix("- ")
+            .or_else(|| (trimmed == "-").then_some(""))
+        {
+            let key = list_key
+                .clone()
+                .ok_or_else(|| SasooError::InvalidInput("List item without a key".into()))?;
             let value = match unquote(item)? {
                 Yaml::Scalar(s) => s,
-                Yaml::Bool(b) => if b { "True".into() } else { "False".into() },
+                Yaml::Bool(b) => {
+                    if b {
+                        "True".into()
+                    } else {
+                        "False".into()
+                    }
+                }
                 _ => return Err(SasooError::InvalidInput("Unsupported list item".into())),
             };
             match out.entry(key).or_insert(Yaml::List(Vec::new())) {
@@ -104,9 +115,13 @@ fn frontmatter(text: &str) -> Result<HashMap<String, Yaml>> {
             continue;
         }
         if line.starts_with([' ', '\t']) {
-            return Err(SasooError::InvalidInput("Nested agent frontmatter is not supported".into()));
+            return Err(SasooError::InvalidInput(
+                "Nested agent frontmatter is not supported".into(),
+            ));
         }
-        let (key, value) = trimmed.split_once(':').ok_or_else(|| SasooError::InvalidInput("Frontmatter line has no key".into()))?;
+        let (key, value) = trimmed
+            .split_once(':')
+            .ok_or_else(|| SasooError::InvalidInput("Frontmatter line has no key".into()))?;
         let key = key.trim().to_owned();
         let parsed = unquote(value)?;
         list_key = (parsed == Yaml::Null).then(|| key.clone());
@@ -133,9 +148,22 @@ fn as_text(value: Option<&Yaml>, default: &str) -> String {
     match value {
         None => default.to_owned(),
         Some(Yaml::Scalar(s)) => s.clone(),
-        Some(Yaml::Bool(b)) => if *b { "True".into() } else { "False".into() },
+        Some(Yaml::Bool(b)) => {
+            if *b {
+                "True".into()
+            } else {
+                "False".into()
+            }
+        }
         Some(Yaml::Null) => "None".into(),
-        Some(Yaml::List(items)) => format!("[{}]", items.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(", ")),
+        Some(Yaml::List(items)) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(|s| format!("'{s}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -157,7 +185,20 @@ pub fn parse_agent_md(text: &str) -> Result<AgentProfile> {
     let mut current: Option<String> = None;
     let mut lines: Vec<&str> = Vec::new();
     // Python str.splitlines() also splits on \r, \x0b, \x0c, \x1c-\x1e, \x85,  ,  .
-    let splits = |c: char| matches!(c, '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}');
+    let splits = |c: char| {
+        matches!(
+            c,
+            '\n' | '\r'
+                | '\x0b'
+                | '\x0c'
+                | '\x1c'
+                | '\x1d'
+                | '\x1e'
+                | '\u{85}'
+                | '\u{2028}'
+                | '\u{2029}'
+        )
+    };
     let normalized = body.replace("\r\n", "\n");
     for line in normalized.split(splits) {
         if line.starts_with("# ") && !line.starts_with("## ") {

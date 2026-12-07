@@ -1,6 +1,12 @@
 //! Analysis artifact staging and publication. Usage accounting is independent.
 use crate::{
-    analysis::{completion::validate_analysis_core, config::{ConfigInput, resolve_config}, core_inputs::verify_core_inputs, graph::{AnalysisPhase, InputCoverage, StageOutput}, visual::VisualSnapshot},
+    analysis::{
+        completion::validate_analysis_core,
+        config::{ConfigInput, resolve_config},
+        core_inputs::verify_core_inputs,
+        graph::{AnalysisPhase, InputCoverage, StageOutput},
+        visual::VisualSnapshot,
+    },
     error::{Result, SasooError},
     storage::db::{Db, DbAccess, db_sql_error},
     types::{CommitScope, Hash256, Json, StageVerdict, VersionId},
@@ -63,7 +69,9 @@ struct FileStamp {
 fn file_stamp(path: &Path) -> Result<FileStamp> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() || meta.file_type().is_symlink() {
-        return Err(SasooError::Forbidden("Completion input is not a regular file".into()));
+        return Err(SasooError::Forbidden(
+            "Completion input is not a regular file".into(),
+        ));
     }
     #[cfg(unix)]
     use std::os::unix::fs::MetadataExt;
@@ -350,87 +358,175 @@ impl AnalysisPublisher {
         self.complete_core(scope, versions, None)
     }
 
-    pub(crate) fn complete_core(&self, scope: &CommitScope, versions: &[VersionId], validation: Option<Hash256>) -> Result<()> {
+    pub(crate) fn complete_core(
+        &self,
+        scope: &CommitScope,
+        versions: &[VersionId],
+        validation: Option<Hash256>,
+    ) -> Result<()> {
         use std::collections::{HashMap, HashSet};
         let unique: HashSet<_> = versions.iter().copied().collect();
         if versions.is_empty() || unique.len() != versions.len() {
-            return Err(SasooError::InvalidInput("Checkpoint versions are missing or duplicated".into()));
+            return Err(SasooError::InvalidInput(
+                "Checkpoint versions are missing or duplicated".into(),
+            ));
         }
         let mut stamps = Vec::new();
         let mut verified = Vec::with_capacity(versions.len());
         for version in versions {
-            let path = self.root.join(format!("results/{}.json",version.0));
+            let path = self.root.join(format!("results/{}.json", version.0));
             let before = file_stamp(&path)?;
             let bytes = self.read_version(*version)?;
-            if file_stamp(&path)? != before { return Err(SasooError::Incomplete("Checkpoint changed during verification".into())); }
+            if file_stamp(&path)? != before {
+                return Err(SasooError::Incomplete(
+                    "Checkpoint changed during verification".into(),
+                ));
+            }
             stamps.push((path, before));
-            let row: Json = serde_json::from_slice(&bytes).map_err(|_| SasooError::Incomplete("Checkpoint is not valid JSON".into()))?;
+            let row: Json = serde_json::from_slice(&bytes)
+                .map_err(|_| SasooError::Incomplete("Checkpoint is not valid JSON".into()))?;
             verified.push((version.0.to_string(), digest(&bytes), row));
         }
-        let app_root = self.root.parent().ok_or_else(|| SasooError::Incomplete("Artifact root has no isolated parent".into()))?;
-        if validation.is_some() { super::validation_input::validate_validation_root(app_root)?; }
-        let base = app_root.join(if validation.is_some() { "validation" } else { "synthetic" });
+        let app_root = self
+            .root
+            .parent()
+            .ok_or_else(|| SasooError::Incomplete("Artifact root has no isolated parent".into()))?;
+        if validation.is_some() {
+            super::validation_input::validate_validation_root(app_root)?;
+        }
+        let base = app_root.join(if validation.is_some() {
+            "validation"
+        } else {
+            "synthetic"
+        });
         let dir = base.join(scope.execution_id.0.to_string());
-        let snapshot = dir.join(if validation.is_some() { "manifest.json" } else { "visual.json" });
+        let snapshot = dir.join(if validation.is_some() {
+            "manifest.json"
+        } else {
+            "visual.json"
+        });
         if fs::symlink_metadata(&base)?.file_type().is_symlink()
             || fs::symlink_metadata(&dir)?.file_type().is_symlink()
             || fs::symlink_metadata(&snapshot)?.file_type().is_symlink()
             || base.canonicalize()?.parent() != Some(app_root)
             || dir.canonicalize()?.parent() != Some(base.as_path())
             || snapshot.canonicalize()?.parent() != Some(dir.as_path())
-        { return Err(SasooError::Forbidden("Visual snapshot leaves the synthetic fixture".into())); }
+        {
+            return Err(SasooError::Forbidden(
+                "Visual snapshot leaves the synthetic fixture".into(),
+            ));
+        }
         let mut snapshot_bytes = Vec::new();
         let before = file_stamp(&snapshot)?;
-        File::open(&snapshot)?.take(32 * 1024 * 1024 + 1).read_to_end(&mut snapshot_bytes)?;
-        if file_stamp(&snapshot)? != before { return Err(SasooError::Incomplete("Visual snapshot changed during verification".into())); }
+        File::open(&snapshot)?
+            .take(32 * 1024 * 1024 + 1)
+            .read_to_end(&mut snapshot_bytes)?;
+        if file_stamp(&snapshot)? != before {
+            return Err(SasooError::Incomplete(
+                "Visual snapshot changed during verification".into(),
+            ));
+        }
         stamps.push((snapshot, before));
-        if snapshot_bytes.len() > 32 * 1024 * 1024 { return Err(SasooError::InvalidInput("Visual snapshot is too large".into())); }
+        if snapshot_bytes.len() > 32 * 1024 * 1024 {
+            return Err(SasooError::InvalidInput(
+                "Visual snapshot is too large".into(),
+            ));
+        }
         let snapshot_hash = digest(&snapshot_bytes);
         let snapshot_sha: Hash256 = Sha256::digest(&snapshot_bytes).into();
         let mut read_input = |name: &str, limit: u64| -> Result<Vec<u8>> {
             let path = dir.join(name);
-            if fs::symlink_metadata(&path)?.file_type().is_symlink() || path.canonicalize()?.parent() != Some(dir.as_path()) {
-                return Err(SasooError::Forbidden("Synthetic input leaves its fixture".into()));
+            if fs::symlink_metadata(&path)?.file_type().is_symlink()
+                || path.canonicalize()?.parent() != Some(dir.as_path())
+            {
+                return Err(SasooError::Forbidden(
+                    "Synthetic input leaves its fixture".into(),
+                ));
             }
             let mut bytes = Vec::new();
             let before = file_stamp(&path)?;
             File::open(&path)?.take(limit + 1).read_to_end(&mut bytes)?;
-            if file_stamp(&path)? != before { return Err(SasooError::Incomplete("Synthetic input changed during verification".into())); }
+            if file_stamp(&path)? != before {
+                return Err(SasooError::Incomplete(
+                    "Synthetic input changed during verification".into(),
+                ));
+            }
             stamps.push((path, before));
-            if bytes.len() as u64 > limit { return Err(SasooError::InvalidInput("Synthetic input is too large".into())); }
+            if bytes.len() as u64 > limit {
+                return Err(SasooError::InvalidInput(
+                    "Synthetic input is too large".into(),
+                ));
+            }
             Ok(bytes)
         };
         let source_hash = digest(&read_input("source.pdf", 128 * 1024 * 1024)?);
         let text_bytes = read_input("full_text.txt", 32 * 1024 * 1024)?;
         let text_hash = digest(&text_bytes);
-        let full_text = String::from_utf8(text_bytes).map_err(|_| SasooError::Incomplete("Synthetic text is not UTF-8".into()))?;
+        let full_text = String::from_utf8(text_bytes)
+            .map_err(|_| SasooError::Incomplete("Synthetic text is not UTF-8".into()))?;
         let document_bytes = read_input("document.json", 32 * 1024 * 1024)?;
-        let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&document_bytes).map_err(|_| SasooError::Incomplete("Synthetic document is invalid".into()))?;
+        let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&document_bytes)
+            .map_err(|_| SasooError::Incomplete("Synthetic document is invalid".into()))?;
         document.validate()?;
-        let snapshot_data: Json = serde_json::from_slice(&snapshot_bytes).map_err(|_| SasooError::Incomplete("Visual snapshot is invalid".into()))?;
+        let snapshot_data: Json = serde_json::from_slice(&snapshot_bytes)
+            .map_err(|_| SasooError::Incomplete("Visual snapshot is invalid".into()))?;
         let visual = if let Some(expected) = validation {
-            if expected != snapshot_sha || snapshot_data["provider"] != "OpenAi"
-                || snapshot_data["source_sha256"] != source_hash || snapshot_data["text_sha256"] != text_hash
-                || snapshot_data["document_sha256"] != digest(&document_bytes) {
-                return Err(SasooError::Incomplete("Validated PDF inputs changed".into()));
+            if expected != snapshot_sha
+                || snapshot_data["provider"] != "OpenAi"
+                || snapshot_data["source_sha256"] != source_hash
+                || snapshot_data["text_sha256"] != text_hash
+                || snapshot_data["document_sha256"] != digest(&document_bytes)
+            {
+                return Err(SasooError::Incomplete(
+                    "Validated PDF inputs changed".into(),
+                ));
             }
-            VisualSnapshot { contract: serde_json::json!({"visual_state":"unavailable"}), figures: vec![], tables: vec![] }
+            VisualSnapshot {
+                contract: serde_json::json!({"visual_state":"unavailable"}),
+                figures: vec![],
+                tables: vec![],
+            }
         } else {
-            if snapshot_data.get("origin").and_then(Json::as_str) != Some("synthetic_manual_fixture")
-                || snapshot_data.get("source_sha256").and_then(Json::as_str) != Some(source_hash.as_str())
-                || snapshot_data.get("document_sha256").and_then(Json::as_str) != Some(digest(&document_bytes).as_str())
-            { return Err(SasooError::Incomplete("Visual snapshot provenance differs".into())); }
+            if snapshot_data.get("origin").and_then(Json::as_str)
+                != Some("synthetic_manual_fixture")
+                || snapshot_data.get("source_sha256").and_then(Json::as_str)
+                    != Some(source_hash.as_str())
+                || snapshot_data.get("document_sha256").and_then(Json::as_str)
+                    != Some(digest(&document_bytes).as_str())
+            {
+                return Err(SasooError::Incomplete(
+                    "Visual snapshot provenance differs".into(),
+                ));
+            }
             let visual = VisualSnapshot {
-                contract: snapshot_data.get("contract").cloned().ok_or_else(|| SasooError::Incomplete("Visual contract is missing".into()))?,
-                figures: snapshot_data.get("figures").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual figures are missing".into()))?,
-                tables: snapshot_data.get("tables").and_then(Json::as_array).cloned().ok_or_else(|| SasooError::Incomplete("Visual tables are missing".into()))?,
+                contract: snapshot_data
+                    .get("contract")
+                    .cloned()
+                    .ok_or_else(|| SasooError::Incomplete("Visual contract is missing".into()))?,
+                figures: snapshot_data
+                    .get("figures")
+                    .and_then(Json::as_array)
+                    .cloned()
+                    .ok_or_else(|| SasooError::Incomplete("Visual figures are missing".into()))?,
+                tables: snapshot_data
+                    .get("tables")
+                    .and_then(Json::as_array)
+                    .cloned()
+                    .ok_or_else(|| SasooError::Incomplete("Visual tables are missing".into()))?,
             };
-            if visual.figures.is_empty() && visual.tables.is_empty() { return Err(SasooError::Incomplete("Visual snapshot has no artifacts".into())); }
+            if visual.figures.is_empty() && visual.tables.is_empty() {
+                return Err(SasooError::Incomplete(
+                    "Visual snapshot has no artifacts".into(),
+                ));
+            }
             visual
         };
         // Build and hash the full inputs before taking the SQLite write lock.
         let execution = scope.execution_id.0.to_string();
-        let version_names = verified.iter().map(|(v, _, _)| v.clone()).collect::<Vec<_>>();
+        let version_names = verified
+            .iter()
+            .map(|(v, _, _)| v.clone())
+            .collect::<Vec<_>>();
         let (expected_config_bytes, expected_config_hash, stage_metadata): (Vec<u8>, Vec<u8>, Vec<(String,String)>) = self.db.blocking_call(move |conn| {
             let (bytes, hash) = conn.query_row("SELECT config_bytes,config_hash FROM runtime_executions WHERE execution_id=?1", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
             let mut inputs = Vec::with_capacity(version_names.len());
@@ -442,65 +538,152 @@ impl AnalysisPublisher {
             Ok((bytes, hash, inputs))
         })?;
         if Sha256::digest(&expected_config_bytes).as_slice() != expected_config_hash {
-            return Err(SasooError::Incomplete("Frozen configuration changed before completion".into()));
+            return Err(SasooError::Incomplete(
+                "Frozen configuration changed before completion".into(),
+            ));
         }
-        let input: ConfigInput = serde_json::from_slice(&expected_config_bytes).map_err(|_| SasooError::Incomplete("Frozen configuration is invalid".into()))?;
+        let input: ConfigInput = serde_json::from_slice(&expected_config_bytes)
+            .map_err(|_| SasooError::Incomplete("Frozen configuration is invalid".into()))?;
         let config = resolve_config(&input)?;
-        if config.canonical_bytes() != expected_config_bytes || hex(&document.source_sha256) != source_hash
+        if config.canonical_bytes() != expected_config_bytes
+            || hex(&document.source_sha256) != source_hash
             || document.engine.name != input.pdf_identity.engine
-            || document.engine.revision.as_deref() != Some(input.pdf_identity.engine_revision.as_str())
+            || document.engine.revision.as_deref()
+                != Some(input.pdf_identity.engine_revision.as_str())
             || document.extraction_options_sha256 != Some(input.pdf_identity.options_hash)
-        { return Err(SasooError::Incomplete("Document extraction identity differs".into())); }
+        {
+            return Err(SasooError::Incomplete(
+                "Document extraction identity differs".into(),
+            ));
+        }
         if validation.is_some() && snapshot_data["config_sha256"] != hex(&expected_config_hash) {
-            return Err(SasooError::Incomplete("Approved configuration differs".into()));
+            return Err(SasooError::Incomplete(
+                "Approved configuration differs".into(),
+            ));
         }
         let mut stage_inputs = HashMap::new();
         let mut outputs = HashMap::new();
         for ((version, _, row), (resource, metadata)) in verified.iter().zip(&stage_metadata) {
             let phase = match row.get("phase").and_then(Json::as_str) {
-                Some("screening") => AnalysisPhase::Screening, Some("citation") => AnalysisPhase::Citation,
-                Some("visual") => AnalysisPhase::Visual, Some("recipe") => AnalysisPhase::Recipe,
-                Some("deep_dive") => AnalysisPhase::DeepDive, Some("review_map") => AnalysisPhase::ReviewMap,
+                Some("screening") => AnalysisPhase::Screening,
+                Some("citation") => AnalysisPhase::Citation,
+                Some("visual") => AnalysisPhase::Visual,
+                Some("recipe") => AnalysisPhase::Recipe,
+                Some("deep_dive") => AnalysisPhase::DeepDive,
+                Some("review_map") => AnalysisPhase::ReviewMap,
                 Some("synthesis") => AnalysisPhase::Synthesis,
                 _ => return Err(SasooError::Incomplete("Checkpoint phase is invalid".into())),
             };
-            if resource != &format!("analysis/{}",row["phase"].as_str().unwrap()) {
-                return Err(SasooError::Incomplete("Checkpoint resource differs from phase".into()));
+            if resource != &format!("analysis/{}", row["phase"].as_str().unwrap()) {
+                return Err(SasooError::Incomplete(
+                    "Checkpoint resource differs from phase".into(),
+                ));
             }
-            let meta: Json = serde_json::from_str(metadata).map_err(|_| SasooError::Incomplete("Checkpoint metadata is invalid".into()))?;
-            let valid_hash = |value: &Json| value.as_str().is_some_and(|s| s.len()==64 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
-            if !valid_hash(&meta["text_sha256"]) || meta["text_sha256"].as_str() != Some(text_hash.as_str()) || !valid_hash(&meta["input_sha256"]) {
-                return Err(SasooError::Incomplete("Checkpoint input identity differs".into()));
+            let meta: Json = serde_json::from_str(metadata)
+                .map_err(|_| SasooError::Incomplete("Checkpoint metadata is invalid".into()))?;
+            let valid_hash = |value: &Json| {
+                value.as_str().is_some_and(|s| {
+                    s.len() == 64
+                        && s.bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                })
+            };
+            if !valid_hash(&meta["text_sha256"])
+                || meta["text_sha256"].as_str() != Some(text_hash.as_str())
+                || !valid_hash(&meta["input_sha256"])
+            {
+                return Err(SasooError::Incomplete(
+                    "Checkpoint input identity differs".into(),
+                ));
             }
-            let verdict: StageVerdict = serde_json::from_value(meta["verdict"].clone()).map_err(|_| SasooError::Incomplete("Checkpoint verdict is invalid".into()))?;
-            let skip_reason = match &verdict { StageVerdict::Valid => None, StageVerdict::SkippedWithReason {reason} => Some(reason.clone()), _ => return Err(SasooError::Incomplete("A partial or invalid checkpoint cannot complete".into())) };
+            let verdict: StageVerdict = serde_json::from_value(meta["verdict"].clone())
+                .map_err(|_| SasooError::Incomplete("Checkpoint verdict is invalid".into()))?;
+            let skip_reason = match &verdict {
+                StageVerdict::Valid => None,
+                StageVerdict::SkippedWithReason { reason } => Some(reason.clone()),
+                _ => {
+                    return Err(SasooError::Incomplete(
+                        "A partial or invalid checkpoint cannot complete".into(),
+                    ));
+                }
+            };
             if phase == AnalysisPhase::Visual {
-                let payload: Json = row.get("result").and_then(Json::as_str).and_then(|s| serde_json::from_str(s).ok()).ok_or_else(|| SasooError::Incomplete("Visual result is invalid".into()))?;
+                let payload: Json = row
+                    .get("result")
+                    .and_then(Json::as_str)
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .ok_or_else(|| SasooError::Incomplete("Visual result is invalid".into()))?;
                 if validation.is_some() {
-                    if payload["_input_coverage"]["status"] != "provided_pdf" || payload["_input_coverage"]["pdf_sha256"] != source_hash {
-                        return Err(SasooError::Incomplete("Visual stage lacks the validated PDF".into()));
+                    if payload["_input_coverage"]["status"] != "provided_pdf"
+                        || payload["_input_coverage"]["pdf_sha256"] != source_hash
+                    {
+                        return Err(SasooError::Incomplete(
+                            "Visual stage lacks the validated PDF".into(),
+                        ));
                     }
-                } else if payload.get("visual_state").and_then(Json::as_str)!=Some("ready") || payload.get("visual_snapshot_origin").and_then(Json::as_str)!=Some("synthetic_fixture") || payload.get("visual_source_sha256").and_then(Json::as_str)!=Some(source_hash.as_str()) || payload.get("visual_snapshot_sha256").and_then(Json::as_str)!=Some(snapshot_hash.as_str()) {
-                    return Err(SasooError::Incomplete("Visual snapshot identity is not verified".into()));
+                } else if payload.get("visual_state").and_then(Json::as_str) != Some("ready")
+                    || payload.get("visual_snapshot_origin").and_then(Json::as_str)
+                        != Some("synthetic_fixture")
+                    || payload.get("visual_source_sha256").and_then(Json::as_str)
+                        != Some(source_hash.as_str())
+                    || payload.get("visual_snapshot_sha256").and_then(Json::as_str)
+                        != Some(snapshot_hash.as_str())
+                {
+                    return Err(SasooError::Incomplete(
+                        "Visual snapshot identity is not verified".into(),
+                    ));
                 }
             }
-            let version_id = VersionId(Uuid::parse_str(version).map_err(|_| SasooError::Incomplete("Checkpoint version is invalid".into()))?);
-            if stage_inputs.insert(phase, (version_id, row.clone(), meta["input_sha256"].as_str().unwrap().to_owned())).is_some() {
+            let version_id = VersionId(
+                Uuid::parse_str(version)
+                    .map_err(|_| SasooError::Incomplete("Checkpoint version is invalid".into()))?,
+            );
+            if stage_inputs
+                .insert(
+                    phase,
+                    (
+                        version_id,
+                        row.clone(),
+                        meta["input_sha256"].as_str().unwrap().to_owned(),
+                    ),
+                )
+                .is_some()
+            {
                 return Err(SasooError::Incomplete("Duplicate stage checkpoint".into()));
             }
-            outputs.insert(phase, StageOutput {payload:row.clone(), request_ids:vec![], coverage:InputCoverage::Full, artifact_refs:vec![], skip_reason});
+            outputs.insert(
+                phase,
+                StageOutput {
+                    payload: row.clone(),
+                    request_ids: vec![],
+                    coverage: InputCoverage::Full,
+                    artifact_refs: vec![],
+                    skip_reason,
+                },
+            );
         }
         validate_analysis_core(&outputs)?;
-        verify_core_inputs(&full_text, &config, &visual, validation.is_none().then_some(snapshot_sha), &source_hash, &stage_inputs)?;
+        verify_core_inputs(
+            &full_text,
+            &config,
+            &visual,
+            validation.is_none().then_some(snapshot_sha),
+            &source_hash,
+            &stage_inputs,
+        )?;
         let manifest_version = VersionId(Uuid::new_v4());
         let manifest_relative = format!("results/{}.json", manifest_version.0);
         let manifest = serde_json::to_vec(&serde_json::json!({"completion_scope":"analysis_core", "scope":scope, "versions":versions}))
             .map_err(|_| SasooError::Internal("Completion manifest cannot be encoded".into()))?;
         let manifest_hash = digest(&manifest);
         durable_create(&self.root.join(&manifest_relative), &manifest)?;
-        let at = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)
-            .map_err(|_| SasooError::Internal("Clock predates the Unix epoch".into()))?.as_millis())
-            .map_err(|_| SasooError::Internal("Clock is outside the supported range".into()))?;
+        let at = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(|_| SasooError::Internal("Clock predates the Unix epoch".into()))?
+                .as_millis(),
+        )
+        .map_err(|_| SasooError::Internal("Clock is outside the supported range".into()))?;
         let scope = scope.clone();
         let owner_id = self.owner_id.clone();
         let instance_id = self.worker_instance_id.to_string();

@@ -1,5 +1,5 @@
-pub mod auth;
 pub mod analysis;
+pub mod auth;
 pub mod dto;
 pub mod files;
 pub mod library;
@@ -54,7 +54,13 @@ const ALLOWED_ORIGINS: &[&str] = &[
 const METHODS: &str = "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT";
 
 #[cfg(feature = "pdf-xberg-native")]
-pub type UploadedPaperRun = Arc<dyn Fn(crate::types::PaperId) -> crate::providers::transport::BoxFuture<'static, crate::error::Result<Value>> + Send + Sync>;
+pub type UploadedPaperRun = Arc<
+    dyn Fn(
+            crate::types::PaperId,
+        ) -> crate::providers::transport::BoxFuture<'static, crate::error::Result<Value>>
+        + Send
+        + Sync,
+>;
 
 pub fn build_router(state: ApiState) -> Router {
     let mut router = Router::new();
@@ -307,7 +313,11 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             .insert("allow", HeaderValue::from_str(&methods.join(", ")).unwrap());
         return response;
     }
-    if let Some(service) = req.extensions().get::<Arc<analysis::AnalysisService>>().cloned() {
+    if let Some(service) = req
+        .extensions()
+        .get::<Arc<analysis::AnalysisService>>()
+        .cloned()
+    {
         if let Some(response) = analysis::dispatch(service, &path, &mut req).await {
             return response;
         }
@@ -319,7 +329,12 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
                 return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
             }
             if req.method() == Method::POST {
-                if let Some(id) = path.strip_prefix("/api/analysis/").and_then(|s| s.strip_suffix("/run")).and_then(|s| s.parse::<i64>().ok()).filter(|id| *id > 0) {
+                if let Some(id) = path
+                    .strip_prefix("/api/analysis/")
+                    .and_then(|s| s.strip_suffix("/run"))
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .filter(|id| *id > 0)
+                {
                     return match run(crate::types::PaperId(id)).await {
                         Ok(value) => (StatusCode::ACCEPTED, Json(value)).into_response(),
                         Err(error) => analysis::error_response(error),

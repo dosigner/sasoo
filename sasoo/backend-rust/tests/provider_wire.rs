@@ -44,7 +44,10 @@ fn spec_of(spec: &Value) -> NewRequestSpec {
                 InputPart::Text(text.as_str().unwrap().into())
             } else if let Some(name) = p.get("pdf_inline") {
                 let path = fixture_dir().join(name.as_str().unwrap());
-                InputPart::Pdf(PdfPart::Inline { source_sha256: sha(&path), path })
+                InputPart::Pdf(PdfPart::Inline {
+                    source_sha256: sha(&path),
+                    path,
+                })
             } else {
                 InputPart::Pdf(PdfPart::File(ProviderFileRef {
                     provider: ProviderId::Gemini,
@@ -62,11 +65,17 @@ fn spec_of(spec: &Value) -> NewRequestSpec {
         input: ProviderInput { parts },
         instructions: s("instructions"),
         schema: spec.get("schema").cloned(),
-        strict_schema: spec.get("strict_schema").and_then(Value::as_bool).unwrap_or(false),
+        strict_schema: spec
+            .get("strict_schema")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         effort: s("effort"),
         previous_id: s("previous_id"),
         store: spec.get("store").and_then(Value::as_bool).unwrap_or(true),
-        max_output_tokens: spec.get("max_output_tokens").and_then(Value::as_u64).map(|v| v as u32),
+        max_output_tokens: spec
+            .get("max_output_tokens")
+            .and_then(Value::as_u64)
+            .map(|v| v as u32),
         service_tier: s("service_tier"),
         source_identity: None,
     }
@@ -77,7 +86,11 @@ fn redacted_headers(req: &HttpRequest) -> BTreeMap<String, String> {
         .iter()
         .map(|(k, v)| {
             let k = k.to_ascii_lowercase();
-            let v = if k == "authorization" || k == "x-goog-api-key" { "<redacted>".into() } else { v.clone() };
+            let v = if k == "authorization" || k == "x-goog-api-key" {
+                "<redacted>".into()
+            } else {
+                v.clone()
+            };
             (k, v)
         })
         .collect()
@@ -95,9 +108,17 @@ fn recorded_headers(rec: &Value) -> BTreeMap<String, String> {
 fn assert_request(name: &str, req: &HttpRequest, rec: &Value) {
     assert_eq!(req.method, rec["method"], "{name} method");
     assert_eq!(req.url, rec["url"].as_str().unwrap(), "{name} url");
-    assert_eq!(redacted_headers(req), recorded_headers(rec), "{name} headers");
+    assert_eq!(
+        redacted_headers(req),
+        recorded_headers(rec),
+        "{name} headers"
+    );
     match rec.get("body_json") {
-        Some(body) => assert_eq!(&serde_json::from_slice::<Value>(&req.body).unwrap(), body, "{name} body"),
+        Some(body) => assert_eq!(
+            &serde_json::from_slice::<Value>(&req.body).unwrap(),
+            body,
+            "{name} body"
+        ),
         None => {
             use base64::Engine;
             let bytes = base64::engine::general_purpose::STANDARD
@@ -146,9 +167,17 @@ fn responses_parse_to_the_python_result_dict() {
         let last = parse(&served[attempts - 1]);
         if let Some(result) = case.get("result") {
             assert_eq!(last.content.as_ref().unwrap(), result, "{name} result dict");
-            assert_eq!(last.remote_id.as_deref(), result["interaction_id"].as_str(), "{name} remote id");
+            assert_eq!(
+                last.remote_id.as_deref(),
+                result["interaction_id"].as_str(),
+                "{name} remote id"
+            );
             let incomplete = result["incomplete"].as_bool().unwrap();
-            assert_eq!(last.terminal == RequestOutcome::Incomplete, incomplete, "{name} terminal");
+            assert_eq!(
+                last.terminal == RequestOutcome::Incomplete,
+                incomplete,
+                "{name} terminal"
+            );
             assert_eq!(
                 matches!(last.usage, UsageState::Known(_)),
                 result["usage_complete"].as_bool().unwrap(),
@@ -157,12 +186,19 @@ fn responses_parse_to_the_python_result_dict() {
             assert!(!is_retryable(&last), "{name} success must not retry");
             // Earlier attempts in the recording were retried by Python.
             for earlier in &served[..attempts - 1] {
-                assert!(is_retryable(&parse(earlier)), "{name} earlier attempt retries");
+                assert!(
+                    is_retryable(&parse(earlier)),
+                    "{name} earlier attempt retries"
+                );
             }
         } else {
             assert_eq!(last.terminal, RequestOutcome::Failed, "{name}");
             let error = case["error"].as_str().unwrap();
-            assert_eq!(is_retryable(&last), error.contains("after retries"), "{name} retry class");
+            assert_eq!(
+                is_retryable(&last),
+                error.contains("after retries"),
+                "{name} retry class"
+            );
         }
     }
 }
@@ -170,11 +206,30 @@ fn responses_parse_to_the_python_result_dict() {
 #[test]
 fn reported_zero_is_known_and_missing_is_unknown() {
     let doc = fixture();
-    let by_name = |n: &str| doc["cases"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+    let by_name = |n: &str| {
+        doc["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == n)
+            .unwrap()
+            .clone()
+    };
     let zero = by_name("gemini_reported_zero");
-    let outcome = gemini::parse_response("gemini-fixture", 200, zero["responses"][0]["body"].as_str().unwrap().as_bytes(), 0);
-    assert!(matches!(outcome.usage, UsageState::Known(ref k) if k.tokens_in == 0 && k.tokens_out == 0));
-    for name in ["gemini_usage_missing", "gemini_thought_missing", "openai_usage_missing"] {
+    let outcome = gemini::parse_response(
+        "gemini-fixture",
+        200,
+        zero["responses"][0]["body"].as_str().unwrap().as_bytes(),
+        0,
+    );
+    assert!(
+        matches!(outcome.usage, UsageState::Known(ref k) if k.tokens_in == 0 && k.tokens_out == 0)
+    );
+    for name in [
+        "gemini_usage_missing",
+        "gemini_thought_missing",
+        "openai_usage_missing",
+    ] {
         let case = by_name(name);
         let body = case["responses"][0]["body"].as_str().unwrap().as_bytes();
         let outcome = if name.starts_with("openai") {
@@ -182,7 +237,10 @@ fn reported_zero_is_known_and_missing_is_unknown() {
         } else {
             gemini::parse_response("gemini-fixture", 200, body, 0)
         };
-        assert!(matches!(outcome.usage, UsageState::Unknown { .. }), "{name}");
+        assert!(
+            matches!(outcome.usage, UsageState::Unknown { .. }),
+            "{name}"
+        );
     }
 }
 
@@ -192,7 +250,9 @@ fn invalid_requests_are_refused_before_dispatch() {
         provider: ProviderId::OpenAi,
         single_attempt: false,
         model: "m".into(),
-        input: ProviderInput { parts: vec![InputPart::Text("x".into())] },
+        input: ProviderInput {
+            parts: vec![InputPart::Text("x".into())],
+        },
         instructions: None,
         schema: None,
         strict_schema: false,
@@ -208,7 +268,10 @@ fn invalid_requests_are_refused_before_dispatch() {
     let path = fixture_dir().join("tiny.pdf");
     let mut wrong_hash = base.clone();
     wrong_hash.previous_id = None;
-    wrong_hash.input.parts = vec![InputPart::Pdf(PdfPart::Inline { source_sha256: [1; 32], path: path.clone() })];
+    wrong_hash.input.parts = vec![InputPart::Pdf(PdfPart::Inline {
+        source_sha256: [1; 32],
+        path: path.clone(),
+    })];
     assert!(openai::build_request(&wrong_hash, "k").is_err());
     assert!(gemini::build_request(&wrong_hash, "k").is_err());
 }
@@ -246,9 +309,14 @@ async fn gemini_upload_matches_the_sdk_and_keeps_korean_names_out_of_headers() {
         ]),
         seen: Mutex::new(vec![]),
     };
-    let file = gemini::upload_pdf(&path, &sha(&path), &transport, &SecretString::from("fixture-gemini-key"))
-        .await
-        .unwrap();
+    let file = gemini::upload_pdf(
+        &path,
+        &sha(&path),
+        &transport,
+        &SecretString::from("fixture-gemini-key"),
+    )
+    .await
+    .unwrap();
     assert_eq!(file.uri, upload["result"]["uri"].as_str().unwrap());
     assert_eq!(file.provider, ProviderId::Gemini);
     let seen = transport.seen.lock().unwrap();
@@ -265,7 +333,11 @@ async fn generate_maps_transport_errors_to_unknown_outcomes() {
     struct Down;
     impl Transport for Down {
         fn send(&self, _req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse>> {
-            Box::pin(async { Err(sasoo_backend::error::SasooError::OutcomeUnknown("reset".into())) })
+            Box::pin(async {
+                Err(sasoo_backend::error::SasooError::OutcomeUnknown(
+                    "reset".into(),
+                ))
+            })
         }
         fn send_stream(&self, _req: HttpRequest) -> BoxFuture<'_, Result<(u16, ResponseStream)>> {
             unreachable!()
@@ -273,9 +345,13 @@ async fn generate_maps_transport_errors_to_unknown_outcomes() {
     }
     let spec = sasoo_backend::providers::types::RequestSpec {
         id: sasoo_backend::types::LocalRequestId(uuid::Uuid::new_v4()),
-        new: spec_of(&serde_json::json!({"provider": "OpenAi", "model": "m", "parts": [{"text": "x"}], "store": false})),
+        new: spec_of(
+            &serde_json::json!({"provider": "OpenAi", "model": "m", "parts": [{"text": "x"}], "store": false}),
+        ),
     };
-    let outcome = openai::generate(&spec, &Down, &SecretString::from("k")).await.unwrap();
+    let outcome = openai::generate(&spec, &Down, &SecretString::from("k"))
+        .await
+        .unwrap();
     assert_eq!(outcome.terminal, RequestOutcome::OutcomeUnknown);
     assert!(!is_retryable(&outcome));
     assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
