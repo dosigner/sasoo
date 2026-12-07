@@ -147,9 +147,12 @@ async fn spawn_inner(
         tx.commit().map_err(db_sql_error)?;
         Ok(())
     }).await.map_err(SpawnError::NotSpawned)?;
-    let spawn = Command::new(executable)
-        .arg("--analysis-worker")
-        .env_clear()
+    let mut command = Command::new(executable);
+    command.arg("--analysis-worker").env_clear();
+    // Winsock resolves system providers through SystemRoot on Windows.
+    #[cfg(windows)]
+    command.envs(std::env::var_os("SystemRoot").map(|value| ("SystemRoot", value)));
+    let spawn = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

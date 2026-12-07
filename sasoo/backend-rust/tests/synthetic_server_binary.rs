@@ -134,13 +134,24 @@ fn paper_status(root: &Path) -> String {
         .unwrap()
 }
 
+fn isolated_backend_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
+    command.env_clear();
+    // Winsock needs SystemRoot even when the application environment is isolated.
+    #[cfg(windows)]
+    command.env(
+        "SystemRoot",
+        std::env::var_os("SystemRoot").expect("Windows SystemRoot is required"),
+    );
+    command
+}
+
 fn spawn_server(root: &Path) -> (Server, String) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);
     let server = Server(
-        Command::new(env!("CARGO_BIN_EXE_sasoo-backend"))
-            .env_clear()
+        isolated_backend_command()
             .env("SASOO_RUST_ISOLATED_ROOT", root)
             .env("SASOO_RUST_SYNTHETIC_REPLAY", "1")
             .env("SASOO_API_TOKEN", "synthetic-token")
@@ -494,8 +505,7 @@ async fn binary_publishes_a_completed_synthetic_analysis_core() {
 #[test]
 fn synthetic_binary_rejects_unmarked_root() {
     let temp = TempDir::new().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"))
-        .env_clear()
+    let output = isolated_backend_command()
         .env("SASOO_RUST_ISOLATED_ROOT", temp.path())
         .env("SASOO_RUST_SYNTHETIC_REPLAY", "1")
         .env("SASOO_API_TOKEN", "synthetic-token")
