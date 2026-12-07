@@ -523,26 +523,6 @@ fn validate_chain_providers(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::ProviderId::{Gemini, OpenAi};
-    #[test]
-    fn rejects_provider_changes_inside_main_chain() {
-        let mut roles = [
-            ("visual".to_owned(), OpenAi),
-            ("recipe".to_owned(), OpenAi),
-            ("synthesis".to_owned(), OpenAi),
-            ("deep_dive".to_owned(), Gemini),
-        ]
-        .into_iter()
-        .collect();
-        assert!(validate_chain_providers(&roles).is_ok());
-        roles.insert("recipe".into(), Gemini);
-        assert!(validate_chain_providers(&roles).is_err());
-    }
-}
 impl PipelineDriver for RealDriver {
     fn visual_lease(&self) -> BoxFuture<'_, Result<Box<dyn VisualLease>>> {
         Box::pin(async { Ok(Box::new(StaticVisual(self.visual.clone())) as Box<dyn VisualLease>) })
@@ -606,38 +586,34 @@ impl PipelineDriver for RealDriver {
                     .publish_synthesis_error(output.payload, provenance)
                     .map_err(StageFailure::Other);
             }
-            if phase == AnalysisPhase::Visual {
-                if let Some((_, hash)) = &self.synthetic_pdf {
-                    let result = output
-                        .payload
-                        .get("result")
-                        .and_then(Json::as_str)
-                        .ok_or_else(|| {
-                            StageFailure::Other(SasooError::Incomplete(
-                                "Visual result is missing".into(),
-                            ))
-                        })?;
-                    let mut value: Json = serde_json::from_str(result).map_err(|_| {
+            if phase == AnalysisPhase::Visual
+                && let Some((_, hash)) = &self.synthetic_pdf
+            {
+                let result = output
+                    .payload
+                    .get("result")
+                    .and_then(Json::as_str)
+                    .ok_or_else(|| {
                         StageFailure::Other(SasooError::Incomplete(
-                            "Visual result is invalid".into(),
+                            "Visual result is missing".into(),
                         ))
                     })?;
-                    let object = value.as_object_mut().ok_or_else(|| {
-                        StageFailure::Other(SasooError::Incomplete(
-                            "Visual result is invalid".into(),
-                        ))
-                    })?;
-                    let hex =
-                        |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-                    object.insert("visual_state".into(), json!("ready"));
-                    object.insert("visual_snapshot_sha256".into(), json!(hex(hash)));
-                    object.insert(
-                        "visual_source_sha256".into(),
-                        json!(hex(&self.ctx.document.source_sha256)),
-                    );
-                    object.insert("visual_snapshot_origin".into(), json!("synthetic_fixture"));
-                    output.payload["result"] = json!(value.to_string());
-                }
+                let mut value: Json = serde_json::from_str(result).map_err(|_| {
+                    StageFailure::Other(SasooError::Incomplete("Visual result is invalid".into()))
+                })?;
+                let object = value.as_object_mut().ok_or_else(|| {
+                    StageFailure::Other(SasooError::Incomplete("Visual result is invalid".into()))
+                })?;
+                let hex =
+                    |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                object.insert("visual_state".into(), json!("ready"));
+                object.insert("visual_snapshot_sha256".into(), json!(hex(hash)));
+                object.insert(
+                    "visual_source_sha256".into(),
+                    json!(hex(&self.ctx.document.source_sha256)),
+                );
+                object.insert("visual_snapshot_origin".into(), json!("synthetic_fixture"));
+                output.payload["result"] = json!(value.to_string());
             }
             self.publish(phase, output, provenance)
                 .map_err(StageFailure::Other)
@@ -655,5 +631,25 @@ impl PipelineDriver for RealDriver {
                 self.provenance(AnalysisPhase::Synthesis, prior, None),
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ProviderId::{Gemini, OpenAi};
+    #[test]
+    fn rejects_provider_changes_inside_main_chain() {
+        let mut roles = [
+            ("visual".to_owned(), OpenAi),
+            ("recipe".to_owned(), OpenAi),
+            ("synthesis".to_owned(), OpenAi),
+            ("deep_dive".to_owned(), Gemini),
+        ]
+        .into_iter()
+        .collect();
+        assert!(validate_chain_providers(&roles).is_ok());
+        roles.insert("recipe".into(), Gemini);
+        assert!(validate_chain_providers(&roles).is_err());
     }
 }

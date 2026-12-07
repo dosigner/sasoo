@@ -45,8 +45,8 @@ pub fn verify_core_inputs(
             .provider_roles
             .values()
             .any(|p| *p != ProviderId::OpenAi)
-        || frozen.provider_roles.get("visual").is_none()
-        || frozen.provider_roles.get("deep_dive").is_none()
+        || !frozen.provider_roles.contains_key("visual")
+        || !frozen.provider_roles.contains_key("deep_dive")
         || (visual_sha256.is_some()
             && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
     {

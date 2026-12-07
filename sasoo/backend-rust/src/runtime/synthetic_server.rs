@@ -341,7 +341,7 @@ async fn supervise(
             break;
         }
         loop {
-            let lease = match now_ms().and_then(|now| Ok(now)) {
+            let lease = match now_ms() {
                 Ok(now) => match claim_next(&db, now, &policy).await {
                     Ok(Some(lease)) => lease,
                     Ok(None) => break,

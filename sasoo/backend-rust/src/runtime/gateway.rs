@@ -56,7 +56,12 @@ impl ProviderGateway for LedgerGateway {
             let key = self.keys.get(&spec.provider).ok_or_else(|| {
                 SasooError::CredentialUnavailable("Provider credential is unavailable".into())
             })?;
-            for attempt in 0..if spec.single_attempt { 1 } else { 3 } {
+            let retry_delays = RETRY_DELAYS_SECS.map(Some).into_iter().chain([None]);
+            for delay in retry_delays.skip(if spec.single_attempt {
+                RETRY_DELAYS_SECS.len()
+            } else {
+                0
+            }) {
                 if self.cancel.is_cancelled() {
                     return Err(SasooError::Conflict(
                         "Analysis cancellation was requested".into(),
@@ -147,12 +152,12 @@ impl ProviderGateway for LedgerGateway {
                     ));
                 }
                 let retry = is_retryable(&outcome);
-                if !retry || attempt == 2 || spec.single_attempt {
+                let Some(delay) = delay.filter(|_| retry) else {
                     return Ok((id, outcome));
-                }
+                };
                 tokio::select! {
                     _ = self.cancel.cancelled() => return Err(SasooError::Conflict("Analysis cancellation was requested".into())),
-                    _ = tokio::time::sleep(Duration::from_secs(RETRY_DELAYS_SECS[attempt])) => {}
+                    _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
                 }
             }
             unreachable!()

@@ -134,18 +134,17 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
     {
         return false;
     }
-    if let Some(n) = value.as_f64() {
-        if schema
+    if let Some(n) = value.as_f64()
+        && (schema
             .get("minimum")
             .and_then(Json::as_f64)
             .is_some_and(|min| n < min)
             || schema
                 .get("maximum")
                 .and_then(Json::as_f64)
-                .is_some_and(|max| n > max)
-        {
-            return false;
-        }
+                .is_some_and(|max| n > max))
+    {
+        return false;
     }
     if let Some(object) = value.as_object() {
         if schema
@@ -158,17 +157,16 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
         {
             return false;
         }
-        if let Some(props) = schema.get("properties").and_then(Json::as_object) {
-            if props
+        if let Some(props) = schema.get("properties").and_then(Json::as_object)
+            && props
                 .iter()
                 .any(|(key, child)| object.get(key).is_some_and(|v| !schema_valid(v, child)))
-            {
-                return false;
-            }
+        {
+            return false;
         }
     }
-    if let Some(items) = value.as_array() {
-        if schema
+    if let Some(items) = value.as_array()
+        && (schema
             .get("minItems")
             .and_then(Json::as_u64)
             .is_some_and(|n| (items.len() as u64) < n)
@@ -178,10 +176,9 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
                 .is_some_and(|n| (items.len() as u64) > n)
             || schema
                 .get("items")
-                .is_some_and(|s| items.iter().any(|v| !schema_valid(v, s)))
-        {
-            return false;
-        }
+                .is_some_and(|s| items.iter().any(|v| !schema_valid(v, s))))
+    {
+        return false;
     }
     true
 }
@@ -215,11 +212,11 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
             .filter(|s| !s.is_empty());
         if matches!(phase, AnalysisPhase::Recipe | AnalysisPhase::DeepDive)
             && row.get("model_used").and_then(Json::as_str) == Some("system")
-            && reason.is_some()
-            && output.skip_reason.as_deref() == reason
+            && let Some(reason) = reason
+            && output.skip_reason.as_deref() == Some(reason)
         {
             return StageVerdict::SkippedWithReason {
-                reason: reason.unwrap().to_owned(),
+                reason: reason.to_owned(),
             };
         }
         return partial("Skip reason is not verified");

@@ -317,10 +317,9 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
         .extensions()
         .get::<Arc<analysis::AnalysisService>>()
         .cloned()
+        && let Some(response) = analysis::dispatch(service, &path, &mut req).await
     {
-        if let Some(response) = analysis::dispatch(service, &path, &mut req).await {
-            return response;
-        }
+        return response;
     }
     #[cfg(feature = "pdf-xberg-native")]
     if let Some(candidate) = &state.pdf_candidate {
@@ -345,13 +344,14 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
         }
     }
-    if req.method() == Method::GET && path == "/api/papers" {
-        if let Some(service) = &state.paper_service {
-            return papers::list_http(service.clone(), req.uri().query().unwrap_or("")).await;
-        }
+    if req.method() == Method::GET
+        && path == "/api/papers"
+        && let Some(service) = &state.paper_service
+    {
+        return papers::list_http(service.clone(), req.uri().query().unwrap_or("")).await;
     }
-    if let Some(reader) = &state.library {
-        if let Some(response) = library::dispatch(
+    if let Some(reader) = &state.library
+        && let Some(response) = library::dispatch(
             reader.clone(),
             &path,
             req.method(),
@@ -359,9 +359,8 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             req.headers(),
         )
         .await
-        {
-            return response;
-        }
+    {
+        return response;
     }
     let mut response=match path.as_str(){
         "/"=>Json(json!({"service":"sasoo","status":"running","version":"1.3.0","library_path":state.library_path})).into_response(),

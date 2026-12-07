@@ -7,6 +7,16 @@ use crate::{
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use std::{fs, path::Path};
 
+type RecoverableRun = (
+    String,
+    i64,
+    String,
+    bool,
+    Option<String>,
+    i64,
+    Option<String>,
+);
+
 #[derive(Debug)]
 pub struct RecoveryReport {
     pub replayed_outcomes: usize,
@@ -86,7 +96,7 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
         let state: Option<(String, i64)> = tx.query_row("SELECT owner_id,quiescing FROM runtime_server_state WHERE singleton=1 AND schema_revision=1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_sql_error)?;
         if state.is_none() { return Err(SasooError::Unsupported("An owned runtime schema is required".into())); }
-        let runs: Vec<(String, i64, String, bool, Option<String>, i64, Option<String>)> = {
+        let runs: Vec<RecoverableRun> = {
             let mut stmt = tx.prepare("SELECT e.execution_id,e.paper_id,e.state,e.cancel_requested,e.current_attempt_id,e.generation,a.state FROM runtime_executions e JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 LEFT JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id WHERE e.state IN ('claimed','running','cancelling','paused_for_quit') OR (e.state IN ('queued','recovery_pending','needs_reconciliation') AND EXISTS(SELECT 1 FROM runtime_requests r WHERE r.execution_id=e.execution_id AND r.state IN ('prepared','dispatched','outcome_unknown','recovery_unknown')))").map_err(db_sql_error)?;
             stmt.query_map([], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))).map_err(db_sql_error)?
                 .collect::<rusqlite::Result<Vec<_>>>().map_err(db_sql_error)?

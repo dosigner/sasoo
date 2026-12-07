@@ -53,13 +53,13 @@ fn frozen_python_prices_and_half_even_ties_match() {
 fn unknown_is_rejected_and_cache_bound_does_not_double_count_reasoning() {
     let at = timestamp("2026-11-13");
     for case in fixture()["cases"].as_array().unwrap() {
-        if let Some(input) = case.get("input") {
-            if case["id"].as_str().unwrap().starts_with("usage:") {
-                assert_eq!(
-                    reported_usage(input).unwrap_err().to_string(),
-                    case["expected"]["reason"].as_str().unwrap()
-                );
-            }
+        if let Some(input) = case.get("input")
+            && case["id"].as_str().unwrap().starts_with("usage:")
+        {
+            assert_eq!(
+                reported_usage(input).unwrap_err().to_string(),
+                case["expected"]["reason"].as_str().unwrap()
+            );
         }
     }
     let rates = legacy_rates("gpt-6-luna", at, 1000).unwrap();

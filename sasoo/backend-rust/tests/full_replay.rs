@@ -649,7 +649,8 @@ async fn exercise_replay(review: bool) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let (state, versions, ledger): (String,Vec<String>,Vec<(String,String,Option<String>)>)=target_db.blocking_call(|c| {
+    type RequestRow = (String, String, Option<String>);
+    let (state, versions, ledger): (String, Vec<String>, Vec<RequestRow>)=target_db.blocking_call(|c| {
    let state=c.query_row("SELECT state FROM runtime_executions",[],|r|r.get(0)).unwrap();
    let mut q=c.prepare("SELECT resource_key FROM runtime_artifact_versions ORDER BY resource_key").unwrap();
    let versions=q.query_map([],|r|r.get(0)).unwrap().map(|x|x.unwrap()).collect();

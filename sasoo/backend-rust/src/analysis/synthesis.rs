@@ -265,10 +265,9 @@ impl ProviderGateway for FailureProbe<'_> {
                 .content
                 .as_ref()
                 .filter(|c| c.get("http_status").is_some())
+                && let Ok(mut slot) = self.failure.lock()
             {
-                if let Ok(mut slot) = self.failure.lock() {
-                    *slot = Some(content.clone());
-                }
+                *slot = Some(content.clone());
             }
             Ok((id, outcome))
         })

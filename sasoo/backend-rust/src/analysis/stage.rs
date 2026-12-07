@@ -349,7 +349,7 @@ pub fn screening_gate_decision(screening_text: Option<&str>, phase: &str) -> (bo
     if phase == "deep_dive" && paper_type(&payload) == "review" {
         return (true, REVIEW_SKIP_REASON.into());
     }
-    match payload.get(&format!("{phase}_applicable")) {
+    match payload.get(format!("{phase}_applicable")) {
         Some(Value::Bool(false)) => {
             let confidence = py_float(payload.get("confidence")).unwrap_or(1.0);
             if confidence < GATE_CONFIDENCE_FLOOR {
@@ -663,7 +663,7 @@ pub fn thousands(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -837,12 +837,12 @@ pub async fn run_chain_stage(
         retry["text"] = json!(parse_error_text(&raw, UNFINISHED));
         return Ok((retry, retry_at));
     }
-    if stage_result_defect(&raw) == Some("degenerate repetition detected") {
-        if let Some(pruned) = drop_degenerate_fields(&raw, &call_spec.schema) {
-            let mut payload = python_loads(&pruned).unwrap_or(Json::Null);
-            payload["_partial"] = json!(PRUNED_NOTE);
-            retry["text"] = json!(python_dumps(&payload, false));
-        }
+    if stage_result_defect(&raw) == Some("degenerate repetition detected")
+        && let Some(pruned) = drop_degenerate_fields(&raw, &call_spec.schema)
+    {
+        let mut payload = python_loads(&pruned).unwrap_or(Json::Null);
+        payload["_partial"] = json!(PRUNED_NOTE);
+        retry["text"] = json!(python_dumps(&payload, false));
     }
     Ok((retry, retry_at))
 }

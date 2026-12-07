@@ -207,12 +207,11 @@ impl CredentialManager {
                 return decode_plain(plain).map(SecretState::Readable);
             }
         }
-        if let Some(path) = &self.legacy_key_path {
-            if let Some(key) = read_legacy_key(path)? {
-                if let Ok(plain) = parse_key(&key)?.decrypt(token) {
-                    return decode_plain(plain).map(SecretState::Readable);
-                }
-            }
+        if let Some(path) = &self.legacy_key_path
+            && let Some(key) = read_legacy_key(path)?
+            && let Ok(plain) = parse_key(&key)?.decrypt(token)
+        {
+            return decode_plain(plain).map(SecretState::Readable);
         }
         Ok(SecretState::Unreadable)
     }
@@ -317,12 +316,12 @@ impl CredentialManager {
                 "Credential root must be an absolute path.".into(),
             ));
         }
-        if let Ok(metadata) = std::fs::symlink_metadata(path) {
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return Err(SasooError::CredentialUnavailable(
-                    "Credential lock path is unsafe.".into(),
-                ));
-            }
+        if let Ok(metadata) = std::fs::symlink_metadata(path)
+            && (metadata.file_type().is_symlink() || !metadata.is_file())
+        {
+            return Err(SasooError::CredentialUnavailable(
+                "Credential lock path is unsafe.".into(),
+            ));
         }
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);

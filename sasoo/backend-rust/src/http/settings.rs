@@ -353,13 +353,13 @@ pub fn prepare_settings_patch(
     }
     let mut secret_updates = BTreeMap::new();
     for key in ["gemini_api_key", "openai_api_key"] {
-        if let Some(value) = values.remove(key) {
-            if !value.contains("...") {
-                secret_updates.insert(
-                    key.to_owned(),
-                    if value.is_empty() { None } else { Some(value) },
-                );
-            }
+        if let Some(value) = values.remove(key)
+            && !value.contains("...")
+        {
+            secret_updates.insert(
+                key.to_owned(),
+                if value.is_empty() { None } else { Some(value) },
+            );
         }
     }
     for (key, value) in &secret_updates {

@@ -305,15 +305,15 @@ impl PaperService {
                 "Only the server owner may update papers".into(),
             ));
         }
-        if let Some(domain) = &patch.domain {
-            if !["optics", "bio", "ai_ml", "ee", "general"].contains(&domain.as_str()) {
-                return Err(SasooError::InvalidInput("Invalid domain".into()));
-            }
+        if let Some(domain) = &patch.domain
+            && !["optics", "bio", "ai_ml", "ee", "general"].contains(&domain.as_str())
+        {
+            return Err(SasooError::InvalidInput("Invalid domain".into()));
         }
-        if let Some(agent) = &patch.agent_used {
-            if !["photon", "cell", "neural", "circuit"].contains(&agent.as_str()) {
-                return Err(SasooError::InvalidInput("Invalid agent_used".into()));
-            }
+        if let Some(agent) = &patch.agent_used
+            && !["photon", "cell", "neural", "circuit"].contains(&agent.as_str())
+        {
+            return Err(SasooError::InvalidInput("Invalid agent_used".into()));
         }
         if let Some(status) = &patch.status {
             if !["pending", "analyzing", "completed", "error"].contains(&status.as_str()) {

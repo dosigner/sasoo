@@ -144,8 +144,24 @@ fn credentials_current(conn: &Connection, refs: &[SecretRef]) -> Result<bool> {
     }
     Ok(true)
 }
+type FigureSnapshotRow = (
+    String,
+    String,
+    Vec<u8>,
+    String,
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    i64,
+    String,
+    String,
+    String,
+);
+type FigureSourceRow = (i64, Vec<u8>, Vec<u8>, Vec<u8>, String);
+
 fn snapshot(conn: &Connection, operation: &str) -> Result<Snapshot> {
-    let row: Option<(String,String,Vec<u8>,String,Vec<u8>,Vec<u8>,Vec<u8>,Vec<u8>,i64,String,String,String)> = conn.query_row(
+    let row: Option<FigureSnapshotRow> = conn.query_row(
         "SELECT o.expected_versions_json,s.identity_json,s.identity_hash,s.owner_id,s.source_bytes,s.asset_bytes,s.config_bytes,s.config_hash,s.settings_revision,s.credential_refs_json,s.resource_version,o.kind FROM runtime_figure_snapshots s JOIN runtime_operations o USING(operation_id) WHERE s.operation_id=?1", [operation],
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?,r.get(11)?))).optional().map_err(db_sql_error)?;
     let Some((
@@ -394,7 +410,7 @@ impl FigureCore {
             if !membership(&tx,input.paper_id.0,input.figure_id)?{return Err(SasooError::NotFound("Paper/figure membership is missing or deleted".into()));}
             let revision:i64=tx.query_row("SELECT settings_revision FROM runtime_server_state WHERE singleton=1",[],|r|r.get(0)).map_err(db_sql_error)?;
             if revision!=input.settings_revision{return Err(SasooError::FenceLost("Settings changed; resolve the immutable configuration again".into()));}
-            let row:Option<(i64,Vec<u8>,Vec<u8>,Vec<u8>,String)>=tx.query_row("SELECT e.paper_epoch,e.source_sha256,r.source_sha256,r.asset_sha256,r.version_token FROM runtime_paper_epochs e JOIN runtime_figure_resources r USING(paper_id) WHERE e.paper_id=?1 AND r.figure_id=?2",params![input.paper_id.0,input.figure_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(db_sql_error)?;
+            let row:Option<FigureSourceRow>=tx.query_row("SELECT e.paper_epoch,e.source_sha256,r.source_sha256,r.asset_sha256,r.version_token FROM runtime_paper_epochs e JOIN runtime_figure_resources r USING(paper_id) WHERE e.paper_id=?1 AND r.figure_id=?2",params![input.paper_id.0,input.figure_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(db_sql_error)?;
             let Some((epoch,paper_source,resource_source,resource_asset,version))=row else{return Err(SasooError::Incomplete("Owner-observed source and asset identity are required".into()));};
             if paper_source!=source||resource_source!=source||resource_asset!=asset{return Err(SasooError::FenceLost("Source or asset changed after the snapshot".into()));}
             let refs=input.config.snapshot().secret_refs.clone();if !credentials_current(&tx,&refs)?{return Err(SasooError::CredentialUnavailable("Credential reference is missing or changed".into()));}

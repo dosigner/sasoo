@@ -87,10 +87,10 @@ impl PipelineDriver for Driver {
                     prior.iter().map(|p| p.phase).collect::<Vec<_>>()
                 ));
             }
-            if matches!(phase, P::Citation | P::Visual) {
-                if let Some(b) = &self.barrier {
-                    b.wait().await;
-                }
+            if matches!(phase, P::Citation | P::Visual)
+                && let Some(b) = &self.barrier
+            {
+                b.wait().await;
             }
             if phase == P::Synthesis {
                 let input = StageInput {

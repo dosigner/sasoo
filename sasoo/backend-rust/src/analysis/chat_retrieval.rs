@@ -203,9 +203,10 @@ pub fn search(document: &Document, question: &str, limit: usize) -> Vec<Chunk> {
         for ((kind, number), target_re) in targets.iter().zip(&patterns) {
             if let Some(m) = target_re.find_iter(&text).find(|m| {
                 let rest = &text[m.end()..];
-                !rest.starts_with(|c: char| c.is_ascii_digit())
-                    && !(rest.starts_with('.')
-                        && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
+                !(rest.starts_with(|c: char| c.is_ascii_digit())
+                    || rest
+                        .strip_prefix('.')
+                        .is_some_and(|tail| tail.starts_with(|c: char| c.is_ascii_digit())))
             }) {
                 score += 15;
                 matched = true;

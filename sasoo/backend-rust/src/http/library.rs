@@ -278,14 +278,14 @@ impl LibraryReader {
             .into_iter()
             .map(|row| self.present(row))
             .collect::<Result<Vec<_>>>()?;
-        Ok(serde_json::to_value(PaperListDto {
+        serde_json::to_value(PaperListDto {
             papers,
             total,
             page,
             page_size,
             completed_count: Some(completed),
         })
-        .map_err(|_| SasooError::Internal("Cannot encode papers".into()))?)
+        .map_err(|_| SasooError::Internal("Cannot encode papers".into()))
     }
 
     pub fn paper(&self, id: PaperId) -> Result<Value> {

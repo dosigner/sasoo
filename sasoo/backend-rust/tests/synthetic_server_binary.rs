@@ -20,8 +20,7 @@ use uuid::Uuid;
 
 #[path = "support/full_fixture.rs"]
 mod full_fixture;
-#[path = "support/synthetic_replay.rs"]
-mod synthetic_replay;
+use full_fixture::synthetic as synthetic_replay;
 
 struct Server(Child);
 impl Drop for Server {
@@ -159,10 +158,10 @@ fn spawn_server(root: &Path) -> (Server, String) {
 async fn ready(server: &mut Server, client: &reqwest::Client, base: &str) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if let Ok(response) = client.get(format!("{base}/health")).send().await {
-                if response.status().is_success() {
-                    break;
-                }
+            if let Ok(response) = client.get(format!("{base}/health")).send().await
+                && response.status().is_success()
+            {
+                break;
             }
             if let Some(status) = server.0.try_wait().unwrap() {
                 use std::io::Read;

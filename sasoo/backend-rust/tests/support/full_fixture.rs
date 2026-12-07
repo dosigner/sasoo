@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 #[path = "synthetic_replay.rs"]
-mod synthetic;
+pub(crate) mod synthetic;
 
 use sasoo_backend::{
     analysis::{

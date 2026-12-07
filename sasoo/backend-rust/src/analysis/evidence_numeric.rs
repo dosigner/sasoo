@@ -180,10 +180,10 @@ fn signed_digits(s: &[char], i: usize) -> Option<usize> {
 fn exponents(s: &[char], m: usize) -> Vec<(usize, Option<String>)> {
     let mut out = Vec::new();
     let text = |a: usize, b: usize| s[a..b].iter().collect::<String>();
-    if s.get(m) == Some(&'e') {
-        if let Some(end) = signed_digits(s, m + 1) {
-            out.push((end, Some(text(m + 1, end))));
-        }
+    if s.get(m) == Some(&'e')
+        && let Some(end) = signed_digits(s, m + 1)
+    {
+        out.push((end, Some(text(m + 1, end))));
     }
     let mut k = m + spaces_from(s, m);
     if s.get(k)

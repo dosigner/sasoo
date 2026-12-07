@@ -299,12 +299,12 @@ impl DocumentArtifact {
                 .get(block.page_index0 as usize)
                 .ok_or_else(|| invalid("Block references an unknown page"))?;
             validate_evidence_boxes(block.source_bbox.as_ref(), block.bbox, &page.geometry())?;
-            if let Some(confidence) = &block.provenance.confidence {
-                if !confidence.value.is_finite() || confidence.metric.is_empty() {
-                    return Err(invalid(
-                        "Engine confidence needs a finite value and its own metric name",
-                    ));
-                }
+            if let Some(confidence) = &block.provenance.confidence
+                && (!confidence.value.is_finite() || confidence.metric.is_empty())
+            {
+                return Err(invalid(
+                    "Engine confidence needs a finite value and its own metric name",
+                ));
             }
             match &block.content {
                 BlockContent::Table { cells, .. } => {
