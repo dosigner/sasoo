@@ -335,11 +335,16 @@ fn rust_ciphertext_is_decrypted_by_python_without_keychain_or_app_imports() {
         .unwrap();
     let stored = records.read(ProviderId::OpenAi).unwrap().stored.unwrap();
     let mut child=std::process::Command::new(python)
-        .arg("-c").arg("import json,sys; from cryptography.fernet import Fernet; d=json.load(sys.stdin); p=Fernet(d['key'].encode()).decrypt(d['stored'][7:].encode()).decode(); sys.exit(0 if p==d['expected'] else 1)")
+        .arg("-c").arg("import json,sys; from cryptography.fernet import Fernet; d=json.load(sys.stdin.buffer); p=Fernet(d['key'].encode()).decrypt(d['stored'][7:].encode()).decode(); sys.exit(0 if p==d['expected'] else 1)")
         .env_clear().stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     use std::io::Write;
     child.stdin.take().unwrap().write_all(serde_json::to_string(&serde_json::json!({"key":keys.get_key().unwrap().unwrap().expose_secret(),"stored":stored,"expected":plain})).unwrap().as_bytes()).unwrap();
-    assert!(child.wait_with_output().unwrap().status.success());
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "Python Fernet oracle failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

@@ -45,9 +45,10 @@ fn source_frame_native_ids_merged_cells_and_unknown_evidence_roundtrip() {
 fn legacy_response_rejects_wrong_source_engine_and_invalid_page_ids() {
     let value: serde_json::Value = serde_json::from_slice(&fixture()).unwrap();
     let document: DocumentArtifact = serde_json::from_value(value["document"].clone()).unwrap();
+    let root = tempfile::tempdir().unwrap();
     let request = LegacyHelperRequest {
-        pdf_path: "/synthetic/source.pdf".into(),
-        output_dir: "/synthetic/private-attempt".into(),
+        pdf_path: root.path().join("source.pdf"),
+        output_dir: root.path().join("private-attempt"),
         options: PdfOptions {
             engine: document.engine.clone(),
             profile: "legacy-explicit".into(),
@@ -78,8 +79,9 @@ fn legacy_response_rejects_wrong_source_engine_and_invalid_page_ids() {
 fn cancellation_and_unconfigured_engine_do_not_read_or_run_a_pdf() {
     let value: serde_json::Value = serde_json::from_slice(&fixture()).unwrap();
     let document: DocumentArtifact = serde_json::from_value(value["document"].clone()).unwrap();
+    let root = tempfile::tempdir().unwrap();
     let input = PdfInput {
-        path: "/does-not-exist/no-source.pdf".into(),
+        path: root.path().join("no-source.pdf"),
         source_sha256: document.source_sha256,
     };
     let options = PdfOptions {
@@ -98,8 +100,9 @@ fn cancellation_and_unconfigured_engine_do_not_read_or_run_a_pdf() {
 #[test]
 #[cfg(not(feature = "pdf-xberg-native"))]
 fn disabled_native_feature_fails_before_opening_a_source() {
+    let root = tempfile::tempdir().unwrap();
     let input = PdfInput {
-        path: "/does-not-exist/no-source.pdf".into(),
+        path: root.path().join("no-source.pdf"),
         source_sha256: [0; 32],
     };
     let options = PdfOptions {

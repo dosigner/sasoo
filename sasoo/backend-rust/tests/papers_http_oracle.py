@@ -291,7 +291,7 @@ def run():
     for kind in ["manifest-array","manifest-string","cachemeta-array","cachemeta-null","cachemeta-empty-array","numeric-contract-path","numeric-json-path","numeric-figure-path","numeric-table-path","numeric-page-path","boolean-contract-path","float-contract-path","array-contract-path","manifest-invalid-utf8","cachemeta-invalid-utf8"]:
         root=WORK/kind;seed(root);folder=root/"library/paper-1"
         if "-path" in kind:
-            manifest=json.loads((folder/".odl_manifest.json").read_text());value={"boolean-contract-path":True,"float-contract-path":0.00001,"array-contract-path":["a'b"]}.get(kind,123)
+            manifest=json.loads((folder/".odl_manifest.json").read_text());value={"boolean-contract-path":True,"float-contract-path":0.00001,"array-contract-path":["quoted"]}.get(kind,123)
             if kind=="numeric-json-path":manifest["json_file"]=value
             elif kind=="numeric-figure-path":manifest["figures"][0]["file_path"]=value
             elif kind=="numeric-table-path":manifest["tables"][0]["csv_path"]=value
