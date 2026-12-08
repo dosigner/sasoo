@@ -353,7 +353,7 @@ impl AnalysisPublisher {
         })
     }
 
-    /// Atomically publish a validated analysis core. Visualization remains unsupported.
+    /// Atomically publish the validated analysis results.
     pub fn finish_completed(&self, scope: &CommitScope, versions: &[VersionId]) -> Result<()> {
         self.complete_core(scope, versions, None)
     }
@@ -572,6 +572,7 @@ impl AnalysisPublisher {
                 Some("deep_dive") => AnalysisPhase::DeepDive,
                 Some("review_map") => AnalysisPhase::ReviewMap,
                 Some("synthesis") => AnalysisPhase::Synthesis,
+                Some("visualization") => AnalysisPhase::Visualization,
                 _ => return Err(SasooError::Incomplete("Checkpoint phase is invalid".into())),
             };
             if resource != &format!("analysis/{}", row["phase"].as_str().unwrap()) {
@@ -671,6 +672,11 @@ impl AnalysisPublisher {
             &source_hash,
             &stage_inputs,
         )?;
+        let paper_status = if outputs.contains_key(&AnalysisPhase::Visualization) {
+            "completed"
+        } else {
+            "partial"
+        };
         let manifest_version = VersionId(Uuid::new_v4());
         let manifest_relative = format!("results/{}.json", manifest_version.0);
         let manifest = serde_json::to_vec(&serde_json::json!({"completion_scope":"analysis_core", "scope":scope, "versions":versions}))
@@ -740,7 +746,7 @@ impl AnalysisPublisher {
             let executions = tx.execute("UPDATE runtime_executions SET state='completed' WHERE execution_id=?1 AND current_attempt_id=?2 AND generation=?3 AND state='running'",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
             let runs = tx.execute("UPDATE analysis_runs SET status='completed',current_phase=NULL WHERE paper_id=?1 AND generation=?2 AND status='running'",params![scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
             if attempts != 1 || executions != 1 || runs != 1 { return Err(SasooError::FenceLost("Completion state changed".into())); }
-            tx.execute("UPDATE papers SET status='partial' WHERE id=?1 AND status='analyzing'", [scope.paper_id.0]).map_err(db_sql_error)?;
+            tx.execute("UPDATE papers SET status=?1 WHERE id=?2 AND status='analyzing'", params![paper_status,scope.paper_id.0]).map_err(db_sql_error)?;
             for (path, stamp) in &stamps {
                 if file_stamp(path)? != *stamp { return Err(SasooError::Incomplete("Completion input changed during publication".into())); }
             }

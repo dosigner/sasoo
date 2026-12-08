@@ -66,6 +66,7 @@ const VISUAL_REFRESH_RETRY_MS = 1500;
 function resultsKey(status: AnalysisStatus): string {
   return JSON.stringify([
     status.runtime_state,
+    status.execution_id,
     status.overall_status === 'completed',
     status.completion_checks?.map((check) => [check.stage, check.status, check.result_id]),
     status.phases.filter((phase) => phase.status === 'completed')
@@ -223,6 +224,11 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
                 ...current.synthesis, paper_id: res.paper_id,
                 model_used: null, cost_usd: null, created_at: null,
               } : null);
+              const diagram = current?.visualization;
+              setVisualizations(res.status.analysis_core_status === 'completed' && diagram?.items.length ? {
+                ...diagram, paper_id: res.paper_id, run_token: res.status.execution_id,
+                model_used: 'system', planned_at: null,
+              } : null);
             }
             fetchedResultsKey.current = key;
           } catch (err) {
@@ -230,7 +236,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
           }
         }
 
-        // The isolated Rust API serves inline results; sub-resource routes are not connected yet.
+        // Rust snapshots carry the results for this exact execution.
         if (phaseStatus.runtime_state !== undefined) return;
 
         // Fetch figures after visual phase completes

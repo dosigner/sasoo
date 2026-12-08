@@ -132,6 +132,7 @@ export interface AnalysisStatus {
 export type AnalysisStageResults = Partial<Record<StageCompletion['stage'], Record<string, unknown> | null>> & {
   synthesis?: Omit<SynthesisResult, 'paper_id' | 'model_used' | 'cost_usd' | 'created_at'> | null;
   review_map?: ReviewMap | null;
+  visualization?: Pick<VisualizationPlan, 'items' | 'total_count'> | null;
 };
 
 export interface AnalysisResults {

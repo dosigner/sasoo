@@ -19,6 +19,7 @@ pub mod selection_context;
 pub mod stage;
 pub mod synthesis;
 pub mod visual;
+pub mod visualization;
 
 pub mod completion;
 pub mod core_inputs;

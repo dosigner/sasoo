@@ -65,7 +65,21 @@ pub fn verify_core_inputs(
         (false, true) => ReviewMap,
         _ => return Err(invalid()),
     };
-    let phases = [Screening, Citation, Visual, Recipe, DeepDive, end];
+    let mut phases = vec![Screening, Citation, Visual, Recipe, DeepDive, end];
+    if end == Synthesis && crate::analysis::visualization::enabled(config) {
+        let (_, row, _) = stages.get(&Visualization).ok_or_else(invalid)?;
+        let (_, recipe, _) = stages.get(&Recipe).ok_or_else(invalid)?;
+        let (_, deep, _) = stages.get(&DeepDive).ok_or_else(invalid)?;
+        let expected = crate::analysis::visualization::plan(recipe, deep)?;
+        if row["result"]
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Json>(text).ok())
+            != Some(expected)
+        {
+            return Err(invalid());
+        }
+        phases.push(Visualization);
+    }
     if stages.len() != phases.len() {
         return Err(invalid());
     }
@@ -96,9 +110,15 @@ pub fn verify_core_inputs(
                 "tables": visual.tables,
             })
         });
+        // Visualization and synthesis consume the same pre-synthesis results.
+        let inputs = if phase == Visualization {
+            &prior[..prior.len() - 1]
+        } else {
+            &prior
+        };
         let input = json!({
             "phase": phase_name(phase), "doc": doc,
-            "config_sha256": config.sha256(), "prior": prior,
+            "config_sha256": config.sha256(), "prior": inputs,
             "visual": visual_input, "visual_fixture_sha256": visual_sha256,
             "single_attempt": single_attempt,
         });

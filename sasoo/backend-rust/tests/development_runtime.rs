@@ -215,11 +215,34 @@ async fn development_upload_completes_and_survives_normal_restart() {
     assert_eq!(status, StatusCode::ACCEPTED, "{run}");
     let execution = run["execution_id"].as_str().unwrap();
     let before = completed(&http, &root_path, &base, &api, execution).await;
+    assert_eq!(before["status"]["overall_status"], "completed");
+    let (status, plan) = request(http.get(format!("{base}{api}/visualizations"))).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(plan["run_token"], execution);
+    assert_eq!(plan["total_count"], 1);
+    assert_eq!(plan["items"][0]["tool"], "mermaid");
+    let mermaid = plan["items"][0]["mermaid_code"].as_str().unwrap();
+    assert!(mermaid.contains("s0 --> s1") && mermaid.contains("s1 --> s2"));
+    assert!(
+        plan["items"][0]["mermaid_code"]
+            .as_str()
+            .unwrap()
+            .starts_with("flowchart TD\n")
+    );
+
     stop(&http, &base, server).await;
     let (server, base) = start(&root_path, &http).await;
     let (status, after) = request(http.get(format!("{base}{api}/results"))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(before, after);
+    let (status, reopened_plan) = request(http.get(format!("{base}{api}/visualizations"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(plan, reopened_plan);
+    let (status, library) = request(http.get(format!("{base}/api/papers?status=completed"))).await;
+    assert_eq!(status, StatusCode::OK, "{library}");
+    assert_eq!(library["completed_count"], 1);
+    assert_eq!(library["papers"][0]["id"], id);
+    assert_eq!(library["papers"][0]["status"], "completed");
     let (status, detail) = request(http.get(format!("{base}/api/papers/{id}"))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(detail["text_ready"], true);
@@ -227,7 +250,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
         detail["extraction"]["version"],
         upload["extraction"]["version"]
     );
-    assert_eq!(detail["status"], "partial");
+    assert_eq!(detail["status"], "completed");
     let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
     let (state, version, current): (String, String, String) = db.query_row(
         "SELECT e.state,e.extraction_version,c.version FROM runtime_executions e JOIN pdf_candidate_current c USING(paper_id) WHERE e.execution_id=?1", [execution], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
@@ -237,7 +260,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
         db.query_row("SELECT status FROM papers WHERE id=?1", [id], |r| r
             .get::<_, String>(0))
             .unwrap(),
-        "partial"
+        "completed"
     );
     assert_eq!(version, current);
     assert_eq!(

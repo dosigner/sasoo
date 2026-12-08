@@ -524,6 +524,10 @@ fn validate_chain_providers(
     Ok(())
 }
 impl PipelineDriver for RealDriver {
+    fn visualization_supported(&self) -> bool {
+        crate::analysis::visualization::enabled(&self.ctx.snapshot)
+    }
+
     fn visual_lease(&self) -> BoxFuture<'_, Result<Box<dyn VisualLease>>> {
         Box::pin(async { Ok(Box::new(StaticVisual(self.visual.clone())) as Box<dyn VisualLease>) })
     }
@@ -535,6 +539,38 @@ impl PipelineDriver for RealDriver {
     ) -> BoxFuture<'a, std::result::Result<PriorStage, StageFailure>> {
         Box::pin(async move {
             let provenance = self.provenance(phase, prior, visual);
+            if phase == AnalysisPhase::Visualization && self.visualization_supported() {
+                let prior_row = |phase| {
+                    prior
+                        .iter()
+                        .find(|row| row.phase == phase)
+                        .map(|row| &row.payload)
+                        .ok_or_else(|| {
+                            SasooError::Incomplete(
+                                "Visualization requires a saved method stage".into(),
+                            )
+                        })
+                };
+                let plan = crate::analysis::visualization::plan(
+                    prior_row(AnalysisPhase::Recipe)?,
+                    prior_row(AnalysisPhase::DeepDive)?,
+                )?;
+                let payload = json!({"phase":"visualization","result":plan.to_string(),"model_used":"system",
+                    "tokens_in":0,"tokens_out":0,"cost_usd":0,"usage_complete":true});
+                return self
+                    .publish(
+                        phase,
+                        StageOutput {
+                            payload,
+                            request_ids: vec![],
+                            coverage: InputCoverage::Full,
+                            artifact_refs: vec![],
+                            skip_reason: None,
+                        },
+                        provenance,
+                    )
+                    .map_err(StageFailure::Other);
+            }
             let input = StageInput {
                 phase,
                 source_sha256: self.ctx.document.source_sha256,

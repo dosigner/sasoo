@@ -109,6 +109,7 @@ pub async fn native_fixture() -> (TempDir, ConfigSnapshot) {
 }
 
 async fn make_fixture(native: Option<(DocumentArtifact, String)>) -> (TempDir, ConfigSnapshot) {
+    let native_pdf = native.is_some();
     let source = include_bytes!("../fixtures/stage/synthetic-figure.pdf");
     let mut input = synthetic::config().snapshot().clone();
     input.pdf_identity.source_sha256 = Sha256::digest(source).into();
@@ -246,7 +247,14 @@ async fn make_fixture(native: Option<(DocumentArtifact, String)>) -> (TempDir, C
         response(&synth, "synthesis", "synth_openai_continue", "synthesis-1"),
     ];
     for (index, fields) in [
-        (2, json!({"safety_notes":"합성 fixture"})),
+        (
+            2,
+            if native_pdf {
+                json!({"safety_notes":"합성 fixture","steps":["광학 경로 정렬","기준 파장 설정","출력 확인"]})
+            } else {
+                json!({"safety_notes":"합성 fixture"})
+            },
+        ),
         (
             3,
             json!({"solution":"합성 방법","strengths":["fixture"],"weaknesses":["fixture"],"comparison_scope":"in_paper_only","novelty_assessment":"fixture","comparison_to_prior_work":"fixture","suggested_improvements":["fixture"],"follow_up_questions":["fixture"],"practical_applications":["fixture"]}),

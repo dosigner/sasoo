@@ -108,8 +108,8 @@ export function SynthesisView({
       regenerating={!!actions.regeneratingIds[item.id]}
       regenerateError={actions.regenerateErrors[item.id]}
       onOpen={() => openItem(item)}
-      onRegenerate={pid ? () => actions.handleRegenerate(pid, item.id) : undefined}
-      onRepair={pid ? actions.makeRepairHandler(pid, item.id) : undefined}
+      onRegenerate={pid && generationSupported ? () => actions.handleRegenerate(pid, item.id) : undefined}
+      onRepair={pid && generationSupported ? actions.makeRepairHandler(pid, item.id) : undefined}
       onHtmlCheck={pid ? (result) => void actions.handleHtmlCheck(pid, item, result) : undefined}
     />
   );
@@ -220,7 +220,7 @@ export function SynthesisView({
           paperId={pid}
           onClose={() => setLightboxIndex(null)}
           onIndexChange={setLightboxIndex}
-          makeRepairHandler={actions.makeRepairHandler}
+          makeRepairHandler={generationSupported ? actions.makeRepairHandler : undefined}
           onHtmlCheck={(item, result) => void actions.handleHtmlCheck(pid, item, result)}
         />
       )}

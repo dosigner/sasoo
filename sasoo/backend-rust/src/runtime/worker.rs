@@ -395,7 +395,6 @@ fn run_synthetic_inner(
         same_provider,
     ));
     execution.and_then(|result| {
-        if result.visualization_supported { return Err(SasooError::Incomplete("Unexpected visualization replay support".into())); }
         transport.assert_exhausted()?;
         if pre_publication_delay_ms != 0 { std::thread::sleep(std::time::Duration::from_millis(pre_publication_delay_ms)); }
         if cancel.is_cancelled() { return Err(SasooError::Conflict("Analysis cancellation was requested".into())); }

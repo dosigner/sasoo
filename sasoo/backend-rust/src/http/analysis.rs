@@ -331,7 +331,7 @@ impl AnalysisService {
         {
             verdicts.insert("review_map".into(), "skipped");
         }
-        if core_completed {
+        if core_completed && verdicts.get("visualization") != Some(&"completed") {
             verdicts.insert("visualization".into(), "unsupported");
         }
         let definitions: [(&str, &[&str]); 8] = [

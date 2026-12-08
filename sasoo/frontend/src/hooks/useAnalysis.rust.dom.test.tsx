@@ -27,11 +27,14 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'recovery_pending', 'nee
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       requests.push(url);
       if (!['/api/analysis/1/status', '/api/analysis/1/results'].includes(url)) throw new Error(`Unexpected API: ${url}`);
-      const payload = url.endsWith('/status') ? status(state) : {
-        paper_id: 1, status: status(state), screening: { summary: 'old top-level result' },
+      const snapshot = { ...status(state), execution_id: 'fixture-run',
+        analysis_core_status: state === 'completed' ? 'completed' : 'incomplete' };
+      const payload = url.endsWith('/status') ? snapshot : {
+        paper_id: 1, status: snapshot, screening: { summary: 'old top-level result' },
         current_results: {
           screening: { summary: 'current checkpoint' }, recipe: { title: 'current recipe' },
           deep_dive: null, citation: null, visual: null,
+          visualization: { total_count: 1, items: [{ id: 1, tool: 'mermaid', title: 'current flowchart' }] },
           synthesis: { problem_sentence: 'current synthesis', method_sentence: 'method', key_metrics: [],
             equations: [], result_figures: [], key_parameters: [], equation_count: 0, dropped: {} },
         },
@@ -49,9 +52,16 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'recovery_pending', 'nee
     expect(observed?.recipe?.recipe.title).toBe('current recipe');
     expect(observed?.synthesis?.problem_sentence).toBe('current synthesis');
     expect(observed?.synthesis?.cost_usd).toBeNull();
+    expect(observed?.visualizations).toBeNull();
     state = terminal;
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
     expect(observed?.isRunning).toBe(false);
+    if (terminal === 'completed') {
+      expect(observed?.visualizations?.run_token).toBe('fixture-run');
+      expect(observed?.visualizations?.items[0].title).toBe('current flowchart');
+    } else {
+      expect(observed?.visualizations).toBeNull();
+    }
     expect(observed?.isPolling).toBe(false);
     const count = requests.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); });

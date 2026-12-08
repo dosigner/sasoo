@@ -36,7 +36,7 @@ fn phase_name(phase: AnalysisPhase) -> &'static str {
     }
 }
 
-/// Validate the M1 analysis core. Visualization generation is outside this scope.
+/// Validate the analysis core and the optional visualization checkpoint.
 pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> Result<()> {
     use AnalysisPhase::*;
     let missing =
@@ -88,7 +88,10 @@ pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> 
         }
     }
     if outputs.contains_key(&Visualization) {
-        return Err(missing());
+        if paper_type(&screening_json) == "review" {
+            return Err(missing());
+        }
+        valid(Visualization)?;
     }
     Ok(())
 }
@@ -273,7 +276,13 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
             ("reading_paths", "array"),
         ],
         AnalysisPhase::Visualization => {
-            return partial("Visualization needs artifact and plan validation");
+            return if row["model_used"] == "system"
+                && crate::analysis::visualization::valid_plan(&payload)
+            {
+                StageVerdict::Valid
+            } else {
+                partial("Visualization plan is incomplete or unsupported")
+            };
         }
     };
     for (key, kind) in required {

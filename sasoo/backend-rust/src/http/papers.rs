@@ -456,6 +456,10 @@ pub(crate) fn runtime_snapshot_rows(db: &Db, query: PaperQuery) -> Result<PaperP
         // Filter and count the current execution, not the previous paper success.
         let source = "(SELECT p.id,p.title,p.authors,p.year,p.journal,p.doi,p.domain,p.agent_used,p.folder_name,p.tags,p.analyzed_at,p.notes,p.created_at,p.explanation_level,p.analysis_focus,p.pdf_file_uri,p.pdf_file_expires_at,p.openalex_subfield_id,
             CASE WHEN COALESCE(e.state,p.status) IN ('queued','claimed','running','cancelling') THEN 'analyzing'
+                 WHEN e.state='completed' AND p.status='completed' AND EXISTS(
+                    SELECT 1 FROM runtime_latest l JOIN runtime_artifact_versions v USING(version_id)
+                    WHERE l.paper_id=p.id AND l.resource_key='analysis/visualization'
+                        AND v.execution_id=e.execution_id AND v.state='ready') THEN 'completed'
                  WHEN COALESCE(e.state,p.status)='completed' THEN 'partial'
                  WHEN COALESCE(e.state,p.status) IN ('failed','error') THEN 'error'
                  WHEN COALESCE(e.state,p.status) IN ('pending','partial','cancelled') THEN COALESCE(e.state,p.status)

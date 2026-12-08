@@ -90,7 +90,18 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
             ));
         }
         let dir = child_dir(&papers, &name, false)?;
-        fixtures.insert(paper, Arc::new(read_fixture(&dir)?));
+        let fixture = read_fixture(&dir)?;
+        if fixture
+            .config
+            .snapshot()
+            .limits
+            .contains_key(crate::analysis::visualization::MODE_LIMIT)
+        {
+            return Err(SasooError::InvalidInput(
+                "Visualization requires the normal development runtime".into(),
+            ));
+        }
+        fixtures.insert(paper, Arc::new(fixture));
     }
     if fixtures.is_empty() {
         return Err(SasooError::InvalidInput(

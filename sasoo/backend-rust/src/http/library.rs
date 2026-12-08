@@ -525,9 +525,32 @@ impl LibraryReader {
             if matches!(resource, "recipe" | "synthesis" | "visualizations") {
                 let response = runtime.results(id)?;
                 if resource == "visualizations" {
-                    return Ok(
-                        json!({"paper_id":id.0,"total_count":0,"items":[],"status":"unsupported"}),
-                    );
+                    let mut plan = response["current_results"]["visualization"].clone();
+                    if response["status"]["analysis_core_status"] == "completed" && plan.is_object()
+                    {
+                        plan["paper_id"] = json!(id.0);
+                        plan["run_token"] = response["status"]["execution_id"].clone();
+                        plan["model_used"] = json!("system");
+                        plan["planned_at"] = Value::Null;
+                        return Ok(plan);
+                    }
+                    let status = response["status"]["completion_checks"]
+                        .as_array()
+                        .and_then(|checks| {
+                            checks
+                                .iter()
+                                .find(|check| check["stage"] == "visualization")
+                        })
+                        .and_then(|check| check["status"].as_str())
+                        .unwrap_or("missing");
+                    let status = match status {
+                        "completed" if response["status"]["overall_status"] == "running" => {
+                            "pending"
+                        }
+                        "completed" => "partial",
+                        other => other,
+                    };
+                    return Ok(json!({"paper_id":id.0,"total_count":0,"items":[],"status":status}));
                 }
                 let mut current = response["current_results"][resource].clone();
                 if current.is_null() || current["skipped"] == true {
