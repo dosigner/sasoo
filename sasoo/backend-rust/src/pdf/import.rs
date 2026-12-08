@@ -35,6 +35,7 @@ pub struct PdfCandidate {
     pub library_root: PathBuf,
     root: PathBuf,
     validation: bool,
+    runtime: bool,
     execution: Option<super::process::Policy>,
     // A producer owns admission until extraction and publication have both returned.
     pub admission: Arc<tokio::sync::Semaphore>,
@@ -127,17 +128,22 @@ impl PdfCandidate {
         super::process::extract(policy, input, options, cancel, operation, &work)
     }
     pub fn open(root: &Path) -> Result<Self> {
-        Self::open_in(validate_isolated_root(root)?, false)
+        Self::open_in(validate_isolated_root(root)?, false, false)
     }
 
     pub fn open_validation(root: &Path) -> Result<Self> {
         Self::open_in(
             crate::runtime::validation_input::validate_validation_root(root)?,
             true,
+            false,
         )
     }
 
-    fn open_in(root: PathBuf, validation: bool) -> Result<Self> {
+    pub(crate) fn open_runtime(root: &Path) -> Result<Self> {
+        Self::open_in(validate_isolated_root(root)?, false, true)
+    }
+
+    fn open_in(root: PathBuf, validation: bool, runtime: bool) -> Result<Self> {
         let marker = root.join(".sasoo-rust-pdf-candidate");
         if marker.symlink_metadata()?.file_type().is_symlink()
             || fs::read_to_string(marker)? != CANDIDATE_MARKER
@@ -179,8 +185,10 @@ impl PdfCandidate {
             owner_lock_path: root.join("sasoo.db.runtime-owner.lock"),
         };
         let db = open_db(&paths, DbAccess::ServerOwner)?;
-        let exists = db.blocking_call(|conn| {
-            ensure_idle(conn)?;
+        let exists = db.blocking_call(move |conn| {
+            if !runtime {
+                ensure_idle(conn)?;
+            }
             conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='pdf_candidate_versions')",
                 [],
@@ -217,6 +225,7 @@ impl PdfCandidate {
             library_root: library,
             root,
             validation,
+            runtime,
             admission: Arc::new(tokio::sync::Semaphore::new(1)),
             active: Mutex::new(None),
             execution: None,
@@ -306,7 +315,10 @@ impl PdfCandidate {
                 "PDF candidate authority changed".into(),
             ));
         }
-        self.db.blocking_call(|conn| ensure_idle(conn))
+        if !self.runtime {
+            self.db.blocking_call(|conn| ensure_idle(conn))?;
+        }
+        Ok(())
     }
 
     fn folder(&self, id: PaperId) -> Result<PathBuf> {
@@ -413,8 +425,8 @@ impl PdfCandidate {
         ))
     }
 
-    pub fn paper(&self, id: PaperId) -> Result<Value> {
-        let (text_ready, extraction) = match self.load(id, None) {
+    pub(crate) fn extraction_status(&self, id: PaperId) -> Result<(bool, Value)> {
+        Ok(match self.load(id, None) {
             Ok((receipt, _)) => (
                 receipt.pages_with_text > 0,
                 serde_json::to_value(receipt).map_err(|e| SasooError::Internal(e.to_string()))?,
@@ -432,8 +444,19 @@ impl PdfCandidate {
                 json!({"text_state":"missing","analysis_state":"not_run"}),
             ),
             Err(error) => return Err(error),
+        })
+    }
+
+    pub fn paper(&self, id: PaperId) -> Result<Value> {
+        let (text_ready, extraction) = self.extraction_status(id)?;
+        let service = self.service(id, text_ready);
+        let PaperDto { fields } = if self.runtime {
+            let row = crate::storage::legacy::read_paper(&self.db, id)?
+                .ok_or_else(|| SasooError::NotFound(format!("Paper {} not found.", id.0)))?;
+            service.present(row.fields)?
+        } else {
+            service.get_paper(id)?
         };
-        let PaperDto { fields } = self.service(id, text_ready).get_paper(id)?;
         let mut value = Value::Object(fields);
         value["read_only"] = json!(true);
         value["pdf_candidate"] = json!(true);
@@ -522,6 +545,7 @@ impl PdfCandidate {
         }
         cancelled(cancel)?;
         let title = filename.trim_end_matches(".pdf").to_owned();
+        let runtime = self.runtime;
         let saved = receipt.clone();
         let token = cancel.clone();
         #[cfg(test)]
@@ -532,7 +556,12 @@ impl PdfCandidate {
             .map_err(|_| SasooError::Internal("PDF publication fence stopped".into()))?;
         let id = self.db.blocking_call(move |conn| {
             let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
-            ensure_idle(&tx)?;
+            if runtime {
+                let accepting: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0)", [], |r| r.get(0)).map_err(db_sql_error)?;
+                if !accepting { return Err(SasooError::Conflict("Development runtime is shutting down".into())); }
+            } else {
+                ensure_idle(&tx)?;
+            }
             cancelled(&token)?;
             if hash(&read_bounded(&final_dir.join(&filename),MAX_PDF_BYTES as u64)?) != saved.source_sha256 {
                 return Err(SasooError::Conflict("Source changed before publication".into()));

@@ -63,6 +63,7 @@ fn failure(error: SasooError) -> Response {
 pub(crate) fn reader(service: &PdfCandidate) -> super::library::LibraryReader {
     super::library::LibraryReader {
         upload: false,
+        native_pdf: None,
         db: service.db.clone(),
         root: service.db.path().parent().unwrap().into(),
         assets: service.assets(),
@@ -175,7 +176,7 @@ pub(crate) async fn dispatch(service: Arc<PdfCandidate>, path: &str, req: Reques
     response
 }
 
-fn is_native(service: &PdfCandidate, id: PaperId) -> Result<bool> {
+pub(super) fn is_native(service: &PdfCandidate, id: PaperId) -> Result<bool> {
     service.db.blocking_call(move |conn| {
         conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM pdf_candidate_current WHERE paper_id=?1)",

@@ -59,6 +59,19 @@ describe('backend process launcher', () => {
     expect(options).toMatchObject({ cwd: '/tmp/validation' });
   });
 
+  it('launches the normal Rust server with its isolated runtime enabled', () => {
+    vi.mocked(spawn).mockReturnValue(new ChildProcess());
+    launchBackendProcess({
+      backendPath: '/tmp/backend', port: 8765, isDev: true, pythonPath: '',
+      backendMode: 'rust', rustRoot: '/tmp/runtime', rustBinary: '/tmp/bin/sasoo-backend',
+    }, { apiToken: 'test', shutdownToken: 'test-stop' });
+    const [program, args, options] = vi.mocked(spawn).mock.calls.at(-1)!;
+    expect(program).toBe('/tmp/bin/sasoo-backend');
+    expect(args).toEqual(['--host', '127.0.0.1', '--port', '8765']);
+    expect(options?.env).toMatchObject({ SASOO_RUST_DEV_RUNTIME: '1' });
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_VALIDATION_RESULTS');
+  });
+
   it('selects the isolated Rust binary without forwarding ambient credentials', () => {
     const child = new ChildProcess();
     vi.mocked(spawn).mockReturnValue(child);

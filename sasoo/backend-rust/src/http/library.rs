@@ -33,12 +33,21 @@ pub struct LibraryReader {
     pub(crate) root: PathBuf,
     pub assets: AssetService,
     pub(super) upload: bool,
+    #[cfg(feature = "pdf-xberg-native")]
+    pub(super) native_pdf: Option<Arc<crate::pdf::import::PdfCandidate>>,
     pub(crate) runtime: Option<Arc<super::analysis::AnalysisService>>,
 }
 
 impl LibraryReader {
     pub fn with_upload(mut self) -> Self {
         self.upload = true;
+        self
+    }
+
+    #[cfg(feature = "pdf-xberg-native")]
+    pub fn with_native_upload(mut self, candidate: Arc<crate::pdf::import::PdfCandidate>) -> Self {
+        self.upload = true;
+        self.native_pdf = Some(candidate);
         self
     }
 
@@ -108,6 +117,8 @@ impl LibraryReader {
             root,
             assets,
             upload: false,
+            #[cfg(feature = "pdf-xberg-native")]
+            native_pdf: None,
             runtime,
         })
     }
@@ -137,6 +148,8 @@ impl LibraryReader {
             root,
             assets,
             upload: false,
+            #[cfg(feature = "pdf-xberg-native")]
+            native_pdf: None,
             runtime: Some(runtime),
         })
     }
@@ -289,8 +302,18 @@ impl LibraryReader {
     }
 
     pub fn paper(&self, id: PaperId) -> Result<Value> {
-        serde_json::to_value(self.present(self.paper_row(id)?)?)
-            .map_err(|_| SasooError::Internal("Cannot encode paper".into()))
+        let dto = self.present(self.paper_row(id)?)?;
+        #[cfg(feature = "pdf-xberg-native")]
+        if let Some(candidate) = &self.native_pdf
+            && super::pdf_candidate::is_native(candidate, id)?
+        {
+            let mut dto = dto;
+            let (text_ready, extraction) = candidate.extraction_status(id)?;
+            dto.fields.insert("text_ready".into(), text_ready.into());
+            dto.fields.insert("extraction".into(), extraction);
+            return Ok(Value::Object(dto.fields));
+        }
+        Ok(Value::Object(dto.fields))
     }
 
     pub fn settings(&self) -> Result<Value> {
@@ -350,7 +373,11 @@ impl LibraryReader {
                 })?);
             }
         } else {
-            let base = self.root.join("synthetic/papers");
+            let base = self.root.join(if self.upload {
+                "synthetic/uploads"
+            } else {
+                "synthetic/papers"
+            });
             for entry in std::fs::read_dir(&base)? {
                 let value = read_json(&base, &entry?.path().join("config.json"))?;
                 catalogs.push(

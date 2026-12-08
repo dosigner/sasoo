@@ -323,10 +323,20 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
     }
     #[cfg(feature = "pdf-xberg-native")]
     if let Some(candidate) = &state.pdf_candidate {
-        if let Some(run) = req.extensions().get::<UploadedPaperRun>().cloned() {
-            if req.method() == Method::POST && path == "/api/papers/upload" {
-                return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
-            }
+        let run = req.extensions().get::<UploadedPaperRun>().cloned();
+        let integrated = req
+            .extensions()
+            .get::<Arc<analysis::AnalysisService>>()
+            .is_some();
+        let upload_route = req.method() == Method::POST
+            && (path == "/api/papers/upload"
+                || (path.starts_with("/api/papers/upload/") && path.ends_with("/cancel")));
+        let operation_route =
+            req.method() == Method::GET && path.starts_with("/api/pdf-operations/");
+        if (integrated || run.is_some()) && (upload_route || operation_route) {
+            return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
+        }
+        if let Some(run) = run {
             if req.method() == Method::POST {
                 if let Some(id) = path
                     .strip_prefix("/api/analysis/")
@@ -340,7 +350,8 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
                     };
                 }
             }
-        } else if path.starts_with("/api/") || path.starts_with("/static/library/") {
+        } else if !integrated && (path.starts_with("/api/") || path.starts_with("/static/library/"))
+        {
             return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
         }
     }

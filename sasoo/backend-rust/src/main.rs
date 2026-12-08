@@ -62,6 +62,54 @@ async fn run() -> Result<()> {
                 sasoo_backend::http::papers::validate_isolated_root(&root)?
             };
             let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+            let development = env::var("SASOO_RUST_DEV_RUNTIME").as_deref() == Ok("1");
+            if development {
+                if saved_results
+                    || env::var("SASOO_ENV").as_deref() == Ok("production")
+                    || env::var("SASOO_API_TOKEN").unwrap_or_default().is_empty()
+                    || ["SASOO_RUST_PDF_CANDIDATE", "SASOO_RUST_SYNTHETIC_REPLAY"]
+                        .iter()
+                        .any(|key| env::var(key).as_deref() == Ok("1"))
+                {
+                    return Err(SasooError::Forbidden(
+                        "Rust development requires its own authenticated loopback mode".into(),
+                    ));
+                }
+                #[cfg(not(feature = "pdf-xberg-native"))]
+                return Err(SasooError::Unsupported(
+                    "Rust development requires --features pdf-xberg-native".into(),
+                ));
+                #[cfg(feature = "pdf-xberg-native")]
+                {
+                    let listener = tokio::net::TcpListener::bind((host, port)).await?;
+                    let (analysis, pdf) = sasoo_backend::runtime::development::open(
+                        root.clone(),
+                        env::current_exe()?,
+                        shutdown_rx.clone(),
+                    )?;
+                    let library = sasoo_backend::http::library::LibraryReader::with_runtime(
+                        &root,
+                        analysis.clone(),
+                    )?
+                    .with_native_upload(pdf.clone());
+                    let state = ApiState {
+                        api_token: env::var("SASOO_API_TOKEN").ok(),
+                        shutdown_token: env::var("SASOO_SHUTDOWN_TOKEN").ok(),
+                        production: false,
+                        library_path: root.join("library"),
+                        shutdown_signal: Some(shutdown_tx),
+                        library: Some(Arc::new(library)),
+                        paper_service: None,
+                        pdf_candidate: Some(pdf),
+                    };
+                    axum::serve(listener, build_analysis_router(state, analysis.clone()))
+                        .with_graceful_shutdown(async move {
+                            let _ = shutdown_rx.changed().await;
+                        })
+                        .await?;
+                    return analysis.wait_shutdown().await;
+                }
+            }
             #[cfg(feature = "pdf-xberg-native")]
             let pdf_candidate = match env::var("SASOO_RUST_PDF_CANDIDATE").ok().as_deref() {
                 Some("1") => {

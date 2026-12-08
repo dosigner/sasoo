@@ -24,11 +24,28 @@ const isMac = process.platform === 'darwin';
 const savedResultsDev = isDev && process.env.SASOO_DEV_BACKEND === 'rust-validation-results';
 const requestedBackend = process.env.SASOO_DEV_BACKEND;
 const uploadMode = isDev && (requestedBackend === 'rust-upload-once' || requestedBackend === 'rust-upload-preflight') ? requestedBackend : undefined;
-const rustDev = !!uploadMode || savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
+const normalRustDev = isDev && requestedBackend === 'rust';
+const rustDev = normalRustDev || !!uploadMode || savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
+let rustProfileReady = false;
 if (savedResultsDev) {
   app.setPath('userData', path.join(app.getPath('appData'), 'Sasoo-Rust-Results'));
 } else if (rustDev) {
-  app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-rust-electron-')));
+  const root = process.env.SASOO_RUST_ISOLATED_ROOT;
+  const marker = root && path.join(root, '.sasoo-rust-development');
+  let profile: string | undefined;
+  if (normalRustDev && root && path.isAbsolute(root) && marker) {
+    try {
+      if (!fs.lstatSync(marker).isSymbolicLink() && fs.readFileSync(marker, 'utf8') === 'isolated-replay-v1\n') {
+        const candidate = path.join(fs.realpathSync(root), '.electron-profile');
+        if (!fs.existsSync(candidate)) fs.mkdirSync(candidate, { mode: 0o700 });
+        if (fs.lstatSync(candidate).isDirectory() && !fs.lstatSync(candidate).isSymbolicLink()) profile = candidate;
+      }
+    } catch {
+      // The startup check reports an invalid runtime root.
+    }
+  }
+  rustProfileReady = profile !== undefined;
+  app.setPath('userData', profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-rust-electron-')));
 }
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
@@ -103,7 +120,7 @@ async function createWindow(): Promise<void> {
     mainWindow?.webContents.send('window:maximizeChanged', false);
   });
 
-  if (isDev && !savedResultsDev && !uploadMode) {
+  if (isDev && !savedResultsDev && !uploadMode && !normalRustDev) {
     await mainWindow.loadURL(FRONTEND_DEV_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -268,6 +285,9 @@ async function initialize(): Promise<void> {
   let rustBinary: string | undefined;
   try {
     if (rustDev) {
+      if (normalRustDev && !rustProfileReady) {
+        throw new Error('Rust development requires a persistent profile inside the isolated root');
+      }
       const requestedRoot = process.env.SASOO_RUST_ISOLATED_ROOT;
       if (!requestedRoot || !path.isAbsolute(requestedRoot)) {
         throw new Error('Rust development selection requires an absolute isolated root');
@@ -282,7 +302,8 @@ async function initialize(): Promise<void> {
         }
         rustRoot = fs.realpathSync(requestedRoot);
       }
-      rustBinary = path.join(__dirname, '..', 'backend-rust', 'target', 'debug', 'sasoo-backend');
+      rustBinary = path.join(__dirname, '..', 'backend-rust', 'target', 'debug',
+        process.platform === 'win32' ? 'sasoo-backend.exe' : 'sasoo-backend');
       if (!fs.existsSync(rustBinary)) throw new Error('Build the Rust backend debug binary first');
     }
   } catch (error) {
@@ -296,7 +317,7 @@ async function initialize(): Promise<void> {
     backendPath: getBackendPath(),
     port: currentBackendPort,
     isDev,
-    backendMode: uploadMode ?? (savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python'),
+    backendMode: uploadMode ?? (normalRustDev ? 'rust' : savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python'),
     ...(uploadMode && { maxRestartAttempts: 0 }),
     rustRoot,
     rustBinary,
@@ -304,9 +325,9 @@ async function initialize(): Promise<void> {
 
   try {
     await pythonManager.start();
-    console.log(`[Main] ${uploadMode ?? (savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python')} backend started successfully`);
+    console.log(`[Main] ${uploadMode ?? (normalRustDev ? 'Rust development' : savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python')} backend started successfully`);
   } catch (error) {
-    console.error('[Main] Failed to start Python backend:', error);
+    console.error('[Main] Failed to start backend:', error);
     await pythonManager.stop();
     dialog.showErrorBox(
       'Sasoo를 시작할 수 없습니다',

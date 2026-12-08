@@ -7,7 +7,7 @@ type BackendProcessLaunchConfig = {
   readonly port: number;
   readonly isDev: boolean;
   readonly pythonPath: string;
-  readonly backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  readonly backendMode?: 'python' | 'rust' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
   readonly rustRoot?: string;
   readonly rustBinary?: string;
 };
@@ -62,7 +62,7 @@ export function launchBackendProcess(
   credentials: BackendProcessCredentials,
 ): ChildProcess {
   const upload = config.backendMode === 'rust-upload-preflight' || config.backendMode === 'rust-upload-once';
-  if (upload || config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
+  if (upload || config.backendMode === 'rust' || config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
     if (!config.isDev || !config.rustRoot || !config.rustBinary) {
       throw new Error('Rust backend requires an explicit development root and binary');
     }
@@ -76,11 +76,14 @@ export function launchBackendProcess(
       windowsHide: true,
       env: {
         PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
         TMPDIR: process.env.TMPDIR,
         LANG: process.env.LANG,
         SASOO_ENV: 'development',
         SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
-        ...(config.backendMode === 'rust-synthetic' ? { SASOO_RUST_SYNTHETIC_REPLAY: '1' } : !upload && { SASOO_RUST_VALIDATION_RESULTS: '1' }),
+        ...(config.backendMode === 'rust' && { SASOO_RUST_DEV_RUNTIME: '1' }),
+        ...(config.backendMode === 'rust-synthetic' && { SASOO_RUST_SYNTHETIC_REPLAY: '1' }),
+        ...(config.backendMode === 'rust-validation-results' && { SASOO_RUST_VALIDATION_RESULTS: '1' }),
         SASOO_API_TOKEN: credentials.apiToken,
         SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
       },

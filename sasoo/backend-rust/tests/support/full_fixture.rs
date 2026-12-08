@@ -80,10 +80,44 @@ fn response(doc: &Value, phase: &str, name: &str, id: &str) -> String {
 /// Make a real PDF fixture and capture deterministic synthetic provider responses.
 /// The fixture's visual inventory is manually annotated, not an extraction result.
 pub async fn full_fixture() -> (TempDir, ConfigSnapshot) {
+    make_fixture(None).await
+}
+
+#[cfg(feature = "pdf-xberg-native")]
+pub async fn native_fixture() -> (TempDir, ConfigSnapshot) {
+    use sasoo_backend::pdf::{
+        PdfInput,
+        artifacts::{full_text, page_text},
+        extract_document,
+        native::native_options,
+    };
+    let root = TempDir::new().unwrap();
+    let path = root.path().join("source.pdf");
+    let bytes = include_bytes!("../fixtures/stage/synthetic-figure.pdf");
+    std::fs::write(&path, bytes).unwrap();
+    let artifact = extract_document(
+        &PdfInput {
+            path,
+            source_sha256: Sha256::digest(bytes).into(),
+        },
+        &native_options(),
+        &CancellationToken::new(),
+    )
+    .unwrap();
+    let text = full_text(&page_text(&artifact));
+    make_fixture(Some((artifact, text))).await
+}
+
+async fn make_fixture(native: Option<(DocumentArtifact, String)>) -> (TempDir, ConfigSnapshot) {
     let source = include_bytes!("../fixtures/stage/synthetic-figure.pdf");
     let mut input = synthetic::config().snapshot().clone();
     input.pdf_identity.source_sha256 = Sha256::digest(source).into();
     input.limits.insert("synthetic_pdf_input".into(), 1);
+    if let Some((artifact, _)) = &native {
+        input.pdf_identity.engine = artifact.engine.name.clone();
+        input.pdf_identity.engine_revision = artifact.engine.revision.clone().unwrap();
+        input.pdf_identity.options_hash = artifact.extraction_options_sha256.unwrap();
+    }
     let config = resolve_config(&input).unwrap();
     let prep = TempDir::new().unwrap();
     let root = prep.path().to_path_buf();
@@ -131,10 +165,14 @@ pub async fn full_fixture() -> (TempDir, ConfigSnapshot) {
     let dir = root
         .join("synthetic")
         .join(lease.scope.execution_id.0.to_string());
-    let mut document: DocumentArtifact =
-        serde_json::from_slice(&std::fs::read(dir.join("document.json")).unwrap()).unwrap();
-    document.pages[0].media_box = [0., 0., 400., 400.];
-    document.pages[0].crop_box = [0., 0., 400., 400.];
+    let (document, text) = native.unwrap_or_else(|| {
+        let mut document: DocumentArtifact =
+            serde_json::from_slice(&std::fs::read(dir.join("document.json")).unwrap()).unwrap();
+        document.pages[0].media_box = [0., 0., 400., 400.];
+        document.pages[0].crop_box = [0., 0., 400., 400.];
+        (document, synthetic::TEXT.into())
+    });
+    std::fs::write(dir.join("full_text.txt"), &text).unwrap();
     let document_bytes = serde_json::to_vec(&document).unwrap();
     std::fs::write(dir.join("document.json"), &document_bytes).unwrap();
     let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
@@ -237,17 +275,10 @@ pub async fn full_fixture() -> (TempDir, ConfigSnapshot) {
         document: Arc::new(document),
         cancel: cancel.clone(),
     };
-    let driver = RealDriver::new(
-        ctx,
-        capture.clone(),
-        publisher,
-        synthetic::TEXT.into(),
-        visual,
-        false,
-    )
-    .unwrap()
-    .with_synthetic_pdf(dir.join("source.pdf"), Sha256::digest(&visual_bytes).into())
-    .unwrap();
+    let driver = RealDriver::new(ctx, capture.clone(), publisher, text, visual, false)
+        .unwrap()
+        .with_synthetic_pdf(dir.join("source.pdf"), Sha256::digest(&visual_bytes).into())
+        .unwrap();
     let result = run_pipeline(&driver, &cancel, true, true).await.unwrap();
     assert_eq!(result.stages.len(), 6);
     let verdicts: Vec<String> = db.blocking_call(|c| {

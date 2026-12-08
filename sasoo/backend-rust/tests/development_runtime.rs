@@ -1,0 +1,331 @@
+// The current PDF child sandbox is available on macOS only.
+#![cfg(all(feature = "pdf-xberg-native", target_os = "macos"))]
+
+#[path = "support/full_fixture.rs"]
+mod full_fixture;
+
+use reqwest::StatusCode;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::Path,
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+
+struct Server(Child);
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        if self.0.try_wait().ok().flatten().is_none() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+async fn start(root: &Path, http: &reqwest::Client) -> (Server, String) {
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut server = Server(
+        Command::new(env!("CARGO_BIN_EXE_sasoo-backend"))
+            .env_clear()
+            .env("SASOO_RUST_ISOLATED_ROOT", root)
+            .env("SASOO_RUST_DEV_RUNTIME", "1")
+            .env("SASOO_API_TOKEN", "fixture-api")
+            .env("SASOO_SHUTDOWN_TOKEN", "fixture-stop")
+            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let base = format!("http://127.0.0.1:{port}");
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            assert!(
+                server.0.try_wait().unwrap().is_none(),
+                "Rust server failed before health"
+            );
+            if http
+                .get(format!("{base}/health"))
+                .send()
+                .await
+                .is_ok_and(|r| r.status().is_success())
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    (server, base)
+}
+
+async fn request(spec: reqwest::RequestBuilder) -> (StatusCode, Value) {
+    let response = spec.bearer_auth("fixture-api").send().await.unwrap();
+    (response.status(), response.json().await.unwrap())
+}
+
+async fn stop(http: &reqwest::Client, base: &str, mut server: Server) {
+    assert!(
+        http.post(format!("{base}/shutdown"))
+            .bearer_auth("fixture-api")
+            .header("x-shutdown-token", "fixture-stop")
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let status = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("Rust server did not exit after shutdown");
+    assert!(status.success());
+}
+
+async fn completed(
+    http: &reqwest::Client,
+    root: &Path,
+    base: &str,
+    api: &str,
+    execution: &str,
+) -> Value {
+    tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let (status, value) = request(http.get(format!("{base}{api}/results"))).await;
+            assert_eq!(status, StatusCode::OK, "{value}");
+            if value["status"]["analysis_core_status"] == "completed"
+                && value["status"]["execution_id"] == execution
+            {
+                break value;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+        let state: String = db
+            .query_row(
+                "SELECT state FROM runtime_executions WHERE execution_id=?1",
+                [execution],
+                |r| r.get(0),
+            )
+            .unwrap();
+        panic!("analysis did not complete, execution state {state}");
+    })
+}
+
+async fn wait_for_state(http: &reqwest::Client, base: &str, api: &str, state: &str) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (_, value) = request(http.get(format!("{base}{api}/status"))).await;
+            if value["runtime_state"] == state {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn development_upload_completes_and_survives_normal_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let root_path = root.path().canonicalize().unwrap();
+    let (fixture, _) = full_fixture::native_fixture().await;
+    let source = fs::read(fixture.path().join("source.pdf")).unwrap();
+    let hash = format!("{:x}", Sha256::digest(&source));
+    let cassette = root_path.join("synthetic/uploads").join(&hash);
+    fs::create_dir_all(&cassette).unwrap();
+    for entry in fs::read_dir(fixture.path()).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), cassette.join(entry.file_name())).unwrap();
+    }
+    for (name, data) in [
+        (".sasoo-rust-isolated-fixture", "synthetic-only\n"),
+        (".sasoo-rust-development", "isolated-replay-v1\n"),
+    ] {
+        fs::write(root_path.join(name), data).unwrap();
+    }
+    if let Some(dir) = std::env::var_os("SASOO_EXPORT_UI_FIXTURE") {
+        let dir = std::path::PathBuf::from(dir);
+        fs::create_dir(&dir).unwrap();
+        let target = dir.join("synthetic/uploads").join(&hash);
+        fs::create_dir_all(&target).unwrap();
+        for entry in fs::read_dir(&cassette).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+        }
+        for name in [".sasoo-rust-isolated-fixture", ".sasoo-rust-development"] {
+            fs::copy(root_path.join(name), dir.join(name)).unwrap();
+        }
+    }
+
+    let http = reqwest::Client::new();
+    let (server, base) = start(&root_path, &http).await;
+    let operation = uuid::Uuid::new_v4().to_string();
+    let mut body = b"--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Synthetic.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".to_vec();
+    body.extend(source);
+    body.extend(b"\r\n--fixture--\r\n");
+    let (status, upload) = request(
+        http.post(format!("{base}/api/papers/upload"))
+            .header("content-type", "multipart/form-data; boundary=fixture")
+            .header("x-sasoo-pdf-operation-id", &operation)
+            .body(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{upload}");
+    let id = upload["id"].as_i64().expect("uploaded paper ID");
+    let (status, op) = request(http.get(format!("{base}/api/pdf-operations/{operation}"))).await;
+    assert_eq!(status, StatusCode::OK, "{op}");
+    let (status, cancelled) =
+        request(http.post(format!("{base}/api/papers/upload/{operation}/cancel"))).await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["cancel_requested"], false);
+    let api = format!("/api/analysis/{id}");
+    let held = root_path.join("cassette-held");
+    fs::rename(&cassette, &held).unwrap();
+    let (status, unavailable) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{unavailable}");
+    {
+        let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM runtime_executions", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    fs::rename(held, &cassette).unwrap();
+    let (status, run) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{run}");
+    let execution = run["execution_id"].as_str().unwrap();
+    let before = completed(&http, &root_path, &base, &api, execution).await;
+    stop(&http, &base, server).await;
+    let (server, base) = start(&root_path, &http).await;
+    let (status, after) = request(http.get(format!("{base}{api}/results"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(before, after);
+    let (status, detail) = request(http.get(format!("{base}/api/papers/{id}"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["text_ready"], true);
+    assert_eq!(
+        detail["extraction"]["version"],
+        upload["extraction"]["version"]
+    );
+    assert_eq!(detail["status"], "partial");
+    let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
+    let (state, version, current): (String, String, String) = db.query_row(
+        "SELECT e.state,e.extraction_version,c.version FROM runtime_executions e JOIN pdf_candidate_current c USING(paper_id) WHERE e.execution_id=?1", [execution], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+    ).unwrap();
+    assert_eq!(state, "completed");
+    assert_eq!(
+        db.query_row("SELECT status FROM papers WHERE id=?1", [id], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "partial"
+    );
+    assert_eq!(version, current);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM runtime_executions", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    drop(db);
+    let (status, rerun) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{rerun}");
+    let new_execution = rerun["execution_id"].as_str().unwrap();
+    assert_ne!(execution, new_execution);
+    let result = completed(&http, &root_path, &base, &api, new_execution).await;
+    assert_eq!(
+        result["current_results"]["synthesis"],
+        before["current_results"]["synthesis"]
+    );
+    let options_path = cassette.join("options.json");
+    let original = fs::read(&options_path).unwrap();
+    let mut delayed: Value = serde_json::from_slice(&original).unwrap();
+    delayed["pre_dispatch_delay_ms"] = 5000.into();
+    fs::write(&options_path, serde_json::to_vec(&delayed).unwrap()).unwrap();
+    let (status, second_paper) = request(
+        http.post(format!("{base}/api/papers/upload"))
+            .header("content-type", "multipart/form-data; boundary=fixture")
+            .body(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{second_paper}");
+    let second_api = format!("/api/analysis/{}", second_paper["id"]);
+    let (status, running) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    wait_for_state(&http, &base, &api, "running").await;
+    let (status, queued) = request(http.post(format!("{base}{second_api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{queued}");
+    wait_for_state(&http, &base, &second_api, "queued").await;
+    let responses = cassette.join("responses.json");
+    let saved_responses = fs::read(&responses).unwrap();
+    let mut revised = saved_responses.clone();
+    revised.push(b'\n');
+    fs::write(&responses, revised).unwrap();
+    completed(
+        &http,
+        &root_path,
+        &base,
+        &api,
+        running["execution_id"].as_str().unwrap(),
+    )
+    .await;
+    wait_for_state(&http, &base, &second_api, "failed").await;
+    let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM runtime_requests WHERE execution_id=?1",
+            [queued["execution_id"].as_str().unwrap()],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    drop(db);
+    fs::write(responses, saved_responses).unwrap();
+    delayed["pre_dispatch_delay_ms"] = 3000.into();
+    fs::write(&options_path, serde_json::to_vec(&delayed).unwrap()).unwrap();
+    let (status, started) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let interrupt = started["execution_id"].as_str().unwrap();
+    wait_for_state(&http, &base, &api, "running").await;
+    stop(&http, &base, server).await;
+    fs::write(options_path, original).unwrap();
+    let (server, base) = start(&root_path, &http).await;
+    let (_, result) = request(http.get(format!("{base}{api}/results"))).await;
+    assert_eq!(result["status"]["execution_id"], interrupt);
+    assert_eq!(result["status"]["runtime_state"], "cancelled");
+    assert_eq!(
+        result["previous_results"]["synthesis"],
+        before["current_results"]["synthesis"]
+    );
+    let (status, retry) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{retry}");
+    completed(
+        &http,
+        &root_path,
+        &base,
+        &api,
+        retry["execution_id"].as_str().unwrap(),
+    )
+    .await;
+    stop(&http, &base, server).await;
+}

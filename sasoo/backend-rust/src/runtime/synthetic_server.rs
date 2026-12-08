@@ -28,12 +28,13 @@ use std::{
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
-struct Fixture {
-    config: ConfigSnapshot,
-    files: Vec<(String, Vec<u8>)>,
+pub(super) struct Fixture {
+    pub(super) config: ConfigSnapshot,
+    pub(super) extraction_version: String,
+    pub(super) files: Vec<(String, Vec<u8>)>,
 }
 
-fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
+pub(super) fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
     let path = parent.join(name);
     if create {
         match fs::create_dir(&path) {
@@ -53,11 +54,9 @@ fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn read_file(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
+pub(super) fn read_file(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
     let path = dir.join(name);
-    if fs::symlink_metadata(&path)?.file_type().is_symlink()
-        || path.canonicalize()?.parent() != Some(dir)
-    {
+    if !fs::symlink_metadata(&path)?.is_file() || path.canonicalize()?.parent() != Some(dir) {
         return Err(SasooError::Forbidden(
             "Synthetic fixture leaves its directory".into(),
         ));
@@ -91,59 +90,7 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
             ));
         }
         let dir = child_dir(&papers, &name, false)?;
-        let raw = read_file(&dir, "config.json", 1024 * 1024)?;
-        let input: ConfigInput = serde_json::from_slice(&raw)
-            .map_err(|_| SasooError::InvalidInput("Invalid synthetic configuration".into()))?;
-        let config = resolve_config(&input)?;
-        if config.canonical_bytes() != raw {
-            return Err(SasooError::InvalidInput(
-                "Synthetic configuration must be canonical".into(),
-            ));
-        }
-        let mut files = Vec::new();
-        for (name, limit) in [
-            (".synthetic-replay", 64),
-            ("source.pdf", 128 * 1024 * 1024),
-            ("full_text.txt", 32 * 1024 * 1024),
-            ("document.json", 32 * 1024 * 1024),
-            ("responses.json", 32 * 1024 * 1024),
-        ] {
-            files.push((name.to_owned(), read_file(&dir, name, limit)?));
-        }
-        if files[0].1 != b"synthetic-only\n"
-            || <[u8; 32]>::from(Sha256::digest(&files[1].1))
-                != config.snapshot().pdf_identity.source_sha256
-        {
-            return Err(SasooError::InvalidInput(
-                "Synthetic marker or source hash differs".into(),
-            ));
-        }
-        let text = std::str::from_utf8(&files[2].1)
-            .map_err(|_| SasooError::InvalidInput("Synthetic text must be UTF-8".into()))?;
-        if text.trim().is_empty() {
-            return Err(SasooError::InvalidInput("Synthetic text is empty".into()));
-        }
-        let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&files[3].1)
-            .map_err(|_| SasooError::InvalidInput("Invalid synthetic document".into()))?;
-        document.validate()?;
-        let pdf = &config.snapshot().pdf_identity;
-        if document.source_sha256 != pdf.source_sha256
-            || document.engine.name != pdf.engine
-            || document.engine.revision.as_deref() != Some(pdf.engine_revision.as_str())
-            || document.extraction_options_sha256 != Some(pdf.options_hash)
-        {
-            return Err(SasooError::InvalidInput(
-                "Synthetic extraction identity differs".into(),
-            ));
-        }
-        for (name, limit) in [("options.json", 1024), ("visual.json", 32 * 1024 * 1024)] {
-            match fs::symlink_metadata(dir.join(name)) {
-                Ok(_) => files.push((name.to_owned(), read_file(&dir, name, limit)?)),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        fixtures.insert(paper, Arc::new(Fixture { config, files }));
+        fixtures.insert(paper, Arc::new(read_fixture(&dir)?));
     }
     if fixtures.is_empty() {
         return Err(SasooError::InvalidInput(
@@ -153,10 +100,70 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
     Ok(fixtures)
 }
 
-fn prepare(db: &Db, fixtures: &HashMap<i64, Arc<Fixture>>, paper: PaperId) -> Result<AcceptInput> {
-    let fixture = fixtures
-        .get(&paper.0)
-        .ok_or_else(|| SasooError::NotFound("No synthetic fixture for paper".into()))?;
+pub(super) fn read_fixture(dir: &Path) -> Result<Fixture> {
+    let raw = read_file(dir, "config.json", 1024 * 1024)?;
+    let input: ConfigInput = serde_json::from_slice(&raw)
+        .map_err(|_| SasooError::InvalidInput("Invalid synthetic configuration".into()))?;
+    let config = resolve_config(&input)?;
+    if config.canonical_bytes() != raw {
+        return Err(SasooError::InvalidInput(
+            "Synthetic configuration must be canonical".into(),
+        ));
+    }
+    let mut files = Vec::new();
+    for (name, limit) in [
+        (".synthetic-replay", 64),
+        ("source.pdf", 128 * 1024 * 1024),
+        ("full_text.txt", 32 * 1024 * 1024),
+        ("document.json", 32 * 1024 * 1024),
+        ("responses.json", 32 * 1024 * 1024),
+    ] {
+        files.push((name.to_owned(), read_file(dir, name, limit)?));
+    }
+    if files[0].1 != b"synthetic-only\n"
+        || <[u8; 32]>::from(Sha256::digest(&files[1].1))
+            != config.snapshot().pdf_identity.source_sha256
+    {
+        return Err(SasooError::InvalidInput(
+            "Synthetic marker or source hash differs".into(),
+        ));
+    }
+    let text = std::str::from_utf8(&files[2].1)
+        .map_err(|_| SasooError::InvalidInput("Synthetic text must be UTF-8".into()))?;
+    if text.trim().is_empty() {
+        return Err(SasooError::InvalidInput("Synthetic text is empty".into()));
+    }
+    let document: crate::pdf::DocumentArtifact = serde_json::from_slice(&files[3].1)
+        .map_err(|_| SasooError::InvalidInput("Invalid synthetic document".into()))?;
+    document.validate()?;
+    let pdf = &config.snapshot().pdf_identity;
+    if document.source_sha256 != pdf.source_sha256
+        || document.engine.name != pdf.engine
+        || document.engine.revision.as_deref() != Some(pdf.engine_revision.as_str())
+        || document.extraction_options_sha256 != Some(pdf.options_hash)
+    {
+        return Err(SasooError::InvalidInput(
+            "Synthetic extraction identity differs".into(),
+        ));
+    }
+    for (name, limit) in [("options.json", 1024), ("visual.json", 32 * 1024 * 1024)] {
+        match fs::symlink_metadata(dir.join(name)) {
+            Ok(_) => files.push((name.to_owned(), read_file(dir, name, limit)?)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let extraction_version = config.snapshot().pdf_identity.engine_revision.clone();
+    Ok(Fixture {
+        config,
+        extraction_version,
+        files,
+    })
+}
+
+pub(super) type FixtureSource = Arc<dyn Fn(PaperId) -> Result<Arc<Fixture>> + Send + Sync>;
+
+fn prepare(db: &Db, fixture: &Fixture, paper: PaperId) -> Result<AcceptInput> {
     let id = paper.0;
     let (epoch, revision): (i64, i64) = db.blocking_call(move |conn| {
         conn.query_row("SELECT p.paper_epoch,s.settings_revision FROM runtime_paper_epochs p JOIN runtime_server_state s ON s.singleton=1 WHERE p.paper_id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?)))
@@ -183,14 +190,13 @@ fn prepare(db: &Db, fixtures: &HashMap<i64, Arc<Fixture>>, paper: PaperId) -> Re
         }
     }
     let source = config.snapshot().pdf_identity.source_sha256;
-    let extraction_version = config.snapshot().pdf_identity.engine_revision.clone();
     Ok(AcceptInput {
         paper_id: paper,
         pdf_receipt: PdfPreparationReceipt {
             paper_id: paper,
             paper_epoch: PaperEpoch(epoch),
             source_sha256: source,
-            extraction_version,
+            extraction_version: fixture.extraction_version.clone(),
             ready: true,
         },
         config,
@@ -250,6 +256,7 @@ fn mark_unstarted(db: &Db, lease: &crate::runtime::supervisor::Lease) -> Result<
         if changed != 1 { return Err(SasooError::FenceLost("Unstarted synthetic execution changed".into())); }
         let changed = tx.execute("UPDATE analysis_runs SET status='failed' WHERE paper_id=?1 AND generation=?2 AND status='running'",params![scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
         if changed != 1 { return Err(SasooError::FenceLost("Unstarted synthetic analysis changed".into())); }
+        tx.execute("UPDATE papers SET status='error' WHERE id=?1 AND status='analyzing'", [scope.paper_id.0]).map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
     })
 }
@@ -271,17 +278,38 @@ pub fn open(
     shutdown: watch::Receiver<bool>,
 ) -> Result<Arc<AnalysisService>> {
     let root = validate_isolated_root(root)?;
-    let fixtures = Arc::new(read_fixtures(&root)?);
-    let paths = RuntimePaths {
-        app_data_root: root.clone(),
+    let fixtures = read_fixtures(&root)?;
+    let source: FixtureSource = Arc::new(move |paper| {
+        fixtures
+            .get(&paper.0)
+            .cloned()
+            .ok_or_else(|| SasooError::NotFound("No synthetic fixture for paper".into()))
+    });
+    let paths = runtime_paths(&root);
+    let db = open_db(&paths, DbAccess::ServerOwner)?;
+    open_queue(root, db, executable, source, shutdown, true)
+}
+
+fn runtime_paths(root: &Path) -> RuntimePaths {
+    RuntimePaths {
+        app_data_root: root.to_path_buf(),
         db_path: root.join("sasoo.db"),
         config_path: root.join("config.json"),
-        default_library_root: root.clone(),
-        library_root: root.clone(),
-        library_search_roots: vec![root.clone()],
+        default_library_root: root.to_path_buf(),
+        library_root: root.to_path_buf(),
+        library_search_roots: vec![root.to_path_buf()],
         owner_lock_path: root.join("owner.lock"),
-    };
-    let db = open_db(&paths, DbAccess::ServerOwner)?;
+    }
+}
+
+pub(super) fn open_queue(
+    root: PathBuf,
+    db: Db,
+    executable: PathBuf,
+    fixtures: FixtureSource,
+    shutdown: watch::Receiver<bool>,
+    preserve_status: bool,
+) -> Result<Arc<AnalysisService>> {
     let spool = child_dir(&root, "replay-spool", true)?;
     let recovery = recover_owner(&db, &spool)?;
     if recovery.replayed_outcomes != 0 || recovery.recovered_runs != 0 {
@@ -293,15 +321,24 @@ pub fn open(
     let artifacts = child_dir(&root, "analysis-artifacts", true)?;
     child_dir(&artifacts, "staging", true)?;
     child_dir(&artifacts, "results", true)?;
-    let reader = AnalysisReader::open(open_db(&paths, DbAccess::ReadOnly)?, artifacts)?;
+    let reader = AnalysisReader::open(
+        open_db(&runtime_paths(&root), DbAccess::ReadOnly)?,
+        artifacts,
+    )?;
     let notify = Arc::new(Notify::new());
     let prepare_db = db.clone();
     let prepare_fixtures = fixtures.clone();
-    let prepare = Arc::new(move |paper| prepare(&prepare_db, &prepare_fixtures, paper));
+    let prepare =
+        Arc::new(move |paper| prepare(&prepare_db, prepare_fixtures(paper)?.as_ref(), paper));
     let signal = notify.clone();
     let (done_tx, done_rx) = watch::channel(false);
-    let service = AnalysisService::new(db.clone(), reader, prepare)?
-        .with_synthetic_accept()
+    let service = AnalysisService::new(db.clone(), reader, prepare)?;
+    let service = if preserve_status {
+        service.with_synthetic_accept()
+    } else {
+        service
+    };
+    let service = service
         .with_shutdown_done(done_rx)
         .with_supervisor(Arc::new(move |_| {
             let signal = signal.clone();
@@ -310,7 +347,16 @@ pub fn open(
             })
         }));
     tokio::spawn(async move {
-        supervise(db, root, executable, fixtures, notify, shutdown).await;
+        supervise(
+            db,
+            root,
+            executable,
+            fixtures,
+            notify,
+            shutdown,
+            !preserve_status,
+        )
+        .await;
         let _ = done_tx.send(true);
     });
     Ok(Arc::new(service))
@@ -320,9 +366,10 @@ async fn supervise(
     db: Db,
     root: PathBuf,
     executable: PathBuf,
-    fixtures: Arc<HashMap<i64, Arc<Fixture>>>,
+    fixtures: FixtureSource,
     notify: Arc<Notify>,
     mut shutdown: watch::Receiver<bool>,
+    cancel_on_quit: bool,
 ) {
     let policy = QueuePolicy {
         max_active: 1,
@@ -355,10 +402,16 @@ async fn supervise(
                     break;
                 }
             };
-            let prepared = fixtures
-                .get(&lease.scope.paper_id.0)
-                .ok_or_else(|| SasooError::NotFound("Synthetic fixture is missing".into()))
-                .and_then(|fixture| materialize(&root, fixture, lease.scope.execution_id.0));
+            let prepared = fixtures(lease.scope.paper_id).and_then(|fixture| {
+                let id = lease.scope.execution_id.0.to_string();
+                let (version, config_hash): (String, Vec<u8>) = db.blocking_call(move |conn| {
+                    conn.query_row("SELECT extraction_version,config_hash FROM runtime_executions WHERE execution_id=?1", [id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(db_sql_error)
+                })?;
+                if version != fixture.extraction_version || config_hash != fixture.config.sha256() {
+                    return Err(SasooError::Conflict("Prepared extraction or configuration changed".into()));
+                }
+                materialize(&root, &fixture, lease.scope.execution_id.0)
+            });
             if let Err(error) = prepared {
                 eprintln!("Synthetic fixture preparation failed: {error}");
                 if let Err(error) = mark_unstarted(&db, &lease) {
@@ -418,6 +471,11 @@ async fn supervise(
                     changed = shutdown.changed(), if !stopping => {
                         if changed.is_err() || *shutdown.borrow() {
                             stopping = true;
+                            if cancel_on_quit {
+                                let _ = crate::storage::executions::cancel_execution(
+                                    &db, lease.scope.paper_id, &lease.scope.execution_id.0.to_string()
+                                ).await;
+                            }
                             if let Err(error) = quiesce(&db).await { eprintln!("Synthetic shutdown fence failed: {error}"); }
                             stop_at = Some(std::time::Instant::now());
                             drop(child.stdin.take());

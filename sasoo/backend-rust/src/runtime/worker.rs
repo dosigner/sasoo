@@ -466,6 +466,9 @@ fn finish_replay(
         tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state='running'",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(crate::storage::db::db_sql_error)?;
         tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(crate::storage::db::db_sql_error)?;
         tx.execute("UPDATE analysis_runs SET status=?1 WHERE paper_id=?2 AND generation=?3 AND status='running'",params![state,scope.paper_id.0,scope.generation.0]).map_err(crate::storage::db::db_sql_error)?;
+        if state == "failed" {
+            tx.execute("UPDATE papers SET status='error' WHERE id=?1 AND status='analyzing'", [scope.paper_id.0]).map_err(crate::storage::db::db_sql_error)?;
+        }
         tx.commit().map_err(crate::storage::db::db_sql_error)?;
         Ok(())
     })
