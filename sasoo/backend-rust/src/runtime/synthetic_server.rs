@@ -91,11 +91,12 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
         }
         let dir = child_dir(&papers, &name, false)?;
         let fixture = read_fixture(&dir)?;
-        if fixture
-            .config
-            .snapshot()
-            .limits
-            .contains_key(crate::analysis::visualization::MODE_LIMIT)
+        if [
+            crate::analysis::visualization::MODE_LIMIT,
+            crate::analysis::visualization::IMAGE_LIMIT,
+        ]
+        .iter()
+        .any(|key| fixture.config.snapshot().limits.contains_key(*key))
         {
             return Err(SasooError::InvalidInput(
                 "Visualization requires the normal development runtime".into(),

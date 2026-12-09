@@ -4,8 +4,13 @@
 #[path = "support/full_fixture.rs"]
 mod full_fixture;
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::StatusCode;
-use serde_json::Value;
+use sasoo_backend::{
+    analysis::{config::resolve_config, visualization},
+    providers::gemini,
+};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -142,11 +147,44 @@ async fn wait_for_state(http: &reqwest::Client, base: &str, api: &str, state: &s
     .unwrap();
 }
 
+const FIXTURE_PNG: &[u8] = include_bytes!("fixtures/stage/synthetic-method-image.png");
+
+fn add_image_cassette(cassette: &Path, config: &sasoo_backend::analysis::config::ConfigSnapshot) {
+    let mut input = config.snapshot().clone();
+    input.limits.insert(visualization::IMAGE_LIMIT.into(), 1);
+    let image_config = resolve_config(&input).unwrap();
+    fs::write(cassette.join("config.json"), image_config.canonical_bytes()).unwrap();
+
+    let path = cassette.join("responses.json");
+    let mut entries: Vec<Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let recipe: Value = serde_json::from_str(entries[2]["body"].as_str().unwrap()).unwrap();
+    let result = &recipe["output"][0]["content"][0]["text"];
+    let plan = visualization::plan(&json!({"result": result}), &Value::Null).unwrap();
+    let spec = visualization::image_request(&plan, input.pdf_identity.source_sha256).unwrap();
+    let request = gemini::build_request(&spec, "synthetic").unwrap();
+    let request_body: Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(request_body["model"], "gemini-nano-banana-3");
+    assert_eq!(request_body["response_format"]["type"], "image");
+    assert_eq!(request_body["response_format"]["image_size"], "1K");
+    assert_eq!(request_body["store"], false);
+    let image = STANDARD.encode(FIXTURE_PNG);
+    let response = json!({"id":"method-image-fixture", "status":"completed",
+        "usage":{"total_input_tokens":75,"total_output_tokens":1120,"total_thought_tokens":0},
+        "steps":[{"type":"thought","content":[{"type":"image","mime_type":"image/png","data":"ignore"}]},
+            {"type":"model_output","content":[{"type":"image","mime_type":"image/png","data":image}]}]
+    });
+    entries.push(
+        json!({"request_sha256":format!("{:x}", Sha256::digest(request.body)),
+        "status":200,"body":response.to_string()}),
+    );
+    fs::write(path, serde_json::to_vec(&entries).unwrap()).unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn development_upload_completes_and_survives_normal_restart() {
     let root = tempfile::tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
-    let (fixture, _) = full_fixture::native_fixture().await;
+    let (fixture, config) = full_fixture::native_fixture().await;
     let source = fs::read(fixture.path().join("source.pdf")).unwrap();
     let hash = format!("{:x}", Sha256::digest(&source));
     let cassette = root_path.join("synthetic/uploads").join(&hash);
@@ -155,6 +193,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
         let entry = entry.unwrap();
         fs::copy(entry.path(), cassette.join(entry.file_name())).unwrap();
     }
+    add_image_cassette(&cassette, &config);
     for (name, data) in [
         (".sasoo-rust-isolated-fixture", "synthetic-only\n"),
         (".sasoo-rust-development", "isolated-replay-v1\n"),
@@ -219,7 +258,16 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (status, plan) = request(http.get(format!("{base}{api}/visualizations"))).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     assert_eq!(plan["run_token"], execution);
-    assert_eq!(plan["total_count"], 1);
+    assert_eq!(plan["total_count"], 2);
+    let image = &plan["items"][1];
+    assert_eq!(image["tool"], "paperbanana");
+    assert_eq!(image["image_model"], "gemini-nano-banana-3");
+    let encoded = image["image_url"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("data:image/png;base64,")
+        .unwrap();
+    assert_eq!(STANDARD.decode(encoded).unwrap(), FIXTURE_PNG);
     assert_eq!(plan["items"][0]["tool"], "mermaid");
     let mermaid = plan["items"][0]["mermaid_code"].as_str().unwrap();
     assert!(mermaid.contains("s0 --> s1") && mermaid.contains("s1 --> s2"));
@@ -267,6 +315,11 @@ async fn development_upload_completes_and_survives_normal_restart() {
         db.query_row("SELECT count(*) FROM runtime_executions", [], |r| r
             .get::<_, i64>(0))
             .unwrap(),
+        1
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM runtime_requests WHERE execution_id=?1 AND json_extract(spec_json,'$.spec.model')='gemini-nano-banana-3' AND terminal='complete'",
+            [execution], |r| r.get::<_, i64>(0)).unwrap(),
         1
     );
     drop(db);

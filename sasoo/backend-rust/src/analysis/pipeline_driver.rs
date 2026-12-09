@@ -551,18 +551,40 @@ impl PipelineDriver for RealDriver {
                             )
                         })
                 };
-                let plan = crate::analysis::visualization::plan(
+                let mut plan = crate::analysis::visualization::plan(
                     prior_row(AnalysisPhase::Recipe)?,
                     prior_row(AnalysisPhase::DeepDive)?,
                 )?;
-                let payload = json!({"phase":"visualization","result":plan.to_string(),"model_used":"system",
-                    "tokens_in":0,"tokens_out":0,"cost_usd":0,"usage_complete":true});
+                let mut request_ids = vec![];
+                let mut usage =
+                    json!({"tokens_in":0,"tokens_out":0,"cost_usd":0,"usage_complete":true});
+                if crate::analysis::visualization::image_enabled(&self.ctx.snapshot) {
+                    let spec = crate::analysis::visualization::image_request(
+                        &plan,
+                        self.ctx.document.source_sha256,
+                    )?;
+                    let (request_id, outcome) = self.gateway.call(spec).await?;
+                    let response = outcome.content.as_ref().ok_or_else(|| {
+                        SasooError::Incomplete("Gemini image response is missing".into())
+                    })?;
+                    let encoded = response["image_base64"].as_str().ok_or_else(|| {
+                        SasooError::Incomplete("Gemini image response has no final PNG".into())
+                    })?;
+                    crate::analysis::visualization::add_image(&mut plan, encoded)?;
+                    request_ids.push(request_id);
+                    usage = json!({"tokens_in":response["tokens_in"],"tokens_out":response["tokens_out"],
+                        "cost_usd":null,"usage_complete":response["usage_complete"],"incomplete_reason":response["incomplete_reason"]});
+                }
+                let mut payload = usage;
+                payload["phase"] = json!("visualization");
+                payload["model_used"] = json!("system");
+                payload["result"] = json!(plan.to_string());
                 return self
                     .publish(
                         phase,
                         StageOutput {
                             payload,
-                            request_ids: vec![],
+                            request_ids,
                             coverage: InputCoverage::Full,
                             artifact_refs: vec![],
                             skip_reason: None,

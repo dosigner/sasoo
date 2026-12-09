@@ -70,12 +70,12 @@ pub fn verify_core_inputs(
         let (_, row, _) = stages.get(&Visualization).ok_or_else(invalid)?;
         let (_, recipe, _) = stages.get(&Recipe).ok_or_else(invalid)?;
         let (_, deep, _) = stages.get(&DeepDive).ok_or_else(invalid)?;
-        let expected = crate::analysis::visualization::plan(recipe, deep)?;
-        if row["result"]
+        let mut expected = crate::analysis::visualization::plan(recipe, deep)?;
+        let actual = row["result"]
             .as_str()
             .and_then(|text| serde_json::from_str::<Json>(text).ok())
-            != Some(expected)
-        {
+            .ok_or_else(invalid)?;
+        if !crate::analysis::visualization::matches_execution(config, &mut expected, &actual)? {
             return Err(invalid());
         }
         phases.push(Visualization);

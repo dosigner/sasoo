@@ -2,7 +2,10 @@
 //! `services/llm/gemini_client.py` (google-genai SDK) as recorded in
 //! tests/fixtures/provider/wire-v1.json.
 use crate::{
-    analysis::prompts::system_instruction,
+    analysis::{
+        prompts::system_instruction,
+        visualization::{IMAGE_MODEL, MAX_IMAGE_BASE64},
+    },
     error::{Result, SasooError},
     providers::{
         transport::{HttpRequest, Transport},
@@ -28,6 +31,27 @@ pub const FILE_TTL_MS: i64 = 47 * 3600 * 1000;
 
 pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest> {
     check_chain(spec)?;
+    if spec.model == IMAGE_MODEL {
+        let text = single_text(&spec.input)
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| {
+                SasooError::InvalidInput("Gemini image generation requires a text prompt".into())
+            })?;
+        return Ok(HttpRequest {
+            method: "POST".into(),
+            url: INTERACTIONS_URL.into(),
+            headers: vec![
+                ("content-type".into(), "application/json".into()),
+                ("x-goog-api-key".into(), api_key.into()),
+                ("api-revision".into(), "2026-05-20".into()),
+            ],
+            body: serde_json::to_vec(&json!({
+                "model":spec.model,"input":[{"type":"text","text":text}],"store":false,
+                "response_format":{"type":"image","mime_type":"image/png","image_size":"1K"}
+            }))
+            .expect("image request is serializable"),
+        });
+    }
     let mut body = Map::new();
     body.insert("model".into(), json!(spec.model));
     body.insert("input".into(), input(spec)?);
@@ -132,7 +156,7 @@ pub fn parse_response(
             status_value.as_str(),
             Some("incomplete" | "failed" | "cancelled")
         );
-    let result = json!({
+    let mut result = json!({
         "text": output_text(&interaction),
         "model": model,
         "response_status": status_value,
@@ -144,6 +168,26 @@ pub fn parse_response(
         "interaction_id": field(&interaction, "id"),
         "usage_complete": usage_complete,
     });
+    if model == IMAGE_MODEL && status_value == "completed" {
+        let image = interaction["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .take_while(|step| step["type"] != "user_input")
+            .filter(|step| step["type"] == "model_output")
+            .flat_map(|step| step["content"].as_array().into_iter().flatten())
+            .find_map(|item| {
+                (item["type"] == "image" && item["mime_type"] == "image/png")
+                    .then(|| item["data"].as_str())
+                    .flatten()
+                    .filter(|encoded| !encoded.is_empty() && encoded.len() <= MAX_IMAGE_BASE64)
+            });
+        // The ledger retains the original response and nullable usage.
+        if let Some(image) = image {
+            result["image_base64"] = json!(image);
+        }
+    }
     outcome_from_result(result, body, received_at)
 }
 

@@ -13,16 +13,22 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  // Download the generated illustration. Served same-origin from the backend
-  // (/static/...), so fetching it into a blob is enough.
+  // Read inline PNGs locally and fetch library files through the backend.
   const handleDownload = useCallback(async () => {
     if (!item.image_url) return;
     setSaving(true);
     setSaveError('');
     try {
-      const res = await fetch(getStaticUrl(item.image_url));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
+      const pngPrefix = 'data:image/png;base64,';
+      let blob: Blob;
+      if (item.image_url.startsWith(pngPrefix)) {
+        const bytes = Uint8Array.from(atob(item.image_url.slice(pngPrefix.length)), (char) => char.charCodeAt(0));
+        blob = new Blob([bytes], { type: 'image/png' });
+      } else {
+        const res = await fetch(getStaticUrl(item.image_url));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        blob = await res.blob();
+      }
       const base = safeAssetFilename(item.title, 'illustration');
       downloadBlob(`${base}.${assetExtension(item.image_url)}`, blob);
     } catch (err) {
