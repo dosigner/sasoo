@@ -159,7 +159,7 @@ fn add_image_cassette(cassette: &Path, config: &sasoo_backend::analysis::config:
     let mut entries: Vec<Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let recipe: Value = serde_json::from_str(entries[2]["body"].as_str().unwrap()).unwrap();
     let result = &recipe["output"][0]["content"][0]["text"];
-    let plan = visualization::plan(&json!({"result": result}), &Value::Null).unwrap();
+    let plan = visualization::plan(&json!({"result": result}), &Value::Null, false).unwrap();
     let spec = visualization::image_request(&plan, input.pdf_identity.source_sha256).unwrap();
     let request = gemini::build_request(&spec, "synthetic").unwrap();
     let request_body: Value = serde_json::from_slice(&request.body).unwrap();
@@ -258,7 +258,16 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (status, plan) = request(http.get(format!("{base}{api}/visualizations"))).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     assert_eq!(plan["run_token"], execution);
-    assert_eq!(plan["total_count"], 2);
+    assert_eq!(plan["total_count"], 3);
+    let explorer = &plan["items"][2];
+    assert_eq!(explorer["id"], 3);
+    assert_eq!(explorer["tool"], "html");
+    let html = explorer["html_code"].as_str().unwrap();
+    assert!(html.contains("max=\"3\""));
+    let align = html.find("광학 경로 정렬").unwrap();
+    let reference = html.find("기준 파장 설정").unwrap();
+    let output = html.find("출력 확인").unwrap();
+    assert!(align < reference && reference < output);
     let image = &plan["items"][1];
     assert_eq!(image["tool"], "paperbanana");
     assert_eq!(image["image_model"], "gemini-nano-banana-3");
@@ -321,6 +330,15 @@ async fn development_upload_completes_and_survives_normal_restart() {
         db.query_row("SELECT count(*) FROM runtime_requests WHERE execution_id=?1 AND json_extract(spec_json,'$.spec.model')='gemini-nano-banana-3' AND terminal='complete'",
             [execution], |r| r.get::<_, i64>(0)).unwrap(),
         1
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM runtime_requests WHERE execution_id=?1",
+            [execution],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        6
     );
     drop(db);
     let (status, rerun) = request(http.post(format!("{base}{api}/run"))).await;

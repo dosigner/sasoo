@@ -94,6 +94,7 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
         if [
             crate::analysis::visualization::MODE_LIMIT,
             crate::analysis::visualization::IMAGE_LIMIT,
+            crate::analysis::visualization::HTML_LIMIT,
         ]
         .iter()
         .any(|key| fixture.config.snapshot().limits.contains_key(*key))

@@ -118,13 +118,14 @@ pub fn open(
         input
             .prompt_schema_hashes
             .insert("offline_provider_cassette".into(), digest.finalize().into());
-        input
-            .limits
-            .remove(crate::analysis::visualization::MODE_LIMIT);
-        if input.limits.get("synthetic_pdf_input") == Some(&1) {
-            input
-                .limits
-                .insert(crate::analysis::visualization::MODE_LIMIT.into(), 1);
+        for key in [
+            crate::analysis::visualization::MODE_LIMIT,
+            crate::analysis::visualization::HTML_LIMIT,
+        ] {
+            input.limits.remove(key);
+            if input.limits.get("synthetic_pdf_input") == Some(&1) {
+                input.limits.insert(key.into(), 1);
+            }
         }
         fixture.config = crate::analysis::config::resolve_config(&input)?;
         fixture.extraction_version = receipt.version;

@@ -554,6 +554,7 @@ impl PipelineDriver for RealDriver {
                 let mut plan = crate::analysis::visualization::plan(
                     prior_row(AnalysisPhase::Recipe)?,
                     prior_row(AnalysisPhase::DeepDive)?,
+                    crate::analysis::visualization::html_enabled(&self.ctx.snapshot),
                 )?;
                 let mut request_ids = vec![];
                 let mut usage =

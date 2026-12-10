@@ -560,6 +560,11 @@ export const S = {
     failed: '실행 점검에서 오류가 나왔어요. 계산 결과를 믿기 전에 다시 생성해 주세요.',
     timeout: '응답이 없어 실행을 멈췄어요. 계산이 끝나지 않는 코드일 수 있어요.',
     rerun: '다시 실행',
+    stepExplorer: {
+      passed: (probed: number) => probed > 0 ? '실행 점검: 단계 선택이 동작했어요.' : '실행 점검: 오류 없이 표시됐어요.',
+      failed: () => '단계 탐색기 실행 중 오류가 발생했어요.',
+      timeout: () => '단계 탐색기가 응답하지 않았어요.',
+    },
   },
 
   // ── Cost Dashboard ──

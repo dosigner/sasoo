@@ -10,6 +10,7 @@ use serde_json::json;
 use std::fmt::Write;
 
 pub const MODE_LIMIT: &str = "development_method_diagram";
+pub const HTML_LIMIT: &str = "development_method_html_v1";
 pub const IMAGE_LIMIT: &str = "development_image_renderer";
 pub const IMAGE_MODEL: &str = "gemini-nano-banana-3";
 pub const MAX_IMAGE_BASE64: usize = 8 * 1024 * 1024;
@@ -46,7 +47,11 @@ fn label(text: &str) -> String {
     bounded
 }
 
-pub fn plan(recipe_row: &Json, deep_dive_row: &Json) -> Result<Json> {
+pub fn html_enabled(config: &ConfigSnapshot) -> bool {
+    enabled(config) && config.snapshot().limits.get(HTML_LIMIT) == Some(&1)
+}
+
+pub fn plan(recipe_row: &Json, deep_dive_row: &Json, include_html: bool) -> Result<Json> {
     let parse = |row: &Json| {
         let text = row["result"]
             .as_str()
@@ -91,10 +96,49 @@ pub fn plan(recipe_row: &Json, deep_dive_row: &Json) -> Result<Json> {
             writeln!(mermaid, "  s{} --> s{index}", index - 1).expect("writing to a string");
         }
     }
-    Ok(json!({"total_count":1,"items":[{
+    let mut items = vec![json!({
         "id":1,"title":title,"tool":"mermaid","diagram_type":"flowchart","category":"methodology",
         "block":"method","description":description,"mermaid_code":mermaid,"status":"completed"
-    }]}))
+    })];
+    if include_html {
+        items.push(json!({
+            "id":3,"title":"방법 단계 탐색기","tool":"html","diagram_type":"steps",
+            "category":"methodology","block":"method","description":description,
+            "html_code":method_explorer(&steps),"status":"completed","model_used":"system"
+        }));
+    }
+    Ok(json!({"total_count":items.len(),"items":items}))
+}
+
+fn method_explorer(steps: &[String]) -> String {
+    let count = steps.len();
+    let controls = if count > 1 {
+        format!(
+            r#"<div class="step-control">
+<label for="method-step">단계 선택</label>
+<input id="method-step" type="range" min="1" max="{count}" step="1" value="1" aria-controls="method-steps">
+<output id="method-progress" for="method-step">1 / {count}</output>
+</div>"#
+        )
+    } else {
+        String::new()
+    };
+    let mut items = String::new();
+    for (index, step) in steps.iter().enumerate() {
+        let current = if index == 0 {
+            r#" aria-current="step""#
+        } else {
+            ""
+        };
+        let text = step
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        writeln!(items, "<li{current}>{text}</li>").expect("writing to a string");
+    }
+    include_str!("method_explorer.html")
+        .replace("{{controls}}", &controls)
+        .replace("{{steps}}", &items)
 }
 
 pub fn image_enabled(config: &ConfigSnapshot) -> bool {
@@ -130,18 +174,19 @@ pub fn image_request(plan: &Json, source: Hash256) -> Result<NewRequestSpec> {
 
 pub fn add_image(plan: &mut Json, encoded: &str) -> Result<()> {
     validate_png(encoded)?;
-    plan["total_count"] = json!(2);
-    plan["items"]
-        .as_array_mut()
-        .expect("method plan")
-        .push(json!({
+    let items = plan["items"].as_array_mut().expect("method plan");
+    items.insert(
+        1,
+        json!({
             "id":2,"title":"방법 개념도","tool":"paperbanana","diagram_type":"structure",
             "category":"methodology","block":"method","status":"completed",
             "description":"저장된 분석 방법을 바탕으로 생성한 개념도예요.",
             "image_url":format!("{PNG_DATA}{encoded}"),"image_model":IMAGE_MODEL,
             "model_used":IMAGE_MODEL,"provider":"gemini","image_quality":"1K",
             "scientific_validation":"unverified"
-        }));
+        }),
+    );
+    plan["total_count"] = json!(items.len());
     Ok(())
 }
 
@@ -172,26 +217,37 @@ fn has_flowchart(item: &Json) -> bool {
             .is_some_and(|code| code.starts_with("flowchart TD\n"))
 }
 
+fn has_image(item: &Json) -> bool {
+    item["id"] == 2
+        && item["tool"] == "paperbanana"
+        && item["status"] == "completed"
+        && item["image_model"] == IMAGE_MODEL
+        && item["image_url"]
+            .as_str()
+            .and_then(|url| url.strip_prefix(PNG_DATA))
+            .is_some_and(|data| data.len() <= MAX_IMAGE_BASE64)
+}
+
+fn has_html(item: &Json) -> bool {
+    item["id"] == 3
+        && item["tool"] == "html"
+        && item["status"] == "completed"
+        && item["html_code"]
+            .as_str()
+            .is_some_and(|html| !html.is_empty())
+}
+
 pub fn valid_plan(payload: &Json) -> bool {
     let Some(items) = payload["items"].as_array() else {
         return false;
     };
-    if payload["total_count"] != items.len() {
+    if payload["total_count"] != items.len() || !items.first().is_some_and(has_flowchart) {
         return false;
     }
-    match items.as_slice() {
-        [flowchart] => has_flowchart(flowchart),
-        [flowchart, image] => {
-            has_flowchart(flowchart)
-                && image["id"] == 2
-                && image["tool"] == "paperbanana"
-                && image["status"] == "completed"
-                && image["image_model"] == IMAGE_MODEL
-                && image["image_url"]
-                    .as_str()
-                    .and_then(|url| url.strip_prefix(PNG_DATA))
-                    .is_some_and(|data| data.len() <= MAX_IMAGE_BASE64)
-        }
+    match &items[1..] {
+        [] => true,
+        [item] => has_image(item) || has_html(item),
+        [image, html] => has_image(image) && has_html(html),
         _ => false,
     }
 }
@@ -218,7 +274,7 @@ mod tests {
     #[test]
     fn truncated_or_forged_png_does_not_change_the_flowchart_plan() {
         let recipe = json!({"result":"{\"steps\":[\"Align\"]}"});
-        let mut plan = plan(&recipe, &Json::Null).unwrap();
+        let mut plan = plan(&recipe, &Json::Null, false).unwrap();
         let before = plan.clone();
         assert!(add_image(&mut plan, "iVBORw0KGgo=").is_err());
         assert!(add_image(&mut plan, "data:image/svg+xml,<svg/>").is_err());
@@ -226,9 +282,18 @@ mod tests {
     }
 
     #[test]
+    fn explorer_escapes_source_text_and_omits_control_for_one_step() {
+        let html = method_explorer(&["A < B & <script>source</script>".into()]);
+        assert!(html.contains(
+            r#"<li aria-current="step">A &lt; B &amp; &lt;script&gt;source&lt;/script&gt;</li>"#
+        ));
+        assert!(!html.contains(r#"type="range""#));
+    }
+
+    #[test]
     fn mermaid_uses_saved_order_and_keeps_source_text_out_of_syntax() {
         let recipe = json!({"result":json!({"steps":["정렬 \"\nclick x","보정 ±1°"]}).to_string()});
-        let output = plan(&recipe, &Json::Null).unwrap();
+        let output = plan(&recipe, &Json::Null, false).unwrap();
         assert!(valid_plan(&output));
         assert_eq!(
             output["items"][0]["mermaid_code"],
