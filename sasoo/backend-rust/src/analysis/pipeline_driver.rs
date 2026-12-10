@@ -2,6 +2,7 @@
 use crate::{
     analysis::{
         agents::persona_prompt,
+        calculator,
         citation::CitationExecutor,
         completion::validate_stage,
         deep_dive::{DeepDiveExecutor, StageSource},
@@ -575,6 +576,35 @@ impl PipelineDriver for RealDriver {
                     request_ids.push(request_id);
                     usage = json!({"tokens_in":response["tokens_in"],"tokens_out":response["tokens_out"],
                         "cost_usd":null,"usage_complete":response["usage_complete"],"incomplete_reason":response["incomplete_reason"]});
+                }
+                if calculator::enabled(&self.ctx.snapshot, &self.full_text) {
+                    let (id, outcome) = self
+                        .gateway
+                        .call(calculator::request(&self.ctx.snapshot, &self.full_text)?)
+                        .await?;
+                    let response = outcome.content.as_ref().ok_or_else(|| {
+                        SasooError::Incomplete("Calculator provider response is missing".into())
+                    })?;
+                    let selected = calculator::decode(response)?;
+                    crate::analysis::visualization::append_calculator(
+                        &mut plan,
+                        calculator::item(&self.ctx.snapshot, &self.full_text, &selected)?,
+                    );
+                    request_ids.push(id);
+                    for key in ["tokens_in", "tokens_out"] {
+                        usage[key] = json!(
+                            usage[key]
+                                .as_u64()
+                                .zip(response[key].as_u64())
+                                .and_then(|(left, right)| left.checked_add(right))
+                        );
+                    }
+                    usage["cost_usd"] = Json::Null;
+                    usage["usage_complete"] =
+                        json!(!usage["tokens_in"].is_null() && !usage["tokens_out"].is_null());
+                    if usage["usage_complete"] == false {
+                        usage["incomplete_reason"] = json!("missing_usage");
+                    }
                 }
                 let mut payload = usage;
                 payload["phase"] = json!("visualization");

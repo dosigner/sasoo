@@ -7,8 +7,8 @@ mod full_fixture;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::StatusCode;
 use sasoo_backend::{
-    analysis::{config::resolve_config, visualization},
-    providers::gemini,
+    analysis::{calculator, config::resolve_config, visualization},
+    providers::{gemini, openai},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -149,11 +149,15 @@ async fn wait_for_state(http: &reqwest::Client, base: &str, api: &str, state: &s
 
 const FIXTURE_PNG: &[u8] = include_bytes!("fixtures/stage/synthetic-method-image.png");
 
-fn add_image_cassette(cassette: &Path, config: &sasoo_backend::analysis::config::ConfigSnapshot) {
+fn add_visualization_responses(
+    cassette: &Path,
+    config: &sasoo_backend::analysis::config::ConfigSnapshot,
+) {
     let mut input = config.snapshot().clone();
     input.limits.insert(visualization::IMAGE_LIMIT.into(), 1);
-    let image_config = resolve_config(&input).unwrap();
-    fs::write(cassette.join("config.json"), image_config.canonical_bytes()).unwrap();
+    input.limits.insert(calculator::MODE_LIMIT.into(), 1);
+    let config = resolve_config(&input).unwrap();
+    fs::write(cassette.join("config.json"), config.canonical_bytes()).unwrap();
 
     let path = cassette.join("responses.json");
     let mut entries: Vec<Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
@@ -177,6 +181,41 @@ fn add_image_cassette(cassette: &Path, config: &sasoo_backend::analysis::config:
         json!({"request_sha256":format!("{:x}", Sha256::digest(request.body)),
         "status":200,"body":response.to_string()}),
     );
+    let text = fs::read_to_string(cassette.join("full_text.txt")).unwrap();
+    assert!(
+        text.lines().any(|line| line.trim() == "y = 2 * x + 1"),
+        "{text}"
+    );
+    let request =
+        openai::build_request(&calculator::request(&config, &text).unwrap(), "synthetic").unwrap();
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
+    assert_eq!(body["text"]["format"]["strict"], true);
+    assert_eq!(body["store"], false);
+    let model_output = json!({"equation":"y = 2 * x + 1","min":0,"max":5,"initial":2});
+    assert!(
+        calculator::item(
+            &config,
+            &text,
+            &json!({"equation":"y = 3 * x + 1","min":0,"max":5,"initial":2})
+        )
+        .is_err()
+    );
+    assert!(
+        calculator::item(
+            &config,
+            &text,
+            &json!({"equation":"y = 2 * x + 1","min":0,"max":5,"initial":6})
+        )
+        .is_err()
+    );
+    let response = json!({"id":"calculator-spec-fixture", "status":"completed",
+        "usage":{"input_tokens":120,"output_tokens":43},
+        "output":[{"type":"message","content":[{"type":"output_text","text":model_output.to_string()}]}]
+    });
+    entries.push(
+        json!({"request_sha256":format!("{:x}", Sha256::digest(request.body)),
+        "status":200,"body":response.to_string()}),
+    );
     fs::write(path, serde_json::to_vec(&entries).unwrap()).unwrap();
 }
 
@@ -184,7 +223,9 @@ fn add_image_cassette(cassette: &Path, config: &sasoo_backend::analysis::config:
 async fn development_upload_completes_and_survives_normal_restart() {
     let root = tempfile::tempdir().unwrap();
     let root_path = root.path().canonicalize().unwrap();
-    let (fixture, config) = full_fixture::native_fixture().await;
+    let (fixture, config) =
+        full_fixture::native_fixture(include_bytes!("fixtures/stage/synthetic-calculator.pdf"))
+            .await;
     let source = fs::read(fixture.path().join("source.pdf")).unwrap();
     let hash = format!("{:x}", Sha256::digest(&source));
     let cassette = root_path.join("synthetic/uploads").join(&hash);
@@ -193,7 +234,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
         let entry = entry.unwrap();
         fs::copy(entry.path(), cassette.join(entry.file_name())).unwrap();
     }
-    add_image_cassette(&cassette, &config);
+    add_visualization_responses(&cassette, &config);
     for (name, data) in [
         (".sasoo-rust-isolated-fixture", "synthetic-only\n"),
         (".sasoo-rust-development", "isolated-replay-v1\n"),
@@ -258,7 +299,14 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (status, plan) = request(http.get(format!("{base}{api}/visualizations"))).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     assert_eq!(plan["run_token"], execution);
-    assert_eq!(plan["total_count"], 3);
+    assert_eq!(plan["total_count"], 4);
+    assert_eq!(plan["items"][3]["diagram_type"], "calculator");
+    assert_eq!(
+        plan["items"][3]["calculator_spec"]["equation"],
+        "y = 2 * x + 1"
+    );
+    let code = plan["items"][3]["html_code"].as_str().unwrap();
+    assert!(code.contains(r#"min="0" max="5" value="2""#));
     let explorer = &plan["items"][2];
     assert_eq!(explorer["id"], 3);
     assert_eq!(explorer["tool"], "html");
@@ -338,7 +386,12 @@ async fn development_upload_completes_and_survives_normal_restart() {
             |r| r.get::<_, i64>(0)
         )
         .unwrap(),
-        6
+        7
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM runtime_requests WHERE execution_id=?1 AND remote_id='calculator-spec-fixture' AND terminal='complete'", [execution],
+            |r| r.get::<_, i64>(0)).unwrap(),
+        1
     );
     drop(db);
     let (status, rerun) = request(http.post(format!("{base}{api}/run"))).await;

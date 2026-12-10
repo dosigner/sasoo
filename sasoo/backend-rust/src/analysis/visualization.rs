@@ -1,6 +1,6 @@
 //! Build visualizations from the method saved for this execution.
 use crate::{
-    analysis::{config::ConfigSnapshot, stage::parse_summary_json},
+    analysis::{calculator, config::ConfigSnapshot, stage::parse_summary_json},
     error::{Result, SasooError},
     providers::types::{InputPart, NewRequestSpec, ProviderInput},
     types::{Hash256, Json, ProviderId},
@@ -237,6 +237,12 @@ fn has_html(item: &Json) -> bool {
             .is_some_and(|html| !html.is_empty())
 }
 
+pub fn append_calculator(plan: &mut Json, item: Json) {
+    let items = plan["items"].as_array_mut().expect("method plan");
+    items.push(item);
+    plan["total_count"] = json!(items.len());
+}
+
 pub fn valid_plan(payload: &Json) -> bool {
     let Some(items) = payload["items"].as_array() else {
         return false;
@@ -244,7 +250,25 @@ pub fn valid_plan(payload: &Json) -> bool {
     if payload["total_count"] != items.len() || !items.first().is_some_and(has_flowchart) {
         return false;
     }
-    match &items[1..] {
+    let rest = &items[1..];
+    let rest = match rest.split_last() {
+        Some((item, prefix)) if item["id"] == 4 => {
+            if item["tool"] != "html"
+                || item["diagram_type"] != "calculator"
+                || item["status"] != "completed"
+                || !item["calculator_spec"].is_object()
+                || !item["html_code"]
+                    .as_str()
+                    .is_some_and(|html| !html.is_empty())
+                || !prefix.last().is_some_and(has_html)
+            {
+                return false;
+            }
+            prefix
+        }
+        _ => rest,
+    };
+    match rest {
         [] => true,
         [item] => has_image(item) || has_html(item),
         [image, html] => has_image(image) && has_html(html),
@@ -256,6 +280,7 @@ pub fn matches_execution(
     config: &ConfigSnapshot,
     expected: &mut Json,
     actual: &Json,
+    full_text: &str,
 ) -> Result<bool> {
     if image_enabled(config) {
         let encoded = actual["items"][1]["image_url"]
@@ -263,6 +288,18 @@ pub fn matches_execution(
             .and_then(|url| url.strip_prefix(PNG_DATA))
             .ok_or_else(|| SasooError::Incomplete("Expected a saved method image".into()))?;
         add_image(expected, encoded)?;
+    }
+    if calculator::enabled(config, full_text) {
+        let item = actual["items"]
+            .as_array()
+            .and_then(|items| items.last())
+            .ok_or_else(|| {
+                SasooError::Incomplete("Expected a saved calculator specification".into())
+            })?;
+        append_calculator(
+            expected,
+            calculator::item(config, full_text, &item["calculator_spec"])?,
+        );
     }
     Ok(expected == actual)
 }

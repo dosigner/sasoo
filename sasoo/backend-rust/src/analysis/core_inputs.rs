@@ -79,7 +79,12 @@ pub fn verify_core_inputs(
             .as_str()
             .and_then(|text| serde_json::from_str::<Json>(text).ok())
             .ok_or_else(invalid)?;
-        if !crate::analysis::visualization::matches_execution(config, &mut expected, &actual)? {
+        if !crate::analysis::visualization::matches_execution(
+            config,
+            &mut expected,
+            &actual,
+            full_text,
+        )? {
             return Err(invalid());
         }
         phases.push(Visualization);

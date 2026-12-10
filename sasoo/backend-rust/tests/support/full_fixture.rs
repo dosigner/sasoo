@@ -80,11 +80,15 @@ fn response(doc: &Value, phase: &str, name: &str, id: &str) -> String {
 /// Make a real PDF fixture and capture deterministic synthetic provider responses.
 /// The fixture's visual inventory is manually annotated, not an extraction result.
 pub async fn full_fixture() -> (TempDir, ConfigSnapshot) {
-    make_fixture(None).await
+    make_fixture(
+        include_bytes!("../fixtures/stage/synthetic-figure.pdf"),
+        None,
+    )
+    .await
 }
 
 #[cfg(feature = "pdf-xberg-native")]
-pub async fn native_fixture() -> (TempDir, ConfigSnapshot) {
+pub async fn native_fixture(bytes: &[u8]) -> (TempDir, ConfigSnapshot) {
     use sasoo_backend::pdf::{
         PdfInput,
         artifacts::{full_text, page_text},
@@ -93,7 +97,6 @@ pub async fn native_fixture() -> (TempDir, ConfigSnapshot) {
     };
     let root = TempDir::new().unwrap();
     let path = root.path().join("source.pdf");
-    let bytes = include_bytes!("../fixtures/stage/synthetic-figure.pdf");
     std::fs::write(&path, bytes).unwrap();
     let artifact = extract_document(
         &PdfInput {
@@ -105,12 +108,14 @@ pub async fn native_fixture() -> (TempDir, ConfigSnapshot) {
     )
     .unwrap();
     let text = full_text(&page_text(&artifact));
-    make_fixture(Some((artifact, text))).await
+    make_fixture(bytes, Some((artifact, text))).await
 }
 
-async fn make_fixture(native: Option<(DocumentArtifact, String)>) -> (TempDir, ConfigSnapshot) {
+async fn make_fixture(
+    source: &[u8],
+    native: Option<(DocumentArtifact, String)>,
+) -> (TempDir, ConfigSnapshot) {
     let native_pdf = native.is_some();
-    let source = include_bytes!("../fixtures/stage/synthetic-figure.pdf");
     let mut input = synthetic::config().snapshot().clone();
     input.pdf_identity.source_sha256 = Sha256::digest(source).into();
     input.limits.insert("synthetic_pdf_input".into(), 1);

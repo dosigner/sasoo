@@ -1,4 +1,5 @@
 pub mod cache;
+pub mod calculator;
 pub mod config;
 pub mod pricing;
 pub mod prompts;
