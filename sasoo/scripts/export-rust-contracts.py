@@ -189,6 +189,7 @@ def _build_documents(root: Path):
     pricing_cases = []
     for model, token_in, token_out, day in [
         ("gpt-6-luna", 1000, 100, "2026-11-13"), ("gpt-6-luna", 272001, 1, "2026-11-13"),
+        ("gemini-4-hydrogen", 1000000, 1000000, "2026-12-31"),
         ("gemini-3.8-flash", 1000000, 0, "2026-12-31"), ("gemini-3.8-flash", 1000000, 0, "2027-01-01"),
         ("gemini-3.1-pro-preview", 200001, 1, "2026-11-13"),
     ]:

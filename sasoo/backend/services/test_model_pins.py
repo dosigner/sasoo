@@ -46,24 +46,8 @@ def test_nano_banana_21_is_the_gemini_image_model():
     assert models.MODEL_IMAGE == "gemini-nano-banana-2.1"
 
 
-def test_flash_hq_is_the_38_flash_id():
-    """FLASH_HQ의 문자열 값 자체를 잠근다.
-
-    3.8로 올린 판단(2026-09-05, DEC-021): 단가가 3.7과 동일한데 PDF 문서 이해
-    GDP.pdf 34.0 -> 35.0%, 도표 추론 CharXiv 84.5 -> 86.2%로 앱이 기대는 축이
-    내려간 곳 없이 오르고, thinking_level 계약(minimal 400)이 실호출로 같았다.
-    긴 문맥 검색 GDM-MRCR v2는 3.8 카드에 없어 미확인이다. 3.7로 올린 판단의
-    근거(3.6 대비 MRCR 91.8 -> 97.0%, GDP.pdf 22.0 -> 34.0%)는 main #51에 있다.
-    되돌리려면 새 실측이 먼저다 — 3.7이 이 축들에서 낫다는 증거를 가져와라.
-
-    이 단정이 없으면 값을 조용히 되돌려도 전 스위트가 통과한다. 다른 방어선은
-    모두 상수 대 상수이거나(test_recipe_uses_flash_hq) 단가표 존재 여부만
-    보므로(services/test_pricing.py::test_every_model_constant_is_priced),
-    이미 단가가 있는 Gemini ID로 바꾸면 아무것도 걸리지 않는다.
-    services/test_model_registry.py는 이 상수와 레지스트리가 일치하는지만 보고
-    값은 여기에 위임한다.
-    """
-    assert models.MODEL_FLASH_HQ == "gemini-3.8-flash"
+def test_hydrogen_is_the_operational_gemini_text_model():
+    assert models.MODEL_HYDROGEN == models.MODEL_FLASH_HQ == "gemini-4-hydrogen"
 
 
 def test_recipe_uses_flash_hq():

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from services.concurrency import CHAT_EXECUTOR, PIPELINE_EXECUTOR, pipeline_llm_sem
-from services.models import MODEL_FLASH_HQ
+from services.models import MODEL_FLASH_HQ, MODEL_HYDROGEN
 
 logger = logging.getLogger(__name__)
 
@@ -190,9 +190,18 @@ def _response_metadata(interaction, *, model: str, completed: bool = False) -> d
         "tokens_in": tokens_in,
         "tokens_out": tokens_out,
         "tokens_thought": tokens_thought,
+        **({"tokens_cached": getattr(usage, "total_cached_tokens", None)} if model == MODEL_HYDROGEN else {}),
         "interaction_id": getattr(interaction, "id", None),
         "usage_complete": usage_complete,
     }
+
+
+def _effective_thinking_level(model: str, level: str | None) -> str | None:
+    if model != MODEL_HYDROGEN:
+        return level
+    if level == "minimal":
+        return "low"
+    return level or "medium"
 
 
 async def call_interaction(
@@ -210,6 +219,7 @@ async def call_interaction(
 ) -> dict:
     if not store and previous_interaction_id:
         raise ValueError("previous_interaction_id requires store=True")
+    thinking_level = _effective_thinking_level(model, thinking_level)
 
     def _sync_call_once():
         client = _get_client()
@@ -300,6 +310,7 @@ async def stream_interaction(
     """
     if not store and previous_interaction_id:
         raise ValueError("previous_interaction_id requires store=True")
+    thinking_level = _effective_thinking_level(model, thinking_level)
 
     loop = asyncio.get_running_loop()
     q: asyncio.Queue = asyncio.Queue()

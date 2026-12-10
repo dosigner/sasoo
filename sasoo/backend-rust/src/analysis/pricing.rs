@@ -95,6 +95,8 @@ pub fn price(usage: &KnownUsage, rates: &PinnedRates, at: UtcMillis) -> Result<D
             (Some(c), Some(w)) => (c, w),
             _ => (0, usage.tokens_in),
         }
+    } else if rates.model == crate::providers::gemini::HYDROGEN {
+        (usage.tokens_cached.unwrap_or(0), 0)
     } else {
         (0, 0)
     };
@@ -147,6 +149,7 @@ pub fn python_quantize_8(text: &str) -> Result<String> {
 // Rates are copied from the source revision, not fetched from current provider prices.
 pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<PinnedRates> {
     let selected = match model {
+        crate::providers::gemini::HYDROGEN => model,
         "gemini-3.1-pro-preview" => model,
         "gemini-3.8-flash" => model,
         "gemini-3.7-flash" => model,
@@ -171,6 +174,7 @@ pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinned
         _ => "gemini-3-flash-preview",
     };
     let (input, output, cached, write) = match selected {
+        crate::providers::gemini::HYDROGEN => ("1.5", "7.5", "0.075", "1.5"),
         "gemini-3.1-pro-preview" => ("2.0", "12.0", "2.0", "2.0"),
         "gemini-3.8-flash" => ("1.5", "7.5", "1.5", "1.5"),
         "gemini-3.7-flash" => ("1.5", "7.5", "1.5", "1.5"),
@@ -204,11 +208,12 @@ pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinned
     } else {
         (input, output)
     };
-    let (cached, write) = if selected.starts_with("gpt-") {
-        (cached, write)
-    } else {
-        (input, input)
-    };
+    let (cached, write) =
+        if selected.starts_with("gpt-") || selected == crate::providers::gemini::HYDROGEN {
+            (cached, write)
+        } else {
+            (input, input)
+        };
     Ok(PinnedRates {
         model: selected.into(),
         source_sha256: "1667bf86faa63cc1652aab82469030e6362967ce88878592b7d33616d8a1934b",

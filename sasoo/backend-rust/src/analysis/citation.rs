@@ -25,7 +25,7 @@ use crate::{
 use serde_json::{Map, Value, json};
 
 const TOP_N: usize = 7;
-/// `MODEL_CITATION`: the cache key names this constant, not the resolved role model.
+/// Preserve the previous cache namespace for existing frozen executions.
 const MODEL_CITATION: &str = "gemini-3.8-flash";
 const BACKGROUND_SECTIONS: [&str; 2] = ["introduction", "acknowledgments"];
 const UNFINISHED: &str = "인용 분석 응답이 완료되지 않았습니다";
@@ -103,6 +103,10 @@ pub fn select_top_refs(local: &Json) -> Vec<Json> {
 
 /// `_citation_cache_key` (json.dumps sort_keys=True).
 pub fn citation_cache_key(local: &Json, body: &str) -> Result<String> {
+    citation_cache_key_for_model(local, body, MODEL_CITATION)
+}
+
+fn citation_cache_key_for_model(local: &Json, body: &str, model: &str) -> Result<String> {
     let top: Vec<Json> = select_top_refs(local)
         .iter()
         .map(|r| {
@@ -121,7 +125,7 @@ pub fn citation_cache_key(local: &Json, body: &str) -> Result<String> {
     let payload = json!({
         "v": CITATION_PROMPT_VERSION,
         "phase": "citation",
-        "model": MODEL_CITATION,
+        "model": model,
         "total_references": local.get("total_references").cloned().unwrap_or(json!(0)),
         "citation_style": local.get("citation_style").cloned().unwrap_or(json!("")),
         "self_citation_count": local.get("self_citation_count").cloned().unwrap_or(json!(0)),
@@ -607,7 +611,12 @@ impl PhaseExecutor for CitationExecutor {
                     "paper_authors": self.paper_authors,
                 }))?
             } else {
-                citation_cache_key(&local, &self.citation_body)?
+                let model = if choice.model == crate::providers::gemini::HYDROGEN {
+                    crate::providers::gemini::HYDROGEN
+                } else {
+                    MODEL_CITATION
+                };
+                citation_cache_key_for_model(&local, &self.citation_body, model)?
             };
             let model_used = if truthy(&model_used) {
                 model_used

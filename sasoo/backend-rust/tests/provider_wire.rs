@@ -357,3 +357,39 @@ async fn generate_maps_transport_errors_to_unknown_outcomes() {
     assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
     let _: Option<Json> = outcome.content;
 }
+
+#[test]
+fn hydrogen_effort_preserves_caps_and_uses_reported_cache() {
+    let mut spec = spec_of(&serde_json::json!({
+        "provider":"Gemini","model":"gemini-4-hydrogen","parts":[{"text":"test"}],
+        "max_output_tokens":1500
+    }));
+    for (given, expected) in [
+        (None, "medium"),
+        (Some("minimal"), "low"),
+        (Some("high"), "high"),
+        (Some("xhigh"), "xhigh"),
+    ] {
+        spec.effort = given.map(str::to_owned);
+        let request = sasoo_backend::providers::gemini::build_request(&spec, "synthetic").unwrap();
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["generation_config"]["thinking_level"], expected);
+        assert_eq!(body["generation_config"]["max_output_tokens"], 1500);
+        assert!(
+            request
+                .headers
+                .iter()
+                .any(|(key, value)| key == "api-revision" && value == "2026-05-20")
+        );
+    }
+    let outcome = sasoo_backend::providers::gemini::parse_response(&spec.model, 200,
+        br#"{"status":"completed","usage":{"total_input_tokens":100,"total_output_tokens":40,"total_thought_tokens":10,"total_cached_tokens":20}}"#,0);
+    let usage = sasoo_backend::analysis::pricing::reported_usage(outcome.content.as_ref().unwrap())
+        .unwrap();
+    let rates =
+        sasoo_backend::analysis::pricing::legacy_rates(&spec.model, 0, usage.tokens_in).unwrap();
+    assert_eq!(
+        sasoo_backend::analysis::pricing::price(&usage, &rates, 0).unwrap(),
+        "0.00049650".parse::<rust_decimal::Decimal>().unwrap()
+    );
+}

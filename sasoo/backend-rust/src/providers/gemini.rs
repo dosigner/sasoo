@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::Duration;
 
+pub const HYDROGEN: &str = "gemini-4-hydrogen";
 pub const INTERACTIONS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
 pub const UPLOAD_URL: &str = "https://generativelanguage.googleapis.com/upload/v1beta/files";
 pub const FILES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/files";
@@ -61,7 +62,17 @@ pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest
     );
     body.insert("store".into(), json!(spec.store));
     let mut generation = Map::new();
-    if let Some(effort) = spec.effort.as_deref().filter(|e| !e.is_empty()) {
+    let effort = spec.effort.as_deref().filter(|e| !e.is_empty());
+    let effort = if spec.model == HYDROGEN {
+        Some(match effort {
+            Some("minimal") => "low",
+            Some(level) => level,
+            None => "medium",
+        })
+    } else {
+        effort
+    };
+    if let Some(effort) = effort {
         generation.insert("thinking_level".into(), json!(effort));
     }
     if let Some(max) = spec.max_output_tokens {
@@ -83,13 +94,17 @@ pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest
             json!({"type": "text", "mime_type": "application/json", "schema": schema}),
         );
     }
+    let mut headers = vec![
+        ("content-type".into(), "application/json".into()),
+        ("x-goog-api-key".into(), api_key.into()),
+    ];
+    if spec.model == HYDROGEN {
+        headers.push(("api-revision".into(), "2026-05-20".into()));
+    }
     Ok(HttpRequest {
         method: "POST".into(),
         url: INTERACTIONS_URL.into(),
-        headers: vec![
-            ("content-type".into(), "application/json".into()),
-            ("x-goog-api-key".into(), api_key.into()),
-        ],
+        headers,
         body: serde_json::to_vec(&Json::Object(body))
             .map_err(|_| SasooError::InvalidInput("Gemini request cannot be encoded".into()))?,
     })
@@ -168,6 +183,9 @@ pub fn parse_response(
         "interaction_id": field(&interaction, "id"),
         "usage_complete": usage_complete,
     });
+    if model == HYDROGEN {
+        result["tokens_cached"] = field(&usage, "total_cached_tokens");
+    }
     if model == IMAGE_MODEL && status_value == "completed" {
         let image = interaction["steps"]
             .as_array()

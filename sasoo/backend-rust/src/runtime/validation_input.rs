@@ -235,6 +235,9 @@ pub fn load_validation_input(
         match (budget.provider, budget.model.as_str()) {
             (ProviderId::OpenAi, "gpt-6-luna") => (1_050_000, 128_000, "0.20", "0.75"),
             (ProviderId::Gemini, "gemini-3.8-flash") => (1_048_576, 65_536, "0.75", "3.75"),
+            (ProviderId::Gemini, crate::providers::gemini::HYDROGEN) => {
+                (1_048_576, 65_536, "1.5", "7.5")
+            }
             _ => {
                 return Err(SasooError::Unsupported(
                     "Validation model has no reviewed context/pricing bound".into(),
