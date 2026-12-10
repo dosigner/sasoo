@@ -1,0 +1,291 @@
+{
+  "before": {
+    "electron_pid": 58635,
+    "rust_pid": 58645,
+    "upload_http": 200,
+    "run_http": 202,
+    "core_status": "completed",
+    "workbench_status": "completed",
+    "state": {
+      "paper_id": 1,
+      "execution_id": "4ba5d12a-7c94-4f49-93ab-b5af947b3df6",
+      "extraction_version": "006b56a9-0a5a-4d85-bf04-09d3f4b2f5f1",
+      "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/3f5f90c3-4ca8-4e27-ac4b-0e51e2e978cd.json",
+          "30aacf0102e404805eb481ac0d7ef4fab437c6158e0bb631d4a560e24d322af5"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/0a3266ce-b6a0-4700-9134-d8dd8ea25238.json",
+          "b17e4b33f9d016b4bae33eaacff72b64bbd9501a4dcf2b931c31da1e3b165b8d"
+        ],
+        [
+          "analysis/recipe",
+          "results/909cdb42-9422-41ff-9b2c-8858d24e8afe.json",
+          "e9c5a79f8ff0ee839ff8fcdf40fab09dbc5b30eb888b289ed4620433aee6a037"
+        ],
+        [
+          "analysis/screening",
+          "results/36249bc4-12b7-454a-b151-5ec50900b77b.json",
+          "3f463db9364a6045b26d10db8a471427e628c24dbe35c66f104878d6c9457cdb"
+        ],
+        [
+          "analysis/synthesis",
+          "results/943c1aa1-2a08-455b-993f-dd37d7762704.json",
+          "aea982534b443c15f9631fa9c67fb0c7f3a0349ed2d27252a1730718da5678c8"
+        ],
+        [
+          "analysis/visual",
+          "results/87878aa1-85fd-4a5e-b22e-3a14b6eebf41.json",
+          "2741895463db0e975c1d4e8cf6e05c8b654238be376706a0b8131ade8f63123b"
+        ],
+        [
+          "analysis/visualization",
+          "results/06954f3d-0f0f-413e-b6cb-5fb5b1a36d4a.json",
+          "f4d44b5806b58e1ffa292a13555954b64ceb57be0d4f5184567ca95314ba760e"
+        ]
+      ],
+      "ledger_rows": 7,
+      "image_requests": 1,
+      "calculator_requests": 1,
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "calculator_sha256": "f1b663f541e2da603a72e58ecc2e4914e458391407f1056736facb2cb954d532",
+      "executions": 1,
+      "manifest_sha256": "4af8ba1cca58af466ab2bb3edc0e05f9e104151ef0e57501fdcd2298d81a47b3",
+      "paper_status": "completed"
+    },
+    "diagram": {
+      "run_token": "4ba5d12a-7c94-4f49-93ab-b5af947b3df6",
+      "calculator_sha256": "f1b663f541e2da603a72e58ecc2e4914e458391407f1056736facb2cb954d532",
+      "calculator_model": "gpt-6-luna",
+      "calculator_values": {
+        "verified_values": [
+          {
+            "input": 1,
+            "displayed": 3.0,
+            "expected": 3
+          },
+          {
+            "input": 0,
+            "displayed": 1.0,
+            "expected": 1
+          },
+          {
+            "input": 5.0,
+            "displayed": 11.0,
+            "expected": 11.0
+          },
+          {
+            "input": 10,
+            "displayed": 21.0,
+            "expected": 21
+          },
+          {
+            "input": 5.0,
+            "displayed": 11.0,
+            "expected": 11.0
+          }
+        ],
+        "invalid": [
+          "blank",
+          11,
+          -1
+        ]
+      },
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "html_final_step": "3 / 3",
+      "html_labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "html_probe": "passed",
+      "html_sandbox": "allow-scripts",
+      "code_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9",
+      "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+      "image_model": "gemini-nano-banana-3",
+      "image_width": 1024,
+      "image_height": 512,
+      "nodes": 3,
+      "edges": 2,
+      "labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "rendered_width": 145.03125,
+      "rendered_height": 240
+    },
+    "console_errors": [],
+    "blocked_hosts": []
+  },
+  "after": {
+    "electron_pid": 58985,
+    "rust_pid": 59021,
+    "state": {
+      "paper_id": 1,
+      "execution_id": "4ba5d12a-7c94-4f49-93ab-b5af947b3df6",
+      "extraction_version": "006b56a9-0a5a-4d85-bf04-09d3f4b2f5f1",
+      "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/3f5f90c3-4ca8-4e27-ac4b-0e51e2e978cd.json",
+          "30aacf0102e404805eb481ac0d7ef4fab437c6158e0bb631d4a560e24d322af5"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/0a3266ce-b6a0-4700-9134-d8dd8ea25238.json",
+          "b17e4b33f9d016b4bae33eaacff72b64bbd9501a4dcf2b931c31da1e3b165b8d"
+        ],
+        [
+          "analysis/recipe",
+          "results/909cdb42-9422-41ff-9b2c-8858d24e8afe.json",
+          "e9c5a79f8ff0ee839ff8fcdf40fab09dbc5b30eb888b289ed4620433aee6a037"
+        ],
+        [
+          "analysis/screening",
+          "results/36249bc4-12b7-454a-b151-5ec50900b77b.json",
+          "3f463db9364a6045b26d10db8a471427e628c24dbe35c66f104878d6c9457cdb"
+        ],
+        [
+          "analysis/synthesis",
+          "results/943c1aa1-2a08-455b-993f-dd37d7762704.json",
+          "aea982534b443c15f9631fa9c67fb0c7f3a0349ed2d27252a1730718da5678c8"
+        ],
+        [
+          "analysis/visual",
+          "results/87878aa1-85fd-4a5e-b22e-3a14b6eebf41.json",
+          "2741895463db0e975c1d4e8cf6e05c8b654238be376706a0b8131ade8f63123b"
+        ],
+        [
+          "analysis/visualization",
+          "results/06954f3d-0f0f-413e-b6cb-5fb5b1a36d4a.json",
+          "f4d44b5806b58e1ffa292a13555954b64ceb57be0d4f5184567ca95314ba760e"
+        ]
+      ],
+      "ledger_rows": 7,
+      "image_requests": 1,
+      "calculator_requests": 1,
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "calculator_sha256": "f1b663f541e2da603a72e58ecc2e4914e458391407f1056736facb2cb954d532",
+      "executions": 1,
+      "manifest_sha256": "4af8ba1cca58af466ab2bb3edc0e05f9e104151ef0e57501fdcd2298d81a47b3",
+      "paper_status": "completed"
+    },
+    "diagram": {
+      "run_token": "4ba5d12a-7c94-4f49-93ab-b5af947b3df6",
+      "calculator_sha256": "f1b663f541e2da603a72e58ecc2e4914e458391407f1056736facb2cb954d532",
+      "calculator_model": "gpt-6-luna",
+      "calculator_values": {
+        "verified_values": [
+          {
+            "input": 1,
+            "displayed": 3.0,
+            "expected": 3
+          },
+          {
+            "input": 0,
+            "displayed": 1.0,
+            "expected": 1
+          },
+          {
+            "input": 5.0,
+            "displayed": 11.0,
+            "expected": 11.0
+          },
+          {
+            "input": 10,
+            "displayed": 21.0,
+            "expected": 21
+          },
+          {
+            "input": 5.0,
+            "displayed": 11.0,
+            "expected": 11.0
+          }
+        ],
+        "invalid": [
+          "blank",
+          11,
+          -1
+        ]
+      },
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "html_final_step": "3 / 3",
+      "html_labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "html_probe": "passed",
+      "html_sandbox": "allow-scripts",
+      "code_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9",
+      "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+      "image_model": "gemini-nano-banana-3",
+      "image_width": 1024,
+      "image_height": 512,
+      "nodes": 3,
+      "edges": 2,
+      "labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "rendered_width": 145.03125,
+      "rendered_height": 239.9998779296875
+    },
+    "console_errors": [],
+    "blocked_hosts": [],
+    "api_posts": 0,
+    "narrow_iframe": {
+      "width": 451,
+      "scroll": 451
+    }
+  },
+  "summary_sha256": "2b73f13709bb1d2edc44a178fc879df3b0f361abbda96af98e51ab53011e2da1",
+  "provider_mode": "actual OpenAI calculator response, six synthetic upstream responses",
+  "provider_receipt": {
+    "http_status": 200,
+    "provider_request_id": "req_87a4d2ccc6bf471a913e5df1652d0371",
+    "response_id": "resp_0387845eaa5cfd30016b1a429e572887d0927f81fda83672b4",
+    "response_model": "gpt-6-luna",
+    "response_status": "completed",
+    "error_code": null,
+    "usage": {
+      "input_tokens": 111,
+      "input_tokens_details": {
+        "cache_write_tokens": 0,
+        "cache_write_tokens_details": {
+          "ttl_12h_tokens": 0,
+          "ttl_30m_tokens": 0
+        },
+        "cached_tokens": 0
+      },
+      "output_tokens": 75,
+      "output_tokens_details": {
+        "reasoning_tokens": 38
+      },
+      "total_tokens": 186
+    },
+    "request_sha256": "a9e3bcb2016f3603041aa8f3ab510929ae961730b022d20b6c3b68ccfbe15724",
+    "response_sha256": "2a83e7379f9713be25ad57aac9e7abab2fb3b2b40780fa210514f4455b0d0e0f"
+  },
+  "calculator_spec": {
+    "equation": "y = 2 * x + 1",
+    "min": 0,
+    "max": 10,
+    "initial": 1
+  },
+  "cross_check": {
+    "provider_raw_response_sha256_matches_runtime_spool": true,
+    "external_openai_requests": 1,
+    "retries": 0,
+    "synthetic_upstream_responses": 6,
+    "sqlite_quick_check": "ok",
+    "usage_based_standard_usd": "0.0000486"
+  }
+}
