@@ -45,6 +45,7 @@ pub struct LiveBudget {
     pub input_usd_per_million: Decimal,
     pub output_usd_per_million: Decimal,
     pub max_usd: Decimal,
+    pub one_shot_epoch: Option<crate::types::KeyEpoch>,
 }
 
 impl LiveBudget {
@@ -205,6 +206,13 @@ impl Ledger {
                 |row| row.get(0),
             ).map_err(db_sql_error)?;
             if !valid { return Err(SasooError::FenceLost("Live admission lost execution ownership or frozen identity".into())); }
+            if let Some(epoch) = policy.one_shot_epoch {
+                let current: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider='openai' AND epoch=?1)",[epoch.0],|r|r.get(0)).map_err(db_sql_error)?;
+                let unused: bool = tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM runtime_permits WHERE policy_version=?1)",[&policy.policy_version],|r|r.get(0)).map_err(db_sql_error)?;
+                if !current || !unused {
+                    return Err(SasooError::BudgetBlocked("The calculator approval was used or its credential changed".into()));
+                }
+            }
             let active: i64 = tx.query_row("SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')", [], |r| r.get(0)).map_err(db_sql_error)?;
             if active != 1 { return Err(SasooError::BudgetBlocked("Live validation allows one active execution".into())); }
             let execution = scope.execution_id.0.to_string();

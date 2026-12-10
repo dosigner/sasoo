@@ -354,6 +354,18 @@ fn run_synthetic_inner(
         worker_instance_id: request.identity.instance_id,
         live_budget: None,
     });
+    let fixture_dir = root
+        .join("synthetic")
+        .join(request.scope.execution_id.0.to_string());
+    let gateway = super::calculator_live::wrap(
+        gateway,
+        db,
+        root,
+        &fixture_dir,
+        &input.context.snapshot,
+        &input.full_text,
+        &transport,
+    )?;
     let publisher = AnalysisPublisher::open(
         db.clone(),
         isolated_child_dir(root, "analysis-artifacts")?,

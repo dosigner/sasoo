@@ -104,6 +104,16 @@ fn read_fixtures(root: &Path) -> Result<HashMap<i64, Arc<Fixture>>> {
                 "Visualization requires the normal development runtime".into(),
             ));
         }
+        if fixture
+            .config
+            .snapshot()
+            .prompt_schema_hashes
+            .contains_key(super::calculator_live::CONFIG_KEY)
+        {
+            return Err(SasooError::Forbidden(
+                "Live calculator requires the development runtime".into(),
+            ));
+        }
         fixtures.insert(paper, Arc::new(fixture));
     }
     if fixtures.is_empty() {
@@ -177,7 +187,7 @@ pub(super) fn read_fixture(dir: &Path) -> Result<Fixture> {
 
 pub(super) type FixtureSource = Arc<dyn Fn(PaperId) -> Result<Arc<Fixture>> + Send + Sync>;
 
-fn prepare(db: &Db, fixture: &Fixture, paper: PaperId) -> Result<AcceptInput> {
+fn prepare(db: &Db, fixture: &Fixture, paper: PaperId, legacy: bool) -> Result<AcceptInput> {
     let id = paper.0;
     let (epoch, revision): (i64, i64) = db.blocking_call(move |conn| {
         conn.query_row("SELECT p.paper_epoch,s.settings_revision FROM runtime_paper_epochs p JOIN runtime_server_state s ON s.singleton=1 WHERE p.paper_id=?1", [id], |r| Ok((r.get(0)?,r.get(1)?)))
@@ -197,7 +207,10 @@ fn prepare(db: &Db, fixture: &Fixture, paper: PaperId) -> Result<AcceptInput> {
             )
             .map_err(db_sql_error)
         })?;
-        if !synthetic {
+        let isolated_openai = !legacy
+            && reference.provider == crate::types::ProviderId::OpenAi
+            && super::calculator_live::installed_epoch(db)? == Some(reference.epoch);
+        if !synthetic && !isolated_openai {
             return Err(SasooError::Forbidden(
                 "Synthetic credential marker is required".into(),
             ));
@@ -342,8 +355,14 @@ pub(super) fn open_queue(
     let notify = Arc::new(Notify::new());
     let prepare_db = db.clone();
     let prepare_fixtures = fixtures.clone();
-    let prepare =
-        Arc::new(move |paper| prepare(&prepare_db, prepare_fixtures(paper)?.as_ref(), paper));
+    let prepare = Arc::new(move |paper| {
+        prepare(
+            &prepare_db,
+            prepare_fixtures(paper)?.as_ref(),
+            paper,
+            preserve_status,
+        )
+    });
     let signal = notify.clone();
     let (done_tx, done_rx) = watch::channel(false);
     let service = AnalysisService::new(db.clone(), reader, prepare)?;

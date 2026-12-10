@@ -44,6 +44,19 @@ impl HttpsTransport {
         Ok(Self { client })
     }
 
+    pub(crate) fn single_attempt() -> Result<Self> {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(std::time::Duration::from_secs(90))
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .build()
+            .map_err(|_| {
+                crate::error::SasooError::Internal("Could not initialize HTTPS client".into())
+            })?;
+        Ok(Self { client })
+    }
+
     fn request(&self, req: HttpRequest) -> Result<reqwest::RequestBuilder> {
         let allowed = req.url == super::openai::RESPONSES_URL
             || req.url == super::gemini::INTERACTIONS_URL

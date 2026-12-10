@@ -291,6 +291,52 @@ async fn development_upload_completes_and_survives_normal_restart() {
         );
     }
     fs::rename(held, &cassette).unwrap();
+    // Valid approval with no installed key fails before creating an execution.
+    let frozen_input: sasoo_backend::analysis::config::ConfigInput =
+        serde_json::from_slice(&fs::read(cassette.join("config.json")).unwrap()).unwrap();
+    let frozen = resolve_config(&frozen_input).unwrap();
+    let text = fs::read_to_string(cassette.join("full_text.txt")).unwrap();
+    let approved = sasoo_backend::runtime::calculator_live::Approval::new(
+        &root_path,
+        &frozen,
+        &text,
+        sasoo_backend::types::KeyEpoch(1),
+    )
+    .unwrap();
+    let approval_path = cassette.join(sasoo_backend::runtime::calculator_live::FILE);
+    fs::write(&approval_path, serde_json::to_vec(&approved).unwrap()).unwrap();
+    let (status, unavailable) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{unavailable}");
+    assert!(
+        unavailable
+            .to_string()
+            .contains("isolated development library")
+    );
+    let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
+    for table in ["runtime_requests", "runtime_permits", "runtime_executions"] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+    }
+    // Metadata is sufficient to reject rotation, without decrypting the test value.
+    db.execute(
+        "INSERT INTO runtime_credential_epochs(provider,epoch) VALUES('openai',2)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO settings(key,value) VALUES('openai_api_key','enc:v1:test-placeholder')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let (status, rotated) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{rotated}");
+    assert!(rotated.to_string().contains("credential changed"));
+    fs::remove_file(approval_path).unwrap();
     let (status, run) = request(http.post(format!("{base}{api}/run"))).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{run}");
     let execution = run["execution_id"].as_str().unwrap();

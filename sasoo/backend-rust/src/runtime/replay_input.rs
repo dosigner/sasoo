@@ -109,6 +109,15 @@ impl ReplayTransport {
         Ok(Self(Mutex::new(responses)))
     }
 
+    pub(super) fn ignore_approved_response(&self, hash: &Hash256) -> Result<()> {
+        let key: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        self.0
+            .lock()
+            .map_err(|_| SasooError::Internal("Replay lock failed".into()))?
+            .remove(&key);
+        Ok(())
+    }
+
     pub fn assert_exhausted(&self) -> Result<()> {
         if !self
             .0

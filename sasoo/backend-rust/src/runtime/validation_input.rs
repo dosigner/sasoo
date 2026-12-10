@@ -207,6 +207,7 @@ pub fn load_validation_input(
         ));
     }
     let budget = LiveBudget {
+        one_shot_epoch: None,
         policy_version: hex(&expected_manifest_sha256),
         config_sha256: snapshot.sha256(),
         source_sha256: actual_source,

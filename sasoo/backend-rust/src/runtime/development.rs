@@ -1,4 +1,5 @@
 //! Isolated development server with native uploads and offline provider replay.
+use super::calculator_live::{self, Approval};
 use super::synthetic_server::{FixtureSource, child_dir, open_queue, read_file, read_fixture};
 use crate::{
     error::{Result, SasooError},
@@ -70,6 +71,8 @@ pub fn open(
         migrate_owned_db(&db, &backup)?;
     }
     let prepare_pdf = pdf.clone();
+    let credential_db = db.clone();
+    let approval_root = root.clone();
     let source: FixtureSource = Arc::new(move |paper| {
         let (path, receipt, document) = prepare_pdf.analysis_source(paper)?;
         let dir =
@@ -106,6 +109,11 @@ pub fn open(
             }
             saved.1 = actual;
         }
+        let approval_bytes = match fs::symlink_metadata(dir.join(calculator_live::FILE)) {
+            Ok(_) => Some(read_file(&dir, calculator_live::FILE, 4096)?),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
         // The worker may start after this directory has changed. Bind the exact cassette to its claim.
         let mut digest = Sha256::new();
         for (name, bytes) in &fixture.files {
@@ -126,6 +134,51 @@ pub fn open(
             if input.limits.get("synthetic_pdf_input") == Some(&1) {
                 input.limits.insert(key.into(), 1);
             }
+        }
+        input
+            .prompt_schema_hashes
+            .remove(calculator_live::CONFIG_KEY);
+        let installed_epoch = calculator_live::installed_epoch(&credential_db)?;
+        if let Some(epoch) = installed_epoch {
+            for reference in &mut input.secret_refs {
+                if reference.provider == crate::types::ProviderId::OpenAi {
+                    reference.epoch = epoch;
+                }
+            }
+        }
+        if let Some(raw) = approval_bytes {
+            let snapshot = crate::analysis::config::resolve_config(&input)?;
+            let (_, bytes) = fixture
+                .files
+                .iter()
+                .find(|(name, _)| name == "full_text.txt")
+                .expect("required fixture text");
+            let text = std::str::from_utf8(bytes)
+                .map_err(|_| SasooError::InvalidInput("Invalid calculator source text".into()))?;
+            if !crate::analysis::calculator::enabled(&snapshot, text) {
+                return Err(SasooError::BudgetBlocked(
+                    "The approval requires an enabled calculator with a supported equation".into(),
+                ));
+            }
+            let approval: Approval = serde_json::from_slice(&raw)
+                .map_err(|_| SasooError::InvalidInput("Invalid calculator live approval".into()))?;
+            approval.check_request(&approval_root, &snapshot, text)?;
+            approval.check_unused(&credential_db)?;
+            if installed_epoch.is_none() {
+                return Err(SasooError::CredentialUnavailable(
+                    "Configure an OpenAI credential in the isolated development library".into(),
+                ));
+            }
+            if installed_epoch != Some(approval.credential_epoch) {
+                return Err(SasooError::CredentialUnavailable(
+                    "The approved OpenAI credential changed. Approve the request again.".into(),
+                ));
+            }
+            input.prompt_schema_hashes.insert(
+                calculator_live::CONFIG_KEY.into(),
+                Sha256::digest(&raw).into(),
+            );
+            fixture.files.push((calculator_live::FILE.into(), raw));
         }
         fixture.config = crate::analysis::config::resolve_config(&input)?;
         fixture.extraction_version = receipt.version;

@@ -545,6 +545,7 @@ mod gateway_tests {
 
     fn budget(max_requests: u32, max_usd: &str) -> LiveBudget {
         LiveBudget {
+            one_shot_epoch: None,
             policy_version: "a".repeat(64),
             config_sha256: [7; 32],
             source_sha256: [7; 32],
@@ -588,6 +589,52 @@ mod gateway_tests {
         ));
         assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
         assert_eq!(requests(&f.db).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn calculator_approval_is_consumed_across_executions_and_checks_key_epoch() {
+        let f = fixture();
+        let (mut gateway, transport) = gateway(&f, vec![Some(400)]);
+        let mut policy = budget(1, "2");
+        policy.one_shot_epoch = Some(sasoo_backend::types::KeyEpoch(3));
+        gateway.live_budget = Some(policy);
+        let mut spec = request(true);
+        spec.max_output_tokens = Some(1_000_000);
+        assert!(matches!(
+            gateway.call(spec.clone()).await,
+            Err(SasooError::BudgetBlocked(_))
+        ));
+        f.db.blocking_call(|c| {
+            c.execute(
+                "INSERT INTO runtime_credential_epochs(provider,epoch) VALUES('openai',3)",
+                [],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+        assert!(gateway.call(spec.clone()).await.is_ok());
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+
+        let execution = gateway.scope.execution_id.0.to_string();
+        let replacement = Uuid::new_v4();
+        let attempt = Uuid::new_v4();
+        let scope = gateway.scope.clone();
+        let identity = serde_json::json!({"owner_id":gateway.owner_id,"pid":std::process::id(),"instance_id":gateway.worker_instance_id}).to_string();
+        f.db.blocking_call(move |c| {
+            c.execute("UPDATE runtime_executions SET state='failed' WHERE execution_id=?1",[&execution]).unwrap();
+            c.execute("INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,current_attempt_id,generation,created_at_ms) SELECT ?2,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,'running',?3,generation,created_at_ms FROM runtime_executions WHERE execution_id=?1",rusqlite::params![execution,replacement.to_string(),attempt.to_string()]).unwrap();
+            c.execute("INSERT INTO runtime_attempts(attempt_id,execution_id,paper_id,generation,state,claim_nonce,boot_id,worker_identity_json,started_at_ms) VALUES(?1,?2,1,?3,'running','','synthetic',?4,1)",rusqlite::params![attempt.to_string(),replacement.to_string(),scope.generation.0,identity]).unwrap();
+            c.execute("UPDATE runtime_paper_epochs SET current_execution_id=?1 WHERE paper_id=1",[replacement.to_string()]).unwrap();
+            Ok(())
+        }).unwrap();
+        gateway.scope.execution_id = sasoo_backend::types::ExecutionId(replacement);
+        gateway.scope.attempt_id = sasoo_backend::types::AttemptId(attempt);
+        assert!(matches!(
+            gateway.call(spec).await,
+            Err(SasooError::BudgetBlocked(_))
+        ));
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
