@@ -324,6 +324,15 @@ jobs:
             sasoo/backend/requirements.txt
             sasoo/backend/requirements-test.txt
 
+      - name: Build locked native Rust backend
+        shell: pwsh
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          cargo fetch --locked --manifest-path backend-rust/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/stage-internal-rust.js
+
       - name: Create backend virtualenv
         shell: pwsh
         run: python -m venv backend/.venv
@@ -337,6 +346,7 @@ jobs:
         run: .\backend\.venv\Scripts\python -m pip install -r backend/requirements.txt
 
       - name: Prepare internal Electron app and bundled Python fallback
+        id: bundle
         shell: pwsh
         run: |
           pnpm install --frozen-lockfile
@@ -344,15 +354,6 @@ jobs:
           pnpm build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build:backend
-
-      - name: Build locked native Rust backend
-        shell: pwsh
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: |
-          cargo fetch --locked --manifest-path backend-rust/Cargo.toml --target x86_64-pc-windows-msvc
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/stage-internal-rust.js
 
       - name: Verify Windows PDF child isolation
         shell: pwsh
@@ -368,6 +369,8 @@ jobs:
           }
 
       - name: Install and upgrade private NSIS packages and exercise native PDF extraction
+        if: "!cancelled() && steps.bundle.outcome == 'success'"
+        id: install
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -377,6 +380,7 @@ jobs:
         run: node scripts/verify-internal-win.js
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: "!cancelled() && steps.install.outcome == 'success'"
         with:
           name: sasoo-internal-win-upgrade-receipts
           if-no-files-found: error

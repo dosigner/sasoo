@@ -12,7 +12,6 @@ assert.equal(process.platform, 'win32');
 assert.equal(process.env.SASOO_HOSTED_RUNNER, 'github-hosted');
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 const root = path.resolve(__dirname, '..');
-const output = path.join(root, 'dist', 'internal-win');
 const receipts = path.join(root, 'dist', 'internal-win-receipts');
 const temporary = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'sasoo-win-'));
 const install = path.join(temporary, 'SasooRustCI');
@@ -26,11 +25,13 @@ const steps = [];
 for (const baseline of [true, false]) {
   const expected = baseline ? '0.0.1' : version;
   const stage = baseline ? 'install' : 'upgrade';
+  // Windows can keep the installer directory locked after NSIS returns.
+  const output = path.join(root, 'dist', 'internal-win', stage);
   execFileSync(process.execPath, [
     require.resolve('electron-builder/cli.js'), '--config', 'scripts/electron-builder-internal-win.js',
-    '--win', 'nsis', '--x64', '--publish', 'never',
+    '--win', 'nsis', '--x64', '--publish', 'never', '--config.directories.output=dist/internal-win/' + stage,
   ], { cwd: root, stdio: 'inherit', env: { ...process.env, SASOO_WIN_BASELINE: baseline ? '1' : '0' } });
-  execFileSync(process.execPath, ['scripts/verify-win-artifacts.js', '--internal-win'],
+  execFileSync(process.execPath, ['scripts/verify-win-artifacts.js', '--internal-win', stage],
     { cwd: root, stdio: 'inherit' });
   const installer = path.join(output, 'SasooRustCI-Setup-' + expected + '.exe');
   assert.ok(fs.statSync(installer + '.blockmap').size > 0);
@@ -47,8 +48,6 @@ for (const baseline of [true, false]) {
     '--binary', rust, '--http', '--out', path.join(receipts, stage)],
   { cwd: temporary, stdio: 'inherit', timeout: 120000 });
   steps.push({ stage, version: expected, app, rust: hash(rust), installer: hash(installer) });
-  // Keep each manifest paired with exactly one installer in a fresh output directory.
-  if (baseline) fs.renameSync(output, path.join(root, 'dist', 'internal-win-baseline'));
 }
 
 fs.writeFileSync(path.join(receipts, 'verification.json'), JSON.stringify(steps, null, 2));

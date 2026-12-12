@@ -25,6 +25,10 @@ use windows_sys::Win32::{
         Com::CoTaskMemFree, Threading::*,
         WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
     },
+    UI::Shell::{
+        FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_RoamingAppData, FOLDERID_Windows,
+        SHGetKnownFolderPath,
+    },
 };
 
 fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
@@ -39,9 +43,9 @@ fn checked(ok: i32) -> io::Result<()> {
     }
 }
 
-fn hresult(code: i32) -> io::Result<()> {
+fn hresult(api: &str, code: i32) -> io::Result<()> {
     if code < 0 {
-        Err(io::Error::other(format!("AppContainer HRESULT {code:#x}")))
+        Err(io::Error::other(format!("{api} HRESULT {code:#x}")))
     } else {
         Ok(())
     }
@@ -57,14 +61,17 @@ impl Profile {
         let mut sid = null_mut();
         // The name is unique. Never reuse a profile, even if creation fails.
         unsafe {
-            hresult(CreateAppContainerProfile(
-                name.as_ptr(),
-                name.as_ptr(),
-                name.as_ptr(),
-                null(),
-                0,
-                &mut sid,
-            ))?;
+            hresult(
+                "CreateAppContainerProfile",
+                CreateAppContainerProfile(
+                    name.as_ptr(),
+                    name.as_ptr(),
+                    name.as_ptr(),
+                    null(),
+                    0,
+                    &mut sid,
+                ),
+            )?;
         }
         Ok(Self { name, sid })
     }
@@ -77,7 +84,7 @@ impl Profile {
             checked(ConvertSidToStringSidW(self.sid, &mut text))?;
             let result = GetAppContainerFolderPath(text, &mut path);
             LocalFree(text.cast());
-            hresult(result)?;
+            hresult("GetAppContainerFolderPath", result)?;
             let value =
                 OsString::from_wide(std::slice::from_raw_parts(path, lstrlenW(path) as usize));
             CoTaskMemFree(path.cast());
@@ -126,6 +133,7 @@ impl Attributes {
                 null_mut(),
                 null(),
             ))
+            .map_err(|e| io::Error::other(format!("UpdateProcThreadAttribute {key}: {e}")))
         }
     }
 }
@@ -174,6 +182,40 @@ impl Child {
     }
 }
 
+fn known_folder(id: &windows_sys::core::GUID) -> io::Result<OsString> {
+    let mut path = null_mut();
+    // The Electron launcher intentionally strips user environment variables.
+    unsafe {
+        let status = SHGetKnownFolderPath(id, 0, null_mut(), &mut path);
+        let result = hresult("SHGetKnownFolderPath", status).map(|_| {
+            OsString::from_wide(std::slice::from_raw_parts(path, lstrlenW(path) as usize))
+        });
+        CoTaskMemFree(path.cast());
+        result
+    }
+}
+
+fn child_environment(directory: &Path) -> io::Result<Vec<u16>> {
+    // Windows redirects these paths when starting the AppContainer. An empty
+    // environment can cause ERROR_ENVVAR_NOT_FOUND. Never inherit credentials.
+    let system = known_folder(&FOLDERID_Windows)?;
+    let mut block = Vec::new();
+    for (key, value) in [
+        ("APPDATA=", known_folder(&FOLDERID_RoamingAppData)?),
+        ("LOCALAPPDATA=", known_folder(&FOLDERID_LocalAppData)?),
+        ("SystemRoot=", system.clone()),
+        ("TEMP=", directory.as_os_str().to_owned()),
+        ("TMP=", directory.as_os_str().to_owned()),
+        ("USERPROFILE=", known_folder(&FOLDERID_Profile)?),
+        ("windir=", system),
+    ] {
+        block.extend(key.encode_utf16());
+        block.extend(wide(value));
+    }
+    block.push(0);
+    Ok(block)
+}
+
 pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<Child> {
     let profile = Profile::create()?;
     let directory = profile.directory()?;
@@ -192,7 +234,8 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
         ..Default::default()
     };
     let restrictions = PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
-    let mut attrs = Attributes::new()?;
+    let mut attrs = Attributes::new()
+        .map_err(|e| io::Error::other(format!("InitializeProcThreadAttributeList: {e}")))?;
     let mut info = PROCESS_INFORMATION::default();
     // All attributes and handles remain live through CreateProcessW. Only the
     // read end of the lease pipe and the output sink are inherited.
@@ -218,7 +261,7 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
             },
             lpAttributeList: attrs.0.as_mut_ptr().cast(),
         };
-        let environment = [0u16, 0];
+        let environment = child_environment(&directory)?;
         checked(CreateProcessW(
             image.as_ptr(),
             command.as_mut_ptr(),
@@ -230,7 +273,8 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
             cwd.as_ptr(),
             &start.StartupInfo,
             &mut info,
-        ))?;
+        ))
+        .map_err(|e| io::Error::other(format!("CreateProcessW (AppContainer): {e}")))?;
         drop(OwnedHandle::from_raw_handle(info.hThread));
         drop(attrs);
         Ok(Child {
@@ -279,6 +323,10 @@ mod tests {
         if std::env::current_exe().unwrap().file_name().unwrap() != "sasoo-pdf.exe" {
             return;
         }
+        assert!(std::env::var_os("SystemRoot").is_some());
+        assert!(std::env::var_os("LOCALAPPDATA").is_some());
+        assert!(std::env::var_os("SASOO_API_TOKEN").is_none());
+        assert!(std::env::var_os("PATH").is_none());
         let mut secret = String::new();
         io::stdin().read_line(&mut secret).unwrap();
         assert!(!secret.trim().is_empty());
