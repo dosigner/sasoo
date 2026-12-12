@@ -126,7 +126,15 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
       setUploadResult(result);
       if (settingsSnapshot?.upload_analysis_supported) {
-        if (uploadAndAnalyze) await runAnalysis(String(result.id));
+        if (uploadAndAnalyze) {
+          try {
+            await runAnalysis(String(result.id));
+          } catch (err) {
+            if (!(err instanceof ApiError && err.status === 402)) throw err;
+            // The upload is durable even when the analysis budget is blocked.
+            toast.error('PDF는 저장했어요. 분석을 시작하려면 비용 한도와 승인 상태를 확인해 주세요.');
+          }
+        }
         navigate(`/workbench/${result.id}`);
         return;
       }
