@@ -477,7 +477,7 @@ async fn route(
         (&Method::DELETE, "discussion") => {
             let _lease = Lease::acquire(&reader.db, paper)?;
             discussion::delete_all(&reader.db, paper)?;
-            Ok(StatusCode::NO_CONTENT.into_response())
+            Ok(super::empty_json_response())
         }
         _ => Ok(StatusCode::METHOD_NOT_ALLOWED.into_response()),
     }

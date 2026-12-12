@@ -138,11 +138,48 @@ fn snapshot(reader: &LibraryReader, paper: PaperId) -> Result<Option<Snapshot>> 
     }))
 }
 
-pub(crate) fn plan(reader: &LibraryReader, paper: PaperId) -> Result<Value> {
-    match snapshot(reader, paper)? {
-        Some(s) => Ok(s.plan),
-        None => reader.analysis(paper, "visualizations"),
+// Apply the Python response defaults only on output. Stored edits are compared byte for byte.
+fn item_response(item: &mut Value) {
+    let Some(fields) = item.as_object_mut() else {
+        return;
+    };
+    for key in [
+        "block",
+        "mermaid_code",
+        "image_url",
+        "image_path",
+        "html_code",
+        "importance",
+        "image_quality",
+        "image_model",
+        "difficulty",
+        "model_used",
+        "provider",
+        "cost_usd",
+        "duration_s",
+        "execution_check",
+        "error_message",
+    ] {
+        fields.entry(key).or_insert(Value::Null);
     }
+}
+
+pub(crate) fn plan(reader: &LibraryReader, paper: PaperId) -> Result<Value> {
+    let mut plan = match snapshot(reader, paper)? {
+        Some(s) => s.plan,
+        None => reader.analysis(paper, "visualizations")?,
+    };
+    if let Some(fields) = plan.as_object_mut() {
+        // Native executions use run_token and have no numeric analysis_results row.
+        fields.entry("run_id").or_insert(Value::Null);
+        fields.entry("run_token").or_insert(Value::Null);
+        fields.entry("planned_at").or_insert(Value::Null);
+        fields.entry("model_used").or_insert_with(|| json!(""));
+        if let Some(items) = fields.get_mut("items").and_then(Value::as_array_mut) {
+            items.iter_mut().for_each(item_response);
+        }
+    }
+    Ok(plan)
 }
 
 fn ensure_current(conn: &Connection, paper: PaperId, execution: &str) -> Result<()> {
@@ -533,6 +570,8 @@ async fn handle(
     }
     if action == "mermaid/repair" {
         updated["paper_id"] = json!(paper.0)
+    } else if matches!(action, "html-check" | "regenerate") {
+        item_response(&mut updated);
     }
     Ok(updated)
 }

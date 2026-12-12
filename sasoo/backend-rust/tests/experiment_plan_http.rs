@@ -107,6 +107,7 @@ async fn generates_latest_recipe_reopens_and_keeps_failures_out_of_history() {
     for recipe in [
         json!({"steps":["old"]}),
         json!({"title":"최신","steps":["확인","기록"],"equipment":["센서"],"materials":["시편"],
+        "estimated_total_time":"20 min","estimated_difficulty":"moderate",
         "parameters":[{"name":"A","value":"10","unit":"mm","source_tag":"inferred"}],"missing_info":["기준값"],"safety_notes":"주의"}),
     ] {
         conn.execute("INSERT INTO analysis_results(paper_id,phase,result,created_at) VALUES(1,'recipe',?1,'2026-01-01')",[recipe.to_string()]).unwrap();
@@ -116,6 +117,17 @@ async fn generates_latest_recipe_reopens_and_keeps_failures_out_of_history() {
     assert_eq!(plan["cost_usd"], 0.0);
     assert_eq!(plan["content"]["title"], "최신");
     assert_eq!(plan["content"]["procedure_steps"][1]["description"], "기록");
+    assert_eq!(plan["content"]["procedure_steps"][1]["duration"], "");
+    assert_eq!(plan["content"]["estimated_total_time"], "20 min");
+    assert_eq!(plan["content"]["estimated_difficulty"], "moderate");
+    assert_eq!(
+        plan["content"]["equipment_checklist"][0],
+        json!({"name":"센서","specification":""})
+    );
+    assert_eq!(
+        plan["content"]["materials_checklist"][0],
+        json!({"name":"시편","purity":"","supplier":"","quantity":""})
+    );
     assert_eq!(plan["content"]["warnings"][1]["type"], "safety");
     assert_eq!(plan["content"]["mentor_comments"][1], "[추정] A = 10 mm");
     assert_eq!(
@@ -166,6 +178,8 @@ async fn uses_only_the_current_verified_recipe() {
     )
     .unwrap();
     let plan = request(&router, "POST", 1, StatusCode::OK).await;
+    assert_eq!(plan["content"]["estimated_total_time"], "");
+    assert_eq!(plan["content"]["estimated_difficulty"], "");
     assert_eq!(
         plan["content"]["procedure_steps"][0]["description"],
         "current"

@@ -585,9 +585,6 @@ mod development {
         response["interactive_supported"] = json!(true);
         response["mutation_supported"] = json!(true);
         response["upload_analysis_supported"] = json!(true);
-        if !snapshot.rows.contains_key("auto_analyze") {
-            response["auto_analyze"] = json!(false);
-        }
         Ok(response)
     }
 

@@ -52,11 +52,55 @@ async def stream(*args, **kwargs):
 native_interaction = routes.call_interaction
 
 
+def offline_plan(prompt):
+    # Use only the Recipe Card sent to the provider by the real Python route.
+    # A missing or truncated card must fail the comparison, not yield an empty plan.
+    card = prompt.split("Recipe Card:\n", 1)[1].split("\n\n논문 재현 컨텍스트:", 1)[0]
+    recipe = json.loads(card)
+    steps = recipe["steps"]
+    assert isinstance(steps, list) and steps and all(
+        isinstance(step, str) and step.strip() for step in steps
+    )
+    warnings = [
+        {"type": "missing_param", "severity": "medium", "message": item}
+        for item in recipe.get("missing_info", [])
+    ]
+    if recipe.get("safety_notes"):
+        warnings.append(
+            {"type": "safety", "severity": "high", "message": recipe["safety_notes"]}
+        )
+    return {
+        "title": recipe.get("title") or "Offline experiment plan",
+        "objective": recipe.get("objective", ""),
+        "equipment_checklist": [
+            {"name": name, "specification": ""} for name in recipe.get("equipment", [])
+        ],
+        "materials_checklist": [
+            {"name": name, "purity": "", "supplier": "", "quantity": ""}
+            for name in recipe.get("materials", [])
+        ],
+        "procedure_steps": [
+            {
+                "step": number,
+                "title": f"Step {number}",
+                "description": description.strip(),
+                "duration": "",
+                "critical_params": [],
+            }
+            for number, description in enumerate(steps, 1)
+        ],
+        "warnings": warnings,
+        "estimated_total_time": recipe.get("estimated_total_time", ""),
+        "estimated_difficulty": recipe.get("estimated_difficulty", ""),
+        "mentor_comments": recipe.get("critical_notes") or ["Offline reference plan"],
+    }
+
+
 async def interaction(prompt, **kwargs):
     if (root / "no-provider").exists():
         return await native_interaction(prompt, **kwargs)
     text = (
-        json.dumps({"procedure_steps": []})
+        json.dumps(offline_plan(prompt))
         if "procedure_steps" in prompt
         else 'flowchart TD\n  s0["Input"]\n  s1["Output"]\n  s0 --> s1'
     )

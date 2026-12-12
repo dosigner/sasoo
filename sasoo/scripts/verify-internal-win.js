@@ -44,7 +44,7 @@ for (const baseline of [true, false]) {
   assert.equal(app, hash(path.join(output, 'win-unpacked/resources/app.asar')));
   if (!baseline) assert.notEqual(app, steps[0].app);
   execFileSync('python', [path.join(root, 'scripts/verify-installed-rust.py'),
-    '--binary', rust, '--out', path.join(receipts, stage)],
+    '--binary', rust, '--http', '--out', path.join(receipts, stage)],
   { cwd: temporary, stdio: 'inherit', timeout: 120000 });
   steps.push({ stage, version: expected, app, rust: hash(rust), installer: hash(installer) });
   // Keep each manifest paired with exactly one installer in a fresh output directory.

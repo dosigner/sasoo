@@ -35,7 +35,7 @@ fn plan(recipe: &Value, title: &str, source: Value) -> Result<Value> {
         return Err(missing_recipe());
     }
     let steps: Vec<_> = texts(&recipe["steps"]).enumerate().map(|(i, text)| {
-        json!({"step":i+1,"title":format!("단계 {}",i+1),"description":text,"critical_params":[]})
+        json!({"step":i+1,"title":format!("단계 {}",i+1),"description":text,"duration":"","critical_params":[]})
     }).collect();
     if steps.is_empty()
         || recipe["steps"]
@@ -46,11 +46,18 @@ fn plan(recipe: &Value, title: &str, source: Value) -> Result<Value> {
             "Recipe requires a nonempty list of procedure steps.".into(),
         ));
     }
-    let checklist = |key: &str| {
-        texts(&recipe[key])
-            .map(|name| json!({"name":name}))
-            .collect::<Vec<_>>()
-    };
+    // Recipe lists contain names only. Leave unknown strings empty and do not
+    // label equipment or materials as either required or optional.
+    let equipment: Vec<_> = texts(&recipe["equipment"])
+        .map(|name| json!({"name":name,"specification":""}))
+        .collect();
+    let materials: Vec<_> = texts(&recipe["materials"])
+        .map(|name| json!({"name":name,"purity":"","supplier":"","quantity":""}))
+        .collect();
+    let difficulty = recipe["estimated_difficulty"]
+        .as_str()
+        .filter(|value| matches!(*value, "easy" | "moderate" | "hard"))
+        .unwrap_or("");
     let mut warnings: Vec<_> = texts(&recipe["missing_info"])
         .map(|message| json!({"type":"missing_param","severity":"medium","message":message}))
         .collect();
@@ -84,7 +91,9 @@ fn plan(recipe: &Value, title: &str, source: Value) -> Result<Value> {
     Ok(json!({
         "title":recipe["title"].as_str().filter(|s| !s.is_empty()).unwrap_or(title),
         "objective":recipe["objective"].as_str().unwrap_or(""),
-        "equipment_checklist":checklist("equipment"), "materials_checklist":checklist("materials"),
+        "equipment_checklist":equipment, "materials_checklist":materials,
+        "estimated_total_time":recipe["estimated_total_time"].as_str().unwrap_or(""),
+        "estimated_difficulty":difficulty,
         "procedure_steps":steps,"warnings":warnings,"mentor_comments":comments,
         "provenance":{"generator":MODEL,"source":source,"recipe_sha256":crate::analysis::stage::sha256_hex(recipe.to_string().as_bytes())}
     }))

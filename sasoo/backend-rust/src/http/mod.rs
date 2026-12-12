@@ -41,6 +41,15 @@ use std::{
 };
 use tokio::sync::watch;
 
+// FastAPI keeps its JSON media type on an empty DELETE response.
+fn empty_json_response() -> Response {
+    (
+        StatusCode::NO_CONTENT,
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+    )
+        .into_response()
+}
+
 #[derive(Clone)]
 pub struct ApiState {
     pub api_token: Option<String>,

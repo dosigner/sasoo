@@ -368,6 +368,31 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (status, plan) = request(http.get(format!("{base}{api}/visualizations"))).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
     assert_eq!(plan["run_token"], execution);
+    assert_eq!(plan.get("run_id"), Some(&Value::Null));
+    for item in plan["items"].as_array().unwrap() {
+        for field in [
+            "mermaid_code",
+            "image_url",
+            "image_path",
+            "html_code",
+            "importance",
+            "image_quality",
+            "image_model",
+            "difficulty",
+            "model_used",
+            "provider",
+            "cost_usd",
+            "duration_s",
+            "execution_check",
+            "error_message",
+        ] {
+            assert!(
+                item.get(field).is_some(),
+                "Missing {field} for {}",
+                item["tool"]
+            );
+        }
+    }
     assert_eq!(plan["total_count"], 4);
     assert_eq!(plan["items"][3]["diagram_type"], "calculator");
     assert_eq!(
@@ -520,6 +545,8 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (status, checked) = request(http.post(&check_url).json(&check)).await;
     assert_eq!(status, StatusCode::OK, "{checked}");
     assert_eq!(checked["execution_check"]["issues"][0], "blank frame");
+    assert_eq!(checked.get("image_url"), Some(&Value::Null));
+    assert_eq!(checked.get("cost_usd"), Some(&Value::Null));
     check["html_sha256"] = json!("0".repeat(64));
     assert_eq!(
         request(http.post(&check_url).json(&check)).await.0,
@@ -719,3 +746,35 @@ mod chat_http;
 
 #[path = "support/cancel_delete.rs"]
 mod cancel_delete;
+
+#[tokio::test]
+async fn native_figures_expose_null_resolver_version_without_the_storage_hash() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    fs::write(
+        path.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
+    fs::write(path.join(".sasoo-rust-development"), "isolated-replay-v1\n").unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start(&path, &http).await;
+    let mut body = b"--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"chart.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".to_vec();
+    body.extend_from_slice(include_bytes!("fixtures/native-chart.pdf"));
+    body.extend_from_slice(b"\r\n--fixture--\r\n");
+    let (status, paper) = request(
+        http.post(format!("{base}/api/papers/upload"))
+            .header("content-type", "multipart/form-data; boundary=fixture")
+            .header("x-sasoo-pdf-operation-id", uuid::Uuid::new_v4().to_string())
+            .body(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{paper}");
+    let (status, response) =
+        request(http.get(format!("{base}/api/analysis/{}/figures", paper["id"]))).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let figure = &response["figures"][0];
+    assert_eq!(figure["extraction_engine"], "xberg-embedded-image");
+    assert_eq!(figure.get("resolver_version"), Some(&Value::Null));
+    stop(&http, &base, server).await;
+}

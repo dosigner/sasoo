@@ -225,6 +225,12 @@ def run(roots, clients, stop, dbs):
             path,
             headers={"Authorization": ""},
         )
+    both(
+        "empty_cost",
+        "GET",
+        "/api/settings/cost",
+        project=lambda d: [d["totals"]["total_papers"], d["totals"]["total_cost_usd"]],
+    )
     both("bad_pdf", "POST", papers + "/upload", b"broken")
     check("papers", sql("SELECT count(*) FROM papers"), 0)
     uploads = both(
@@ -580,12 +586,28 @@ def run(roots, clients, stop, dbs):
             img.verify()
             sizes.append(list(img.size))
     rows[-1]["png_dimensions"] = sizes
+    def plan_contract(data):
+        content = data["content"]
+        required = {
+            "title", "objective", "equipment_checklist", "materials_checklist",
+            "procedure_steps", "warnings", "estimated_total_time",
+            "estimated_difficulty", "mentor_comments",
+        }
+        assert required <= content.keys() and content["procedure_steps"]
+        return [
+            data["paper_id"],
+            [[s["step"], s["description"]] for s in content["procedure_steps"]],
+            [item["name"] for item in content["equipment_checklist"]],
+            [item["name"] for item in content["materials_checklist"]],
+            content["warnings"],
+        ]
+
     for method, label in [("POST", "make_plan"), ("GET", "plan")]:
         both(
             label,
             method,
             api + "experiment-plan",
-            project=lambda d: [d["paper_id"], sorted(d["content"])],
+            project=plan_contract,
         )
         check("plans", sql("SELECT count(*) FROM experiment_plans WHERE paper_id=1"), 1)
     both("blank_chat", "POST", api + "chat", {"message": "  "})
@@ -619,12 +641,18 @@ def run(roots, clients, stop, dbs):
     )
     both("clear", "DELETE", api + "discussion")
     check("messages", sql("SELECT count(*) FROM discussion_messages"), 0)
-    both(
+    costs = both(
         "cost",
         "GET",
         "/api/settings/cost",
         project=lambda d: [d["totals"]["total_papers"], d["totals"]["total_cost_usd"]],
     )
+    totals = costs[1]["totals"]
+    rows[-1]["rust_accounting"] = {
+        key: totals[key] for key in ("known_cost_usd", "unknown_cost_count")
+    }
+    if totals["unknown_cost_count"]:
+        assert totals["total_cost_usd"] is None
     (roots[0] / "hold").touch()
     rerun = both("rerun", "POST", api + "run")
     cancel = both(
@@ -668,6 +696,7 @@ EXTRA = {
     "approved_image_without_permission",
     "repair_no_credentials",
     "repair_mock_only",
+    "empty_cost",
     "bad_pdf",
     "not_found",
     "invalid_page",
@@ -711,6 +740,9 @@ def record(args, rows):
         "auth_checks": len(auth),
         "both_success": sum(r["both_success"] for r in primary),
         "same_status": sum(r["same_status"] for r in primary),
+        "same_mime": sum(r["same_mime"] for r in primary),
+        "same_projection": sum(r.get("same_projection", False) for r in primary),
+        "projections": sum("same_projection" in r for r in primary),
         "same_shape": sum(r["same_shape"] for r in primary),
     }
     payload = {
@@ -741,6 +773,13 @@ def record(args, rows):
     )
     print(counts)
     assert len(auth) == 39
+    assert all(r["same_mime"] for r in primary)
+    assert by_name["empty_cost"]["both_success"]
+    assert by_name["cost"]["rust_accounting"]["unknown_cost_count"] > 0
+    assert by_name["cost"]["values"][1][1] is None
+    assert by_name["empty_cost"]["values"] == [[0, 0], [0, 0]]
+    for label in ("settings", "make_plan", "plan"):
+        assert by_name[label]["same_projection"], label
     for row in auth:
         assert row["same_status"] and row["python"]["status"] == (
             200 if row["operation"] == "GET /health" else 401

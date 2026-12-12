@@ -253,3 +253,21 @@ async fn settings_http_ignores_replay_credentials_and_rejects_library_redirect()
         }
     }
 }
+
+#[test]
+fn auto_analysis_uses_the_legacy_default_and_respects_opt_out() {
+    let (_dir, reader) = fixture();
+    let keys = Arc::new(MemoryKeys::default());
+    let read = || settings(&reader.db, &reader.root, None, keys.clone()).unwrap();
+    assert_eq!(read()["auto_analyze"], true);
+    assert!(
+        !Snapshot::load(&reader.db)
+            .unwrap()
+            .rows
+            .contains_key("auto_analyze")
+    );
+    let changed = put(&reader, keys.clone(), json!({"auto_analyze":false})).unwrap();
+    assert_eq!(changed["auto_analyze"], false);
+    put(&reader, keys.clone(), json!({"theme":"dark"})).unwrap();
+    assert_eq!(read()["auto_analyze"], false);
+}

@@ -1164,7 +1164,7 @@ pub(crate) async fn mutate_http(
     };
     let result = tokio::task::spawn_blocking(move || match patch {
         Some(patch) => patch_metadata(&reader, id, patch).map(|v| Json(v).into_response()),
-        None => remove_paper(&reader, id).map(|_| StatusCode::NO_CONTENT.into_response()),
+        None => remove_paper(&reader, id).map(|_| super::empty_json_response()),
     })
     .await;
     Some(match result {

@@ -354,6 +354,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/stage-internal-rust.js
 
+      - name: Verify Windows PDF child isolation
+        shell: pwsh
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          $case = 'pdf::process::windows::tests::appcontainer_denies_sibling_access_and_process_creation'
+          $result = cargo test --manifest-path backend-rust/Cargo.toml --locked --offline --features pdf-xberg-native --lib $case -- --exact --nocapture
+          $status = $LASTEXITCODE
+          $result
+          if ($status -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed;')) {
+            throw "Missing or failed AppContainer test"
+          }
+
       - name: Install and upgrade private NSIS packages and exercise native PDF extraction
         shell: pwsh
         env:

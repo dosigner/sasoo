@@ -585,9 +585,12 @@ impl LibraryReader {
                         "No result for the current execution".into(),
                     ));
                 }
+                let phase = response["status"]["phases"]
+                    .as_array()
+                    .and_then(|phases| phases.iter().find(|p| p["phase"] == resource));
                 if resource == "recipe" {
                     return Ok(
-                        json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":reproduction::check(self,id,&response["status"]["execution_id"],&current),"model_used":null,"created_at":null}),
+                        json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":reproduction::check(self,id,&response["status"]["execution_id"],&current),"model_used":phase.map(|p| &p["model_used"]),"created_at":phase.map(|p| &p["completed_at"])}),
                     );
                 }
                 current["paper_id"] = json!(id.0);
@@ -692,7 +695,7 @@ impl LibraryReader {
                         == Some("xberg-embedded-image")
                     {
                         // The DB stores a content hash here, not a displayable resolver version.
-                        row.remove("resolver_version");
+                        row.insert("resolver_version".into(), Value::Null);
                     }
                 }
             }

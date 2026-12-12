@@ -1,12 +1,18 @@
 """Run the installed PDF child against one repository-owned synthetic file."""
 
 import argparse
+from contextlib import closing
 import hashlib
+from http.client import HTTPConnection
 import json
 import os
 from pathlib import Path
+import secrets
+import socket
+import sqlite3
 import subprocess
 import tempfile
+import time
 import uuid
 
 PDF = Path(__file__).resolve().parents[1] / "backend-rust/tests/fixtures/stage/synthetic-calculator.pdf"
@@ -79,13 +85,82 @@ def check(binary, work):
     }
 
 
+def check_http(binary, root, report):
+    root.mkdir()
+    (root / ".sasoo-rust-isolated-fixture").write_bytes(b"synthetic-only\n")
+    (root / ".sasoo-rust-development").write_bytes(b"isolated-replay-v1\n")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    auth, stop = secrets.token_hex(32), secrets.token_hex(32)
+    env = {key: os.environ[key] for key in ("SystemRoot", "WINDIR") if key in os.environ}
+    env.update(HOME=str(root), TEMP=str(root), TMP=str(root), SASOO_API_TOKEN=auth,
+               SASOO_SHUTDOWN_TOKEN=stop, SASOO_RUST_ISOLATED_ROOT=str(root),
+               SASOO_RUST_DEV_RUNTIME="1")
+
+    def send(method, path, expected=200, body=None, **headers):
+        with closing(HTTPConnection("127.0.0.1", port, timeout=60)) as conn:
+            if path != "/health":
+                headers["Authorization"] = "Bearer " + auth
+            conn.request(method, path, body, headers)
+            response = conn.getresponse()
+            raw = response.read()
+            if response.status != expected:
+                raise RuntimeError(f"{path} returned {response.status} instead of {expected}")
+            return raw
+
+    with subprocess.Popen(
+        [binary, "--host", "127.0.0.1", "--port", str(port)], cwd=root, env=env
+    ) as server:
+        try:
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                if server.poll() is not None:
+                    raise RuntimeError("Installed backend exited before readiness")
+                try:
+                    send("GET", "/health")
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(0.05)
+            else:
+                raise TimeoutError("Installed backend failed to start")
+            body = (b'--fixture\r\nContent-Disposition: form-data; name="file"; filename="Synthetic.pdf"\r\n'
+                    b'Content-Type: application/pdf\r\n\r\n' + PDF.read_bytes() + b'\r\n--fixture--\r\n')
+            paper = json.loads(send("POST", "/api/papers/upload", 201, body, **{
+                "Content-Type": "multipart/form-data; boundary=fixture",
+                "X-Sasoo-Pdf-Operation-Id": str(uuid.uuid4()),
+            }))
+            if sha(send("GET", f"/api/papers/{paper['id']}/pdf")) != report["pdf_sha256"]:
+                raise RuntimeError("HTTP download differs from the uploaded PDF")
+            send("POST", "/shutdown", **{"X-Shutdown-Token": stop})
+            if server.wait(timeout=30) != 0:
+                raise RuntimeError("Installed backend failed to shut down cleanly")
+        finally:
+            if server.poll() is None:
+                server.kill()
+                server.wait()
+    with closing(sqlite3.connect((root / "sasoo.db").as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(
+            "SELECT source_sha256,document_sha256 FROM pdf_candidate_versions WHERE paper_id=?",
+            (paper["id"],),
+        ).fetchall()
+        if rows != [(report["pdf_sha256"], report["document_sha256"])]:
+            raise RuntimeError("HTTP extraction differs from direct native PDF extraction")
+    report.update(scope="installed_pdf_child_and_http", upload=201, download=200, graceful_exit=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--http", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="sasoo-installed-") as tmp:
-        report = check(args.binary.resolve(strict=True), Path(tmp))
+        binary = args.binary.resolve(strict=True)
+        root = Path(tmp).resolve()
+        report = check(binary, root)
+        if args.http:
+            check_http(binary, root / "http", report)
     args.out.mkdir(parents=True, exist_ok=False)
     data = json.dumps(report, indent=2) + "\n"
     (args.out / "native-pdf.json").write_text(data, encoding="utf-8")

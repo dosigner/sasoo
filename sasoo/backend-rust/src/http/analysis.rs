@@ -242,8 +242,8 @@ impl AnalysisService {
             }
             let mut versions = Vec::new();
             {
-                let mut stmt = tx.prepare("SELECT l.resource_key,v.version_id,v.metadata_json,v.execution_id FROM runtime_latest l JOIN runtime_artifact_versions v ON v.version_id=l.version_id AND v.paper_id=l.paper_id AND v.resource_key=l.resource_key WHERE l.paper_id=?1 AND v.state='ready'").map_err(db_sql_error)?;
-                let rows = stmt.query_map([paper.0], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?, r.get::<_,Option<String>>(3)?))).map_err(db_sql_error)?;
+                let mut stmt = tx.prepare("SELECT l.resource_key,v.version_id,v.metadata_json,v.execution_id,datetime(v.created_at_ms/1000,'unixepoch') FROM runtime_latest l JOIN runtime_artifact_versions v ON v.version_id=l.version_id AND v.paper_id=l.paper_id AND v.resource_key=l.resource_key WHERE l.paper_id=?1 AND v.state='ready'").map_err(db_sql_error)?;
+                let rows = stmt.query_map([paper.0], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?, r.get::<_,Option<String>>(3)?, r.get::<_,Option<String>>(4)?))).map_err(db_sql_error)?;
                 for row in rows { versions.push(row.map_err(db_sql_error)?); }
             }
             let rerun=if let Some((_,id,_,_))=&current{
@@ -253,16 +253,16 @@ impl AnalysisService {
                 for (stage,version) in &plan.versions{
                     if stage==&plan.stage && current.as_ref().is_some_and(|(state,_,_,_)|state=="partial"){continue}
                     let key=format!("analysis/{stage}");
-                    let meta:String=tx.query_row("SELECT metadata_json FROM runtime_artifact_versions WHERE paper_id=?1 AND resource_key=?2 AND version_id=?3 AND state='ready'", rusqlite::params![paper.0,key,version.0.to_string()], |r|r.get(0)).map_err(db_sql_error)?;
-                    versions.push((format!("inherited/{key}"),version.0.to_string(),meta,None));
+                    let (meta,created):(String,Option<String>)=tx.query_row("SELECT metadata_json,datetime(created_at_ms/1000,'unixepoch') FROM runtime_artifact_versions WHERE paper_id=?1 AND resource_key=?2 AND version_id=?3 AND state='ready'", rusqlite::params![paper.0,key,version.0.to_string()], |r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+                    versions.push((format!("inherited/{key}"),version.0.to_string(),meta,None,created));
                 }
             }
             if let Some((_, execution_id, Some(attempt_id), generation)) = &current {
-                let mut stmt = tx.prepare("SELECT resource_key,version_id,metadata_json FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?4 AND json_extract(metadata_json,'$.publication') IN ('checkpoint','transport_error') ORDER BY created_at_ms,rowid").map_err(db_sql_error)?;
-                let found = stmt.query_map(rusqlite::params![paper.0,execution_id,attempt_id,generation], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(db_sql_error)?;
+                let mut stmt = tx.prepare("SELECT resource_key,version_id,metadata_json,datetime(created_at_ms/1000,'unixepoch') FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?4 AND json_extract(metadata_json,'$.publication') IN ('checkpoint','transport_error') ORDER BY created_at_ms,rowid").map_err(db_sql_error)?;
+                let found = stmt.query_map(rusqlite::params![paper.0,execution_id,attempt_id,generation], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?))).map_err(db_sql_error)?;
                 for row in found {
-                    let (key,id,metadata) = row.map_err(db_sql_error)?;
-                    versions.push((format!("current/{key}"),id,metadata,Some(execution_id.clone())));
+                    let (key,id,metadata,created) = row.map_err(db_sql_error)?;
+                    versions.push((format!("current/{key}"),id,metadata,Some(execution_id.clone()),created));
                 }
             }
             let ledger_has_requests: bool = if let Some((_, execution_id, _, _)) = &current {
@@ -310,7 +310,7 @@ impl AnalysisService {
         let mut current_versions = BTreeMap::new();
         let mut published_versions = BTreeMap::new();
         let mut visualization_execution_id = None;
-        for (key, version, metadata, row_execution) in versions {
+        for (key, version, metadata, row_execution, created) in versions {
             let inherited = key.starts_with("inherited/");
             let key = key.strip_prefix("inherited/").unwrap_or(&key);
             let is_current = key.starts_with("current/");
@@ -324,8 +324,11 @@ impl AnalysisService {
             let version = uuid::Uuid::parse_str(&version)
                 .map_err(|_| SasooError::Incomplete("Invalid result version".into()))?;
             let bytes = self.reader.read_version(VersionId(version))?;
-            let row: Value = serde_json::from_slice(&bytes)
+            let mut row: Value = serde_json::from_slice(&bytes)
                 .map_err(|_| SasooError::Incomplete("Invalid result row".into()))?;
+            if row.is_object() && row["created_at"].is_null() {
+                row["created_at"] = json!(created);
+            }
             let metadata: Value = serde_json::from_str(&metadata)
                 .map_err(|_| SasooError::Incomplete("Invalid result metadata".into()))?;
             let verdict = metadata

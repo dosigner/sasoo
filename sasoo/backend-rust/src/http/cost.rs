@@ -448,7 +448,42 @@ fn visual_requests(data: &Value) -> Vec<Value> {
     records
 }
 
-fn summary(conn: &mut Connection, period: Period) -> Result<Value> {
+// Count saved phases, not provider retries. These are the same records Python reads.
+fn legacy_efficiency(conn: &Connection) -> Result<Value> {
+    let phases = conn
+        .prepare(
+            "SELECT phase, COUNT(*) FROM analysis_results WHERE phase != 'error' GROUP BY phase",
+        )
+        .map_err(db_sql_error)?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(db_sql_error)?
+        .collect::<rusqlite::Result<BTreeMap<String, i64>>>()
+        .map_err(db_sql_error)?;
+    let (saved, estimated): (i64, f64) = conn
+        .query_row(
+            "SELECT COUNT(*), ROUND(TOTAL(estimated_cost_usd), 4) FROM analysis_cache_events",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(db_sql_error)?;
+    let (repairs, reviews): (i64, i64) = conn
+        .query_row(
+            "SELECT COUNT(*) FILTER (WHERE repair_attempted = 1),
+                COUNT(*) FILTER (WHERE review_required = 1) FROM tables",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(db_sql_error)?;
+    Ok(json!({
+        "phase_call_counts": phases,
+        "estimated_cached_calls_saved": saved,
+        "estimated_cached_cost_usd_saved": estimated,
+        "uncertain_table_repair_calls": repairs,
+        "review_required_tables": reviews,
+    }))
+}
+
+fn summary(conn: &mut Connection, period: Period, library_metrics: bool) -> Result<Value> {
     let tx = conn.transaction().map_err(db_sql_error)?;
     let titles = tx
         .prepare("SELECT id,title FROM papers")
@@ -463,12 +498,20 @@ fn summary(conn: &mut Connection, period: Period) -> Result<Value> {
     let now: String = tx
         .query_row("SELECT strftime('%Y-%m','now')", [], |r| r.get(0))
         .map_err(db_sql_error)?;
+    // Table review flags have no timestamps. Avoid all-time counts on a filtered dashboard.
+    let efficiency = if library_metrics && period.from.is_none() && period.to.is_none() {
+        legacy_efficiency(&tx)?
+    } else {
+        Value::Null
+    };
     let month = period
         .month
         .or(period.to)
         .unwrap_or_else(|| period.from.map_or(now.clone(), |start| start.max(now)));
     tx.commit().map_err(db_sql_error)?;
-    Ok(summary.render(titles, month))
+    let mut report = summary.render(titles, month);
+    report["efficiency"] = efficiency;
+    Ok(report)
 }
 
 pub(crate) async fn dispatch(
@@ -479,8 +522,14 @@ pub(crate) async fn dispatch(
     if path != "/api/settings/cost" || req.method() != Method::GET || reader.runtime.is_none() {
         return None;
     }
+    let library_metrics = reader.supports_mutation();
     let result = match Period::parse(req.uri().query().unwrap_or("")) {
-        Ok(period) => reader.db.call(move |conn| summary(conn, period)).await,
+        Ok(period) => {
+            reader
+                .db
+                .call(move |conn| summary(conn, period, library_metrics))
+                .await
+        }
         Err(error) => Err(error),
     };
     Some(match result {
@@ -492,6 +541,40 @@ pub(crate) async fn dispatch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn summary(conn: &mut Connection, period: Period) -> Result<Value> {
+        super::summary(conn, period, true)
+    }
+
+    #[test]
+    fn library_efficiency_counts_only_saved_non_error_phases_and_cache_events() {
+        let mut db = database();
+        db.execute_batch(
+            "INSERT INTO analysis_results(paper_id,phase,result) VALUES
+          (1,'screening','{}'), (2,'screening','{}'), (1,'error','{}');
+          INSERT INTO analysis_cache_events(paper_id,phase,estimated_cost_usd)
+          VALUES(1,'screening',0.00324),(2,'screening',NULL);
+          INSERT INTO tables(paper_id,repair_attempted,review_required)
+          VALUES (1,1,0),(1,1,1),(2,0,0);",
+        )
+        .unwrap();
+        let report = summary(&mut db, Period::default()).unwrap();
+        assert_eq!(
+            report["efficiency"],
+            json!({
+                "phase_call_counts":{"screening":2},
+                "estimated_cached_calls_saved":2,
+                "estimated_cached_cost_usd_saved":0.0032,
+                "uncertain_table_repair_calls":2,
+                "review_required_tables":1
+            })
+        );
+        assert!(super::summary(&mut db, Period::default(), false).unwrap()["efficiency"].is_null());
+        assert!(
+            summary(&mut db, Period::parse("from=2026-01").unwrap()).unwrap()["efficiency"]
+                .is_null()
+        );
+    }
 
     fn database() -> Connection {
         let db = Connection::open_in_memory().unwrap();
