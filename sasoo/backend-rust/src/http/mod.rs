@@ -42,7 +42,7 @@ use std::{
 use tokio::sync::watch;
 
 // FastAPI keeps its JSON media type on an empty DELETE response.
-#[cfg(feature = "pdf-xberg-native")]
+#[cfg(any(test, feature = "pdf-xberg-native"))]
 fn empty_json_response() -> Response {
     (
         StatusCode::NO_CONTENT,
