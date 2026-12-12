@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api';
+import Settings from './Settings';
+
+const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
+vi.mock('@/lib/api', async (actual) => ({ ...await actual<object>(), ...api }));
+vi.mock('@/lib/agents', () => ({ fetchAllAgents: async () => [{ key: 'photon', enabled: true }] }));
+vi.mock('@/components/Toast', () => ({ useToast: () => ({ toast: { info: vi.fn(), error: vi.fn() } }) }));
+vi.mock('@/components/CostDashboard', () => ({ default: () => null }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const initial = {
+  settings_revision: 0, credential_epochs: { openai: 2, gemini: 5 },
+  openai_api_key: '***', gemini_api_key: '***', library_path: '/isolated/library',
+  agent_overrides: { photon: { recipe: 'existing' }, other: { visual: 'preserve' } },
+};
+let root: Root;
+let container: HTMLDivElement;
+beforeEach(async () => {
+  vi.clearAllMocks();
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() });
+  api.getSettings.mockResolvedValue(initial);
+  api.updateSettings.mockResolvedValue({ ...initial, settings_revision: 1 });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const router = createMemoryRouter([{ path: '/', element: <Settings /> }]);
+  await act(async () => root.render(<RouterProvider router={router} />));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+function edit(id: string, value: string) {
+  const input = container.querySelector<HTMLInputElement | HTMLTextAreaElement>('#' + id)!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function save() {
+  await act(async () => container.querySelector<HTMLButtonElement>('.settings-savebar button:last-child')!.click());
+}
+
+it('keeps masked keys out of inputs and sends deletion only after an explicit choice and save', async () => {
+  expect(container.querySelector<HTMLInputElement>('#settings-openai-key')!.value).toBe('');
+  expect(container.querySelector<HTMLInputElement>('#settings-library-path')!.readOnly).toBe(true);
+  act(() => container.querySelector<HTMLInputElement>('.settings-key-group input[type=checkbox]')!.click());
+  expect(api.updateSettings).not.toHaveBeenCalled();
+  await save();
+  const payload = api.updateSettings.mock.calls[0][0];
+  expect(payload).toMatchObject({ openai_api_key: '', settings_revision: 0, credential_epochs: initial.credential_epochs });
+  expect(payload).not.toHaveProperty('gemini_api_key');
+});
+
+it('preserves other agents and restores a default stage by removing its override', async () => {
+  edit('prompt-photon-recipe', '');
+  edit('prompt-photon-deep_dive', 'new instructions');
+  await save();
+  const payload = api.updateSettings.mock.calls[0][0];
+  expect(payload.agent_overrides).toEqual({ photon: { deep_dive: 'new instructions' }, other: { visual: 'preserve' } });
+  expect(payload).not.toHaveProperty('openai_api_key');
+  expect(payload).not.toHaveProperty('gemini_api_key');
+});
+
+it('keeps edits after a conflict until the user discards them and never renders server diagnostics', async () => {
+  api.updateSettings.mockRejectedValueOnce(new ApiError(409, 'private diagnostic'));
+  edit('settings-gemini-key', 'fixture-value');
+  await save();
+  expect(api.updateSettings.mock.calls[0][0].gemini_api_key).toBe('fixture-value');
+  expect(container.textContent).not.toContain('private diagnostic');
+  expect(container.querySelector<HTMLInputElement>('#settings-gemini-key')!.value).toBe('fixture-value');
+  const reload = [...container.querySelectorAll('button')].find((button) => button.textContent === '변경 취소 후 다시 불러오기');
+  await act(async () => reload!.click());
+  expect(api.getSettings).toHaveBeenCalledTimes(2);
+  expect(container.querySelector<HTMLInputElement>('#settings-gemini-key')!.value).toBe('');
+});

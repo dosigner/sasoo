@@ -109,6 +109,8 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     [validateFile]
   );
 
+  const uploadAndAnalyze = settingsSnapshot?.upload_analysis_supported
+    && (settingsSnapshot.backend_mode !== 'rust-development' || settingsSnapshot.auto_analyze === true);
   const handleUpload = useCallback(async () => {
     if (!selectedFile) return;
 
@@ -124,7 +126,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
       setUploadResult(result);
       if (settingsSnapshot?.upload_analysis_supported) {
-        await runAnalysis(String(result.id));
+        if (uploadAndAnalyze) await runAnalysis(String(result.id));
         navigate(`/workbench/${result.id}`);
         return;
       }
@@ -143,7 +145,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       if (err instanceof Error) console.warn('[upload] error:', err.message);
       toast.error(message);
     }
-  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, navigate]);
+  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, uploadAndAnalyze, navigate]);
 
   const handleStartAnalysis = useCallback(async () => {
     if (!uploadResult) return;
@@ -253,7 +255,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
             className="btn-primary shrink-0 justify-center py-3 text-sm"
           >
             <AppIcon name="upload" className="h-4 w-4" />
-            {settingsSnapshot.upload_analysis_supported ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
+            {uploadAndAnalyze ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
           </button>
         )}
       </div>
@@ -521,7 +523,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
           {stage === 'idle' && (
             <button onClick={handleUpload} className="btn-primary w-full justify-center py-3 text-sm">
               <AppIcon name="upload" className="h-4 w-4" />
-              {settingsSnapshot.upload_analysis_supported ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
+              {uploadAndAnalyze ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
             </button>
           )}
         </div>

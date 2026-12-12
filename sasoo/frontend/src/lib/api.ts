@@ -33,6 +33,9 @@ export interface Paper {
   artifacts_ready: boolean;
   backend_mode?: string;
   generation_supported?: boolean;
+  interactive_supported?: boolean;
+  chat_model?: string | null;
+  figure_model?: string | null;
   mutation_supported?: boolean;
   read_only?: boolean;
   /** OpenAlex primary_topic 소분야 ID. DOI가 없거나 조회하지 못한 논문은 null. */
@@ -122,8 +125,14 @@ export interface AnalysisStatus {
   total_tokens_in: number | null;
   total_tokens_out: number | null;
   runtime_state?: string;
+  interactive_supported?: boolean;
+  local_experiment_plan?: boolean;
   execution_id?: string | null;
   saved_visuals_supported?: boolean;
+  visualization_execution_id?: string | null;
+  synthesis_supported?: boolean;
+  retryable_stage?: StageCompletion['stage'] | null;
+  retry_stage?: StageCompletion['stage'] | null;
   analysis_core_status?: 'completed' | 'incomplete';
   completion_scope?: 'analysis_core' | null;
   usage_unknown?: boolean;
@@ -326,6 +335,7 @@ export interface Recipe {
 
 // Mermaid diagram types
 export interface MermaidDiagram {
+  run_token?: string | null;
   paper_id: number;
   mermaid_code: string;
   diagram_type: string;
@@ -370,6 +380,10 @@ export interface HtmlCheckResult {
 }
 
 export interface VisualizationPlan {
+  image_model?: string | null;
+  can_edit_html?: boolean;
+  can_generate_image?: boolean;
+  can_regenerate?: boolean;
   paper_id: number;
   items: VisualizationItem[];
   total_count: number;
@@ -424,7 +438,12 @@ export interface SynthesisResult {
 }
 
 // Settings types
+export type AgentOverrides = Record<string, Partial<Record<'visual' | 'recipe' | 'deep_dive', string>>>;
+
 export interface Settings {
+  settings_revision?: number;
+  credential_epochs?: Record<'openai' | 'gemini', number>;
+  agent_overrides?: AgentOverrides;
   backend_mode?: string;
   mutation_supported?: boolean;
   upload_analysis_supported?: boolean;
@@ -459,20 +478,24 @@ export interface Settings {
 }
 
 export interface ModelStats {
+  provider?: string;
   model: string;
   calls: number;
   cost_usd: number;
   /** Requests whose usage was never reported; cost_usd leaves them out. */
   unknown_cost_count?: number;
+  unknown_token_count?: number;
   tokens_in: number;
   tokens_out: number;
 }
 
 export interface CostSummary {
+  cost_basis?: string;
   monthly_costs: {
     month: string;
     total_usd: number | null;
     unknown_cost_count?: number;
+    unknown_token_count?: number;
     papers_analyzed: number;
     tokens_in: number;
     tokens_out: number;
@@ -485,6 +508,7 @@ export interface CostSummary {
     title: string;
     total_usd: number;
     unknown_cost_count?: number;
+    unknown_token_count?: number;
     tokens_in: number;
     tokens_out: number;
     phases: Record<string, number>;
@@ -494,16 +518,19 @@ export interface CostSummary {
     month: string;
     cost_usd: number | null;
     unknown_cost_count?: number;
+    unknown_token_count?: number;
     tokens_in: number | null;
     tokens_out: number | null;
     papers_analyzed: number;
   };
   totals: {
+    papers_analyzed?: number;
     total_papers: number;
     total_cost_usd: number | null;
     /** Known costs only: this many requests are not in total_cost_usd. */
     unknown_cost_count?: number;
-    avg_cost_per_paper: number;
+    unknown_token_count?: number;
+    avg_cost_per_paper: number | null;
     total_tokens_in: number | null;
     total_tokens_out: number | null;
   };
@@ -740,7 +767,20 @@ export async function runAnalysis(paperId: string): Promise<AnalysisStatus> {
   return request<AnalysisStatus>(`/analysis/${paperId}/run`, { method: 'POST' });
 }
 
-export async function getAnalysisReport(paperId: string): Promise<{ title: string; markdown: string }> {
+export async function retryAnalysisStage(paperId: string, stage: StageCompletion['stage'], executionId: string): Promise<void> {
+  await request(`/analysis/${paperId}/run`, {
+    method: 'POST', body: JSON.stringify({ stage, execution_id: executionId }),
+  });
+}
+
+export interface AnalysisReport {
+  paper_id: number;
+  title: string;
+  markdown: string;
+  generated_at: string;
+}
+
+export async function getAnalysisReport(paperId: string): Promise<AnalysisReport> {
   return request(`/analysis/${paperId}/report`);
 }
 
@@ -773,6 +813,16 @@ export async function getFigures(paperId: string): Promise<FigureListResponse> {
 
 export async function getTables(paperId: string): Promise<TableListResponse> {
   return request<TableListResponse>(`/analysis/${paperId}/tables`);
+}
+
+export async function cancelFigureExplanation(paperId: string, figureId: number): Promise<boolean> {
+  const result = await request<{ cancel_requested: boolean; paper_id: number; figure_id: number }>(
+    `/analysis/${paperId}/figures/${figureId}/explain/cancel`, { method: 'POST' },
+  );
+  if (result.paper_id !== Number(paperId) || result.figure_id !== figureId || typeof result.cancel_requested !== 'boolean') {
+    throw new ApiError(502, '그림 설명 취소 응답을 확인하지 못했어요.');
+  }
+  return result.cancel_requested;
 }
 
 const figureExplanationRequests = new Map<string, {
@@ -842,6 +892,19 @@ export async function getRecipe(paperId: string): Promise<Recipe> {
   return request<Recipe>(`/analysis/${paperId}/recipe`);
 }
 
+export async function getMermaid(paperId: string): Promise<MermaidDiagram> {
+  return request<MermaidDiagram>(`/analysis/${paperId}/mermaid`);
+}
+
+export async function generatePaperBanana(paperId: number, runToken: string): Promise<VisualizationItem> {
+  return request<VisualizationItem>(`/analysis/${paperId}/paperbanana`, {
+    method: 'POST',
+    body: JSON.stringify({
+      style: 'default', language: 'ko', include_recipe: true, include_figures: true, run_token: runToken,
+    }),
+  });
+}
+
 export interface MermaidRepairRequest {
   mermaid_code: string;
   error_message: string;
@@ -880,7 +943,7 @@ export async function reportHtmlCheck(
   paperId: string | number,
   vizId: number,
   body: {
-    run_id: number;
+    run_id: number | null;
     run_token: string | null;
     status: HtmlCheckResult['status'];
     issues: string[];
@@ -933,10 +996,11 @@ export interface ExperimentPlan {
   created_at?: string;
 }
 
-export async function getExperimentPlan(
-  paperId: string
-): Promise<ExperimentPlan> {
-  return request<ExperimentPlan>(`/analysis/${paperId}/experiment-plan`);
+export function getExperimentPlan(paperId: string): Promise<ExperimentPlan>;
+export function getExperimentPlan(paperId: string, optional: boolean): Promise<ExperimentPlan | null>;
+export async function getExperimentPlan(paperId: string, optional = false): Promise<ExperimentPlan | null> {
+  const query = optional ? '?optional=true' : '';
+  return request<ExperimentPlan | null>(`/analysis/${paperId}/experiment-plan${query}`);
 }
 
 export async function generateExperimentPlan(
@@ -1169,8 +1233,11 @@ export async function updateSettings(
   });
 }
 
-export async function getCostSummary(): Promise<CostSummary> {
-  return request<CostSummary>('/settings/cost');
+export type CostPeriod = { from: string; to: string };
+
+export async function getCostSummary(period?: CostPeriod): Promise<CostSummary> {
+  const query = period ? '?' + new URLSearchParams(period).toString() : '';
+  return request<CostSummary>('/settings/cost' + query);
 }
 
 // ---------------------------------------------------------------------------
@@ -1203,6 +1270,8 @@ export function getLibraryAssetUrl(assetPath: string | null | undefined): string
   if (!assetPath) return '';
 
   const normalized = assetPath.replace(/\\/g, '/');
+  // Static URLs already contain the backend's path encoding.
+  if (normalized.startsWith('/static/library/')) return getStaticUrl(normalized);
   const libraryIdx = normalized.indexOf('/library/');
   if (libraryIdx >= 0) {
     const relative = normalized.substring(libraryIdx + '/library/'.length);

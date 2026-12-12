@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { BarChart3, ChevronsDownUp, ChevronsUpDown, FileText, FolderDown, GitBranch, Loader2, RefreshCw, Sparkles, Target } from 'lucide-react';
 import type { Figure, MermaidDiagram, Recipe, SynthesisResult, VisualizationItem, VisualizationPlan } from '@/lib/api';
-import { runSynthesis } from '@/lib/api';
+import { generatePaperBanana, runSynthesis } from '@/lib/api';
 import { assignBlocks, pickReproRows } from '@/lib/synthesisBlocks';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
@@ -26,6 +26,8 @@ interface SynthesisViewProps {
   /** The full analysis is active, including synthesis and visualization. */
   analysisRunning: boolean;
   generationSupported?: boolean;
+  interactiveSupported?: boolean;
+  synthesisSupported?: boolean;
   onRefreshSynthesis?: () => Promise<void>;
   onOpenFigure: (anchor: string) => void;
   onOpenRecipe: () => void;
@@ -52,11 +54,14 @@ export function SynthesisView({
   recipe,
   analysisRunning,
   generationSupported = true,
+  interactiveSupported = false,
+  synthesisSupported = generationSupported,
   onRefreshSynthesis,
   onOpenFigure,
   onOpenRecipe,
 }: SynthesisViewProps) {
-  const actions = useVisualizationActions(visualizations);
+  const mode = generationSupported ? 'legacy' : interactiveSupported && !analysisRunning ? 'interactive' : 'readonly';
+  const actions = useVisualizationActions(visualizations, mode, onRefreshSynthesis);
   const [expandAll, setExpandAll] = useState(false);
   const [building, setBuilding] = useState(false);
   const [buildError, setBuildError] = useState('');
@@ -86,7 +91,7 @@ export function SynthesisView({
   );
 
   const build = useCallback(async () => {
-    if (!pid || !generationSupported) return;
+    if (!pid || !synthesisSupported || analysisRunning) return;
     setBuilding(true);
     setBuildError('');
     try {
@@ -97,7 +102,14 @@ export function SynthesisView({
     } finally {
       setBuilding(false);
     }
-  }, [pid, generationSupported, onRefreshSynthesis]);
+  }, [pid, synthesisSupported, analysisRunning, onRefreshSynthesis]);
+
+  const imageAction = mode === 'interactive' && visualizations?.can_generate_image && visualizations.run_token
+    && !items.some((item) => item.tool === 'paperbanana')
+    && pid && pid === visualizations.paper_id && onRefreshSynthesis ? (
+      <GenerateImage key={visualizations.run_token} paperId={pid} runToken={visualizations.run_token}
+        model={visualizations.image_model} refresh={onRefreshSynthesis} />
+    ) : null;
 
   const card = (item: VisualizationItem) => (
     <DiagramCard
@@ -108,8 +120,8 @@ export function SynthesisView({
       regenerating={!!actions.regeneratingIds[item.id]}
       regenerateError={actions.regenerateErrors[item.id]}
       onOpen={() => openItem(item)}
-      onRegenerate={pid && generationSupported ? () => actions.handleRegenerate(pid, item.id) : undefined}
-      onRepair={pid && generationSupported ? actions.makeRepairHandler(pid, item.id) : undefined}
+      onRegenerate={pid && actions.canRegenerate(item) ? () => actions.handleRegenerate(pid, item.id) : undefined}
+      onRepair={pid && actions.canRepair ? actions.makeRepairHandler(pid, item.id) : undefined}
       onHtmlCheck={pid ? (result) => void actions.handleHtmlCheck(pid, item, result) : undefined}
     />
   );
@@ -126,15 +138,16 @@ export function SynthesisView({
             <p className="mt-1 break-keep text-xs leading-relaxed text-fg-muted">{analysisRunning ? T.loading : T.createGuide}</p>
           </div>
           {!analysisRunning && (
-            <button className="btn-primary px-3 py-1.5 text-xs" disabled={building || !pid || !generationSupported} onClick={() => void build()}>
+            <button className="btn-primary px-3 py-1.5 text-xs" disabled={building || !pid || !synthesisSupported || analysisRunning} onClick={() => void build()}>
               {building ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
               {building ? T.loading : T.createTitle}
             </button>
           )}
         </div>
-        {!generationSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
+        {!synthesisSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
         {buildError && <p className="text-2xs text-danger">{buildError}</p>}
-        <VisualizationGallery visualizations={visualizations} legacyMermaid={legacyMermaid} loading={analysisRunning} />
+        {imageAction}
+        <VisualizationGallery actions={actions} visualizations={visualizations} legacyMermaid={legacyMermaid} loading={analysisRunning} />
       </div>
     );
   }
@@ -168,14 +181,14 @@ export function SynthesisView({
             {expandAll ? <ChevronsDownUp className="h-3 w-3" /> : <ChevronsUpDown className="h-3 w-3" />}
             {expandAll ? T.collapseAll : T.expandAll}
           </button>
-          <button className="btn-ghost text-2xs px-2 py-1" disabled={building || !pid || !generationSupported} onClick={() => setConfirmOpen(true)}>
+          <button className="btn-ghost text-2xs px-2 py-1" disabled={building || !pid || !synthesisSupported || analysisRunning} onClick={() => setConfirmOpen(true)}>
             <RefreshCw className={`h-3 w-3 ${building ? 'animate-spin' : ''}`} />
             {T.regenerateButton}
           </button>
         </div>
       </div>
       {actions.exportError && <p className="text-2xs text-danger">{actions.exportError}</p>}
-      {!generationSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
+      {!synthesisSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
       {buildError && <p className="text-2xs text-danger">{buildError}</p>}
 
       <BlockSection icon={<FileText className="h-4 w-4 text-accent" />} title={T.blockTitleSummary}>
@@ -193,6 +206,10 @@ export function SynthesisView({
         title={T.blockTitleMethod}
         meta={methodCount > 0 ? T.diagramCount(methodCount) : undefined}
       >
+        {imageAction}
+        {!items.length && legacyMermaid && (
+          <VisualizationGallery actions={actions} visualizations={visualizations} legacyMermaid={legacyMermaid} loading={analysisRunning} />
+        )}
         {blocks.concept ? card(blocks.concept) : diagramsPending ? <SkeletonCard /> : null}
         <EquationChain equations={synthesis.equations} expandAll={expandAll} />
         {blocks.method.map(card)}
@@ -220,7 +237,7 @@ export function SynthesisView({
           paperId={pid}
           onClose={() => setLightboxIndex(null)}
           onIndexChange={setLightboxIndex}
-          makeRepairHandler={generationSupported ? actions.makeRepairHandler : undefined}
+          makeRepairHandler={actions.canRepair ? actions.makeRepairHandler : undefined}
           onHtmlCheck={(item, result) => void actions.handleHtmlCheck(pid, item, result)}
         />
       )}
@@ -230,7 +247,8 @@ export function SynthesisView({
         <div className="mb-4 space-y-1 text-sm text-fg-muted">
           <p>{T.regenerateConfirmBody}</p>
           <p className="font-medium text-accent">
-            {synthesis.cost_usd ? T.regenerateCostLast(synthesis.cost_usd.toFixed(4)) : T.regenerateCostEstimate}
+            {!generationSupported ? '승인한 모델 호출 한도 안에서 실행해요. 이전 시각화는 유지돼요.'
+              : synthesis.cost_usd ? T.regenerateCostLast(synthesis.cost_usd.toFixed(4)) : T.regenerateCostEstimate}
           </p>
         </div>
         <div className="flex gap-2">
@@ -248,6 +266,39 @@ export function SynthesisView({
           </button>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+
+function GenerateImage({ paperId, runToken, model, refresh }: {
+  model?: string | null;
+  paperId: number;
+  runToken: string;
+  refresh: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  async function generate() {
+    if (busy || !window.confirm(`PaperBanana 이미지를 만들면 승인한 한도에서 ${model || '이미지 모델'}을 최대 1회 호출해요. 비용이 발생할 수 있어요. 계속할까요?`)) return;
+    setBusy(true);
+    setError(false);
+    try {
+      await generatePaperBanana(paperId, runToken);
+      await refresh();
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => void generate()}>
+        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+        {busy ? '이미지 생성 중' : 'PaperBanana 이미지 만들기'}
+      </button>
+      {error && <p role="alert" className="text-xs text-danger">이미지 생성 결과를 확인할 수 없어요. 다시 요청하기 전에 분석 결과를 새로고침해 주세요.</p>}
     </div>
   );
 }

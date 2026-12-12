@@ -12,6 +12,7 @@ import {
   type ArtifactStatus,
   type AnalysisResults,
   type AnalysisStatus,
+  type StageCompletion,
   type EvidenceAnchor,
   type FigureListResponse,
   type TableListResponse,
@@ -45,6 +46,7 @@ import { AppIcon } from '@/components/icons';
 import { SynthesisView } from './synthesis/SynthesisView';
 import ProgressTracker from './ProgressTracker';
 import AnalysisRuntimeDetails from './AnalysisRuntimeDetails';
+import Modal from './ui/Modal';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -62,8 +64,12 @@ interface AnalysisPanelProps {
   synthesis?: SynthesisResult | null;
   /** 종합 뷰 만들기와 다시 만들기 뒤 훅 상태를 다시 읽는다. */
   onRefreshSynthesis?: () => Promise<void>;
+  onRetryStage?: (stage: StageCompletion['stage']) => Promise<void>;
   isRunning: boolean;
   paperId?: string;
+  interactiveSupported?: boolean;
+  chatModel?: string | null;
+  figureModel?: string | null;
   onJumpToFigurePage?: (figure: Figure) => void;
   onJumpToTablePage?: (table: Table) => void;
   onJumpToEvidence?: (anchor: EvidenceAnchor) => void;
@@ -703,8 +709,12 @@ export default function AnalysisPanel({
   visualizations,
   synthesis,
   onRefreshSynthesis,
+  onRetryStage,
   isRunning,
   paperId,
+  interactiveSupported,
+  chatModel,
+  figureModel,
   onJumpToFigurePage,
   onJumpToTablePage,
   onJumpToEvidence,
@@ -738,6 +748,12 @@ export default function AnalysisPanel({
   }, [results?.deep_dive]);
   const extensions = deepDiveData ? readSummaryExtensions(deepDiveData) : null;
   const status = getSummaryDisplayStatus(backendStatus, deepDiveData);
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const canInteract = interactiveSupported ?? status?.interactive_supported ?? (status?.runtime_state === undefined);
+  const retry = status?.runtime_state && status.execution_id && onRetryStage && !isRunning
+    ? status.completion_checks?.find((check) => check.stage === status.retryable_stage
+      && ['error', 'missing', 'partial'].includes(check.status))
+    : undefined;
   const summaryCitations = useMemo<MarkdownCitationOptions | undefined>(() => {
     if (!onCitationClick) return undefined;
     const extractCitationNum = (label: string | null | undefined): number | null => {
@@ -903,7 +919,10 @@ export default function AnalysisPanel({
 
   const screeningSummary = buildPhaseSummary('screening', results, recipe, figureList, tableList, visualizations);
   const citationSummary = buildPhaseSummary('citation', results, recipe, figureList, tableList, visualizations);
-  const visualSummary = buildPhaseSummary('visual', results, recipe, figureList, tableList, visualizations);
+  const visualResults = status?.interactive_supported && results?.visual && figures && tables
+    ? { ...results, visual: { ...results.visual, extracted_figure_count: figureList.length, extracted_table_count: tableList.length } }
+    : results;
+  const visualSummary = buildPhaseSummary('visual', visualResults, recipe, figureList, tableList, visualizations);
   const recipeSummary = buildPhaseSummary('recipe', results, recipe, figureList, tableList, visualizations);
   const deepDiveSummary = buildPhaseSummary('deep_dive', results, recipe, figureList, tableList, visualizations);
   const recipeReady = getPhaseStatus('recipe') === 'completed' && Boolean(paperId);
@@ -973,7 +992,7 @@ export default function AnalysisPanel({
                     {workbenchStatus.displayStatusLabel}
                   </h3>
                   <span className="text-2xs text-fg-muted tabular-nums">
-                    {workbenchStatus.totalCount > 0 && `${workbenchStatus.completedCount}/${workbenchStatus.totalCount}`}
+                    {workbenchStatus.totalCount > 0 && `${Math.round(workbenchStatus.progressRatio * workbenchStatus.totalCount)}/${workbenchStatus.totalCount}`}
                   </span>
                 </div>
                 <div
@@ -1003,6 +1022,24 @@ export default function AnalysisPanel({
           </div>}
 
           <AnalysisRuntimeDetails status={status} results={results} />
+          {retry && status?.execution_id && (
+            <>
+              <button className="btn-ghost mt-1 px-2 py-1 text-xs" type="button"
+                onClick={() => setRetryId(status.execution_id ?? null)}>
+                {retry.label}만 다시 시도
+              </button>
+              <Modal open={retryId === status.execution_id} onClose={() => setRetryId(null)} title={`${retry.label} 재시도`}>
+                <p className="mb-4 text-sm text-fg-secondary">{retry.label} 단계만 실행해요. 성공한 다른 결과는 유지돼요. 모델 호출 비용이 발생할 수 있어요.</p>
+                <div className="flex gap-2">
+                  <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => {
+                    setRetryId(null);
+                    void onRetryStage?.(retry.stage);
+                  }}>다시 시도</button>
+                  <button type="button" className="btn-ghost flex-1 py-2 text-sm" onClick={() => setRetryId(null)}>취소</button>
+                </div>
+              </Modal>
+            </>
+          )}
 
           {Boolean(status?.completion_checks?.length) && (
             <details className="mt-2 rounded-surface border border-border/60 px-3 py-2 text-xs">
@@ -1106,7 +1143,7 @@ export default function AnalysisPanel({
                 citations={summaryCitations}
               />
             </div>
-            {paperId && results && <ReportExport paperId={paperId} supported={status?.runtime_state === undefined} />}
+            {paperId && results && <ReportExport key={paperId} paperId={paperId} supported={canInteract} />}
           </div>
 
         {activeTab === 'synthesis' && (
@@ -1121,6 +1158,8 @@ export default function AnalysisPanel({
               recipe={recipe}
               analysisRunning={isRunning}
               generationSupported={status?.runtime_state === undefined}
+              interactiveSupported={status?.interactive_supported === true}
+              synthesisSupported={status?.runtime_state === undefined || status?.synthesis_supported === true}
               onRefreshSynthesis={onRefreshSynthesis}
               onOpenFigure={openFigureFromSynthesis}
               onOpenRecipe={() => selectTab('recipe')}
@@ -1140,7 +1179,7 @@ export default function AnalysisPanel({
           <ReadingGuideTab
             key={paperId}
             paperId={paperId ?? null}
-            generationSupported={status?.runtime_state === undefined}
+            generationSupported={canInteract && chatModel !== null}
             onJumpToPage={onGuideJumpToPage}
             onSearchInPdf={onGuideSearchInPdf}
             sectionAnswers={extensions?.kind === 'current' ? extensions.sectionAnswers : undefined}
@@ -1149,7 +1188,7 @@ export default function AnalysisPanel({
         </div>
 
         <div hidden={activeTab !== 'terminology'} className="reading-panel-content">
-          <TerminologyTab key={paperId} paperId={paperId ?? null} generationSupported={status?.runtime_state === undefined} onSearchInPdf={onGuideSearchInPdf} />
+          <TerminologyTab key={paperId} paperId={paperId ?? null} generationSupported={canInteract && chatModel !== null} onSearchInPdf={onGuideSearchInPdf} />
         </div>
 
         {activeTab === 'figures' && (
@@ -1171,7 +1210,8 @@ export default function AnalysisPanel({
             <FigureGallery
               figures={figureList}
               paperId={paperId ?? ''}
-              generationSupported={status?.runtime_state === undefined}
+              generationSupported={canInteract && figureModel !== null}
+              cancelSupported={(interactiveSupported ?? status?.interactive_supported) === true}
               loading={getPhaseStatus('visual') === 'running'}
               visualState={figures?.visual_state}
               visualError={figures?.visual_error}
@@ -1238,10 +1278,10 @@ export default function AnalysisPanel({
                 <AppIcon name="experiment" className="h-4 w-4 text-accent" />
                 <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
               </div>
-              {status?.runtime_state !== undefined ? (
+              {status?.runtime_state !== undefined && !status.local_experiment_plan ? (
                 <p className="text-sm text-fg-muted">Unsupported: 이 실행 모드에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
               ) : recipeReady && paperId ? (
-                <ExperimentPlanTab paperId={paperId} recipeAvailable={recipeReady} />
+                <ExperimentPlanTab key={paperId} paperId={paperId} recipeAvailable={recipeReady} localRecipe={status?.local_experiment_plan} />
               ) : (
                 <ContentState
                   icon={(props) => <AppIcon name="experiment" {...props} />}

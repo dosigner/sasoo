@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { chatWithAgent, generateFigureExplanation } from './api';
+import { cancelFigureExplanation, chatWithAgent, generateFigureExplanation, getLibraryAssetUrl } from './api';
 
 const result = {
   paper_id: 7, figure_id: 1, figure_num: 'Figure 1', caption: 'Caption',
@@ -93,4 +93,23 @@ it('keeps chat token and done callbacks working through the shared SSE reader', 
   await chatWithAgent('7', '질문', [], token, done);
   expect(token).toHaveBeenCalledWith('채팅 답변');
   expect(done).toHaveBeenCalledWith({ tokens_in: 10, tokens_out: 5, cost_usd: 0.1 });
+});
+
+it('checks the paper and figure on a cancellation acknowledgement', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({ paper_id: 7, figure_id: 1, cancel_requested: true }))
+    .mockResolvedValueOnce(Response.json({ paper_id: 8, figure_id: 1, cancel_requested: true }));
+  vi.stubGlobal('fetch', fetch);
+  await expect(cancelFigureExplanation('7', 1)).resolves.toBe(true);
+  expect(fetch).toHaveBeenCalledWith('/api/analysis/7/figures/1/explain/cancel', expect.objectContaining({ method: 'POST' }));
+  await expect(cancelFigureExplanation('7', 1)).rejects.toThrow('취소 응답');
+});
+
+it('keeps encoded Rust asset URLs intact and signs the decoded path once', () => {
+  const getBackendAssetToken = vi.fn().mockReturnValue('fixture');
+  vi.stubGlobal('window', { location: { protocol: 'http:', origin: 'http://localhost' }, electronAPI: { getBackendAssetToken } });
+  const url = '/static/library/paper%201/figures/embedded%2D1%2Epng';
+  expect(getLibraryAssetUrl(url)).toBe(url + '?sasoo_asset_token=fixture');
+  expect(getBackendAssetToken).toHaveBeenCalledWith('/static/library/paper 1/figures/embedded-1.png');
+  expect(getLibraryAssetUrl('/tmp/library/paper 1/chart.png')).toBe('/static/library/paper%201/chart.png?sasoo_asset_token=fixture');
 });

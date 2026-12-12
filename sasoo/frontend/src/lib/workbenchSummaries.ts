@@ -677,7 +677,12 @@ export function buildAnalysisConfirmCopy({
   const hasHistory = Boolean(costSummary && costSummary.per_paper_costs.length > 0);
   const costLine = !costSummary
     ? null
-    : hasHistory
+    : costSummary.totals.total_cost_usd === null
+      || (costSummary.totals.unknown_cost_count ?? 0) > 0
+      || costSummary.per_paper_costs.some((paper) => (paper.unknown_cost_count ?? 0) > 0)
+      || (hasHistory && costSummary.totals.avg_cost_per_paper === null)
+    ? '비용 Unknown. 확인되지 않은 요청이 있어 평균과 최대 비용을 계산할 수 없어요.'
+    : hasHistory && costSummary.totals.avg_cost_per_paper !== null
       ? S.workbench.analysisConfirm.costMeasured(
           costSummary.totals.avg_cost_per_paper.toFixed(3),
           Math.max(...costSummary.per_paper_costs.map((p) => p.total_usd)).toFixed(3),

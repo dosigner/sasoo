@@ -4,10 +4,13 @@ import {
   Loader2,
 } from 'lucide-react';
 import {
+  ApiError,
+  type AgentOverrides,
   getSettings,
   updateSettings,
   type Settings as SettingsType,
 } from '@/lib/api';
+import { AgentPrompts } from '@/components/settings/AgentPrompts';
 import CostDashboard from '@/components/CostDashboard';
 import { useToast } from '@/components/Toast';
 import { ProviderCards, type Provider } from '@/components/settings/ProviderCards';
@@ -61,6 +64,11 @@ export default function Settings() {
   // Form state
   const [geminiKey, setGeminiKey] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
+  const [deleteOpenai, setDeleteOpenai] = useState(false);
+  const [deleteGemini, setDeleteGemini] = useState(false);
+  const [overrides, setOverrides] = useState<AgentOverrides>({});
+  const [conflict, setConflict] = useState(false);
+  const nativeSettings = baselineSettings.settings_revision !== undefined;
   const [libraryPath, setLibraryPath] = useState('');
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? 'light');
   const [autoAnalyze, setAutoAnalyze] = useState(false);
@@ -83,6 +91,10 @@ export default function Settings() {
   const openaiInputRef = useRef<HTMLInputElement | null>(null);
 
   const clearApiKeyInputs = useCallback(() => {
+    setDeleteOpenai(false);
+    setDeleteGemini(false);
+    setShowOpenaiKey(false);
+    setShowGeminiKey(false);
     setGeminiKey('');
     if (geminiInputRef.current) geminiInputRef.current.value = '';
     setOpenaiKey('');
@@ -90,6 +102,7 @@ export default function Settings() {
   }, []);
 
   const applySettingsToForm = useCallback((data: SettingsType) => {
+    setOverrides(data.agent_overrides ?? {});
     setLibraryPath(data.library_path || '');
     // Theme is already initialized from localStorage (the live, instantly-applied
     // preference) and kept in sync by the effect below. Only fall back to the
@@ -105,7 +118,7 @@ export default function Settings() {
       (data.extraction_pipeline_version || 'resolver_v1') as 'resolver_v1'
     );
     setPdfVisualEngine((data.pdf_visual_engine || 'gemini') as 'gemini' | 'odl');
-    setAiProvider((data.ai_provider || 'openai') as Provider);
+    setAiProvider((data.active_provider || data.ai_provider || 'openai') as Provider);
     setImageQuality((data.image_quality || 'high') as 'low' | 'medium' | 'high');
   }, []);
 
@@ -116,6 +129,7 @@ export default function Settings() {
     let cancelled = false;
     setLoading(true);
     setLoadFailed(false);
+    setConflict(false);
     setError(null);
 
     async function loadSettings() {
@@ -177,6 +191,8 @@ export default function Settings() {
     try {
       // Only include API keys if user actually typed new ones
       const payload: Partial<SettingsType> = {
+        settings_revision: baselineSettings.settings_revision,
+        credential_epochs: baselineSettings.credential_epochs,
         library_path: libraryPath,
         theme,
         auto_analyze: autoAnalyze,
@@ -191,6 +207,11 @@ export default function Settings() {
       if (geminiKey.trim()) payload.gemini_api_key = geminiKey.trim();
       if (openaiKey.trim()) payload.openai_api_key = openaiKey.trim();
 
+      if (deleteOpenai) payload.openai_api_key = '';
+      if (deleteGemini) payload.gemini_api_key = '';
+      if (overrides !== baselineSettings.agent_overrides && baselineSettings.agent_overrides) {
+        payload.agent_overrides = overrides;
+      }
       const updated = await updateSettings(payload);
       setBaselineSettings(updated);
       applySettingsToForm(updated);
@@ -215,13 +236,14 @@ export default function Settings() {
         toast.info(S.settings.aiProviderSwitched(label));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : S.settings.saveFailed);
-      if (err instanceof Error) console.warn('[settings] save error:', err.message);
+      const stale = err instanceof ApiError && err.status === 409;
+      setConflict(stale);
+      setError(stale ? '설정이 변경됐어요. 최신 설정을 불러온 뒤 다시 편집하세요.' : S.settings.saveFailed);
       toast.error(S.toast.settingsFailed);
     } finally {
       setSaving(false);
     }
-  }, [baselineSettings.mutation_supported, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, pdfVisualEngine, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
+  }, [baselineSettings, deleteOpenai, deleteGemini, overrides, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, pdfVisualEngine, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
 
   const handleBrowseDirectory = useCallback(async () => {
     if (!window.electronAPI?.openDirectory) {
@@ -260,16 +282,19 @@ export default function Settings() {
 
   const handleDiscard = useCallback(() => {
     clearApiKeyInputs();
+    setError(null);
+    if (conflict) setLoadAttempt((attempt) => attempt + 1);
+    setOverrides(baselineSettings.agent_overrides ?? {});
     setLibraryPath(baselineSettings.library_path || '');
     setTheme((baselineSettings.theme || 'light') as 'dark' | 'light');
     setAutoAnalyze(baselineSettings.auto_analyze ?? false);
     setPdfParserMode((baselineSettings.pdf_parser_mode || 'java') as 'java');
     setExtractionPipelineVersion((baselineSettings.extraction_pipeline_version || 'resolver_v1') as 'resolver_v1');
     setPdfVisualEngine((baselineSettings.pdf_visual_engine || 'gemini') as 'gemini' | 'odl');
-    setAiProvider((baselineSettings.ai_provider || 'openai') as Provider);
+    setAiProvider((baselineSettings.active_provider || baselineSettings.ai_provider || 'openai') as Provider);
     setImageQuality((baselineSettings.image_quality || 'high') as 'low' | 'medium' | 'high');
     setSaved(false);
-  }, [baselineSettings, clearApiKeyInputs]);
+  }, [baselineSettings, clearApiKeyInputs, conflict]);
 
   // -----------------------------------------------------------------------
   // Check for unsaved changes
@@ -279,9 +304,10 @@ export default function Settings() {
   //
   // image_provider는 세지 않는다 — ai_provider의 미러라 백엔드가 함께 갱신한다.
   const changedFields = baselineSettings.mutation_supported === false ? 0 : [
-    geminiKey.trim() !== '',
-    openaiKey.trim() !== '',
-    aiProvider !== (baselineSettings.ai_provider || 'openai'),
+    deleteGemini || geminiKey.trim() !== '',
+    deleteOpenai || openaiKey.trim() !== '',
+    JSON.stringify(overrides) !== JSON.stringify(baselineSettings.agent_overrides ?? {}),
+    aiProvider !== (baselineSettings.active_provider || baselineSettings.ai_provider || 'openai'),
     libraryPath !== (baselineSettings.library_path || ''),
     theme !== (baselineSettings.theme || 'light'),
     autoAnalyze !== (baselineSettings.auto_analyze ?? false),
@@ -359,6 +385,7 @@ export default function Settings() {
         <div className="mb-4 archive-inline-status archive-inline-status-error">
           <AppIcon name="warning" className="w-4 h-4 shrink-0" />
           {error}
+          {conflict && <button type="button" className="btn-ghost" onClick={handleDiscard}>변경 취소 후 다시 불러오기</button>}
         </div>
       )}
 
@@ -375,7 +402,7 @@ export default function Settings() {
         {baselineSettings.mutation_supported === false && (
           <p className="archive-inline-status archive-inline-status-warning" role="status">Unsupported: 격리 Rust 실행에서는 공급사, API key, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
         )}
-        <fieldset disabled={baselineSettings.mutation_supported === false} className="space-y-4">
+        <fieldset disabled={saving || baselineSettings.mutation_supported === false} className="space-y-4">
         {/* 1. AI 공급사 — 이 페이지의 최상위 결정. 공급사 카드 + 두 키를
             한자리에 모은다. 이전에는 OpenAI 키가 "이미지 생성" 섹션에 있어
             Gemini 키와 따로 놀았다. */}
@@ -423,6 +450,7 @@ export default function Settings() {
               <div className="relative">
                 <input
                   id="settings-openai-key"
+                  disabled={deleteOpenai}
                   ref={openaiInputRef}
                   type={showOpenaiKey ? 'text' : 'password'}
                   value={openaiKey}
@@ -449,6 +477,15 @@ export default function Settings() {
                   )}
                 </button>
               </div>
+              {nativeSettings && (openaiKeyStatus || openaiKeyUnreadable) && (
+                <label className="mt-2 flex items-center gap-2 text-xs text-danger-fg">
+                  <input type="checkbox" checked={deleteOpenai} onChange={(event) => {
+                    setDeleteOpenai(event.target.checked);
+                    setOpenaiKey('');
+                  }} />
+                  저장할 때 OpenAI 키 삭제
+                </label>
+              )}
               <p className="text-2xs text-fg-muted mt-1">
                 {S.settings.openaiHelp}{' '}
                 <a
@@ -491,6 +528,7 @@ export default function Settings() {
               <div className="relative">
                 <input
                   id="settings-gemini-key"
+                  disabled={deleteGemini}
                   ref={geminiInputRef}
                   type={showGeminiKey ? 'text' : 'password'}
                   value={geminiKey}
@@ -517,6 +555,15 @@ export default function Settings() {
                   )}
                 </button>
               </div>
+              {nativeSettings && (geminiKeyStatus || geminiKeyUnreadable) && (
+                <label className="mt-2 flex items-center gap-2 text-xs text-danger-fg">
+                  <input type="checkbox" checked={deleteGemini} onChange={(event) => {
+                    setDeleteGemini(event.target.checked);
+                    setGeminiKey('');
+                  }} />
+                  저장할 때 Gemini 키 삭제
+                </label>
+              )}
               <p className="text-2xs text-fg-muted mt-1">
                 {S.settings.geminiHelp}{' '}
                 <a
@@ -532,6 +579,10 @@ export default function Settings() {
             </SettingRow>
           </div>
         </SettingSection>
+
+        {baselineSettings.agent_overrides && (
+          <AgentPrompts value={overrides} onChange={setOverrides} />
+        )}
 
         {/* 2. 분석 */}
         <SettingSection
@@ -556,7 +607,7 @@ export default function Settings() {
             label={S.settings.imageProvider}
           >
             <span className="text-sm text-fg-secondary">
-              {S.settings.imageProviderOpenai}
+              {aiProvider === 'openai' ? S.settings.aiProviderOpenAI : S.settings.aiProviderGemini}
             </span>
           </SettingRow>
 
@@ -590,6 +641,7 @@ export default function Settings() {
           <SettingRow full label={S.settings.libraryPath} labelFor="settings-library-path">
             <div className="flex flex-wrap gap-2">
               <input
+                readOnly={nativeSettings}
                 id="settings-library-path"
                 type="text"
                 value={libraryPath}
@@ -599,6 +651,7 @@ export default function Settings() {
               />
               <button
                 type="button"
+                disabled={nativeSettings}
                 onClick={handleBrowseDirectory}
                 className="btn-ghost px-3 shrink-0"
                 title={S.settings.browseFolder}
@@ -621,7 +674,7 @@ export default function Settings() {
               </button>
             </div>
             <p className="text-2xs text-fg-muted mt-1">
-              {S.settings.libraryPathHelp}
+              {nativeSettings ? '개발 모드에서는 격리된 보관함 경로를 사용해요.' : S.settings.libraryPathHelp}
             </p>
           </SettingRow>
         </SettingSection>
@@ -650,7 +703,7 @@ export default function Settings() {
             title={S.settings.usageCosts}
             description={S.settings.usageCostsDesc}
           >
-            <CostDashboard />
+            <CostDashboard enablePeriodFilter={nativeSettings} />
           </SettingSection>
         </div>
       </div>

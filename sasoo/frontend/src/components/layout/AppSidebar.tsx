@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import { NavLink } from 'react-router';
 import { Sun, Moon } from 'lucide-react';
 import { S } from '@/lib/strings';
-import { updateSettings } from '@/lib/api';
+import { getSettings, updateSettings } from '@/lib/api';
 import { applyTheme, readStoredTheme, type Theme } from '@/lib/theme';
 import appIcon32 from '@/assets/brand/app-icon-32.svg';
 import { AppIcon, type AppIconName } from '@/components/icons';
@@ -48,14 +48,16 @@ export default function AppSidebar() {
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? 'light');
 
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => {
-      const next: Theme = prev === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
-      // 백엔드에도 동기화 (App.tsx는 localStorage를 우선하지만 신규 세션 대비)
-      updateSettings({ theme: next }).catch(() => {});
-      return next;
-    });
-  }, []);
+    const next: Theme = theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    setTheme(next);
+    // Do not overwrite a newer preference while waiting for the server.
+    getSettings().then(({ mutation_supported, settings_revision, credential_epochs }) => {
+      if (mutation_supported !== false && readStoredTheme() === next) {
+        return updateSettings({ theme: next, settings_revision, credential_epochs });
+      }
+    }).catch(() => {});
+  }, [theme]);
 
   return (
     <aside
