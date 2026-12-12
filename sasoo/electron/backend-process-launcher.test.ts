@@ -104,3 +104,35 @@ describe('backend process launcher', () => {
     }
   });
 });
+
+describe('internal binary isolation', () => {
+  const config = {
+    backendPath: '/tmp/backend', port: 8765, isDev: false, pythonPath: '',
+    internalMode: true, rustRoot: '/tmp/runtime', rustBinary: '/tmp/bin/sasoo-backend',
+  };
+  const credentials = { apiToken: 'test', shutdownToken: 'test-stop' };
+
+  it('starts only an explicitly selected internal Rust server in a package', () => {
+    vi.mocked(spawn).mockReturnValue(new ChildProcess());
+    expect(() => launchBackendProcess({ ...config, internalMode: false, backendMode: 'rust' }, credentials)).toThrow();
+    expect(() => launchBackendProcess({ ...config, backendMode: 'rust-synthetic' }, credentials)).toThrow();
+    launchBackendProcess({ ...config, backendMode: 'rust' }, credentials);
+    const [program, , options] = vi.mocked(spawn).mock.calls.at(-1)!;
+    expect(program).toBe(config.rustBinary);
+    expect(options?.env).toMatchObject({
+      SASOO_ELECTRON_PARENT: '1', SASOO_RUST_DEV_RUNTIME: '1',
+      SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
+    });
+  });
+
+  it('pins Python to the same isolated library even in development', () => {
+    vi.mocked(spawn).mockReturnValue(new ChildProcess());
+    launchBackendProcess({ ...config, isDev: true, backendMode: 'python' }, credentials);
+    const [, , options] = vi.mocked(spawn).mock.calls.at(-1)!;
+    expect(options?.env).toMatchObject({
+      SASOO_ENV: 'production', SASOO_APP_DATA_ROOT: config.rustRoot,
+      PYTHON_DOTENV_DISABLED: '1', HOME: config.rustRoot,
+    });
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_DEV_RUNTIME');
+  });
+});

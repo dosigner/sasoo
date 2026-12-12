@@ -10,6 +10,7 @@ export interface PythonManagerConfig {
   port: number;
   isDev: boolean;
   backendMode?: 'python' | 'rust' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  internalMode?: boolean;
   rustRoot?: string;
   rustBinary?: string;
   pythonPath?: string;
@@ -43,6 +44,7 @@ export class PythonManager {
     this.config = {
       pythonPath: '',
       backendMode: 'python',
+      internalMode: false,
       rustRoot: '',
       rustBinary: '',
       maxRestartAttempts: 5,

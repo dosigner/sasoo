@@ -1,0 +1,67 @@
+import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { promisify } from 'node:util';
+
+export const rustRecovery = 'Rust 서버를 시작하지 못했습니다. 자동으로 다른 서버를 실행하지 않았습니다. 같은 격리 폴더를 지정하고 SASOO_BACKEND=python으로 다시 실행해 주세요.';
+
+export function internalBackend(
+  env: NodeJS.ProcessEnv, isDev: boolean, internalBuild: boolean,
+): 'rust' | 'python' | undefined {
+  if (!internalBuild) {
+    if (!isDev) return;
+    const legacyDev = env.SASOO_DEV_BACKEND !== undefined;
+    if (env.SASOO_BACKEND === undefined && (legacyDev || !env.SASOO_RUST_ISOLATED_ROOT)) return;
+  }
+  if (env.SASOO_DEV_BACKEND !== undefined) {
+    throw new Error('SASOO_DEV_BACKEND 설정을 해제한 뒤 다시 실행해 주세요.');
+  }
+  const choice = env.SASOO_BACKEND ?? 'python';
+  if (choice !== 'rust' && choice !== 'python') {
+    throw new Error('SASOO_BACKEND에는 rust 또는 python을 지정해 주세요.');
+  }
+  return choice;
+}
+
+export function internalRoot(candidate: string | undefined): string {
+  if (!candidate || !path.isAbsolute(candidate) || !fs.lstatSync(candidate).isDirectory()) {
+    throw new Error('SASOO_RUST_ISOLATED_ROOT에 격리 폴더의 절대 경로를 지정해 주세요.');
+  }
+  const root = fs.realpathSync(candidate);
+  for (const [name, expected] of [
+    ['.sasoo-rust-development', 'isolated-replay-v1\n'],
+    ['.sasoo-rust-isolated-fixture', 'synthetic-only\n'],
+  ]) {
+    const file = path.join(root, name);
+    if (!fs.lstatSync(file).isFile() || fs.readFileSync(file, 'utf8') !== expected) {
+      throw new Error('격리 폴더의 개발용 표시 파일을 확인해 주세요.');
+    }
+  }
+  for (const name of ['sasoo.db', 'sasoo.db-wal', 'sasoo.db-shm', 'sasoo.db-journal', 'library', '.electron-profile']) {
+    const stat = fs.lstatSync(path.join(root, name), { throwIfNoEntry: false });
+    if (stat && (name.startsWith('sasoo.db') ? !stat.isFile() || stat.nlink !== 1 : !stat.isDirectory())) {
+      throw new Error('격리 폴더에 연결된 파일 또는 잘못된 경로가 있습니다.');
+    }
+  }
+  return root;
+}
+
+export function isolatedEnvironment(root: string): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot,
+    TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP, TMP: process.env.TMP,
+    LANG: process.env.LANG, HOME: root, USERPROFILE: root,
+    SASOO_ENV: 'development', SASOO_RUST_ISOLATED_ROOT: root,
+  };
+}
+
+export async function preparePythonRollback(binary: string, root: string): Promise<void> {
+  if (!fs.existsSync(path.join(root, 'sasoo.db'))) return;
+  try {
+    await promisify(execFile)(binary, ['--prepare-python-rollback'], {
+      cwd: root, env: isolatedEnvironment(root), windowsHide: true, timeout: 120_000,
+    });
+  } catch {
+    throw new Error('Python 복귀 전 백업 또는 호환성 검사를 완료하지 못했습니다. 실행 중인 서버, 복사본의 라이브러리 경로와 디스크 공간을 확인해 주세요.');
+  }
+}
