@@ -424,6 +424,18 @@ async fn development_upload_completes_and_survives_normal_restart() {
             )
             .unwrap();
         assert_eq!(count, 7);
+        let raw: String = db
+            .query_row(
+                "SELECT result FROM analysis_results WHERE paper_id=?1 AND phase='visualization'",
+                [id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let exported: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(exported["planned_items"].as_array().unwrap().len(), 4);
+        let image_path = Path::new(exported["items"][1]["image_path"].as_str().unwrap());
+        assert!(image_path.starts_with(root_path.join("library")));
+        assert_eq!(fs::read(image_path).unwrap(), FIXTURE_PNG);
         assert_eq!(
             serde_json::from_str::<Value>(&summary).unwrap(),
             before["current_results"]["synthesis"]

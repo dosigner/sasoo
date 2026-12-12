@@ -26,7 +26,7 @@ pub(super) fn publish_for_python(db: &Db) -> Result<()> {
         {
             let mut select = tx.prepare(
                 "SELECT l.paper_id, substr(l.resource_key,10), l.version_id, v.relative_path,
-                        v.artifact_sha256, v.created_at_ms, v.execution_id
+                        v.artifact_sha256, v.created_at_ms, v.execution_id, p.folder_name
                  FROM runtime_latest l JOIN papers p ON p.id=l.paper_id
                  LEFT JOIN runtime_artifact_versions v ON v.version_id=l.version_id AND
                     v.paper_id=l.paper_id AND v.resource_key=l.resource_key AND v.state='ready'
@@ -56,6 +56,8 @@ pub(super) fn publish_for_python(db: &Db) -> Result<()> {
                     let mut value = value;
                     let token: String = record.get(6).map_err(db_sql_error)?;
                     crate::http::visuals::apply_edits(&tx, crate::types::PaperId(paper), &token, &mut value)?;
+                    let folder: String = record.get(7).map_err(db_sql_error)?;
+                    export_visuals(root.parent().ok_or_else(invalid)?, &folder, &token, &mut value)?;
                     value
                 } else { value };
                 let result = value.to_string();
@@ -72,4 +74,56 @@ pub(super) fn publish_for_python(db: &Db) -> Result<()> {
         }
         tx.commit().map_err(db_sql_error)
     })
+}
+
+#[cfg(feature = "pdf-xberg-native")]
+fn export_visuals(
+    root: &std::path::Path,
+    folder: &str,
+    token: &str,
+    plan: &mut Value,
+) -> Result<()> {
+    use crate::{pdf::artifacts, runtime::synthetic_server::child_dir};
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde_json::json;
+    use std::fs;
+
+    artifacts::component(folder)?;
+    let items = plan["items"].as_array_mut().ok_or_else(invalid)?;
+    let mut planned = Vec::with_capacity(items.len());
+    for item in items {
+        let id = item["id"].as_i64().ok_or_else(invalid)?;
+        let tool = item["tool"].as_str().ok_or_else(invalid)?;
+        planned.push(json!({"id":id,"tool":tool}));
+        if tool != "paperbanana" || item["status"] != "completed" {
+            continue;
+        }
+        let encoded = item["image_url"]
+            .as_str()
+            .and_then(|url| url.strip_prefix("data:image/png;base64,"))
+            .ok_or_else(invalid)?;
+        crate::analysis::visualization::validate_png(encoded)?;
+        let bytes = STANDARD.decode(encoded).map_err(|_| invalid())?;
+        let library = child_dir(root, "library", false)?;
+        let paper = child_dir(&library, folder, false)?;
+        let images = child_dir(&paper, "paperbanana", true)?;
+        let name = format!("rust-{:x}.png", Sha256::digest(&bytes));
+        let path = images.join(&name);
+        if path.try_exists()? {
+            if artifacts::read_bounded(&path, bytes.len() as u64)? != bytes {
+                return Err(invalid());
+            }
+        } else {
+            // A crash can leave a private staging file, never a partially written public PNG.
+            let tmp = images.join(format!(".{}.tmp", Uuid::new_v4()));
+            artifacts::write_new(&tmp, &bytes)?;
+            fs::rename(tmp, &path)?;
+            super::durability::sync_directory(&images)?;
+        }
+        item["image_path"] = json!(path);
+        item["image_url"] = json!(format!("/static/library/{folder}/paperbanana/{name}"));
+    }
+    plan["planned_items"] = json!(planned);
+    plan["run_token"] = json!(token);
+    Ok(())
 }
