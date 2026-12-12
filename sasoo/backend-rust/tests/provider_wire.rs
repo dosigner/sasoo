@@ -393,3 +393,43 @@ fn hydrogen_effort_preserves_caps_and_uses_reported_cache() {
         "0.00049650".parse::<rust_decimal::Decimal>().unwrap()
     );
 }
+
+#[tokio::test]
+async fn gemini_never_forwards_pdf_to_a_sibling_upload_route() {
+    let path = fixture_dir().join("tiny.pdf");
+    for suffix in [
+        "/other",
+        "?upload_id=fixture#fragment",
+        "-other?upload_id=fixture",
+    ] {
+        let transport = Replay {
+            responses: Mutex::new(vec![HttpResponse {
+                status: 200,
+                headers: vec![(
+                    "x-goog-upload-url".into(),
+                    format!("{}{suffix}", gemini::UPLOAD_URL),
+                )],
+                body: vec![],
+            }]),
+            seen: Mutex::new(vec![]),
+        };
+        assert!(
+            gemini::upload_pdf(
+                &path,
+                &sha(&path),
+                &transport,
+                &SecretString::from("fixture")
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(transport.seen.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn hydrogen_usage_cannot_wrap_to_a_lower_cost() {
+    let body = br#"{"status":"completed","usage":{"total_input_tokens":5,"total_output_tokens":18446744073709551615,"total_thought_tokens":1}}"#;
+    let outcome = gemini::parse_response(gemini::HYDROGEN, 200, body, 1);
+    assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
+}

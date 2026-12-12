@@ -1,4 +1,4 @@
-//! Isolated development server with native uploads and offline provider replay.
+//! Isolated development server with native uploads and opt-in, PDF-bound provider access.
 use super::calculator_live::{self, Approval};
 use super::synthetic_server::{FixtureSource, child_dir, open_queue, read_file, read_fixture};
 use crate::{
@@ -70,11 +70,21 @@ pub fn open(
         )?;
         migrate_owned_db(&db, &backup)?;
     }
+    crate::storage::discussion::ensure_discussion_context(&db)?;
     let prepare_pdf = pdf.clone();
     let credential_db = db.clone();
     let approval_root = root.clone();
     let source: FixtureSource = Arc::new(move |paper| {
         let (path, receipt, document) = prepare_pdf.analysis_source(paper)?;
+        if let Some(live) = super::live_analysis::prepare(
+            &credential_db,
+            &approval_root,
+            &path,
+            &receipt,
+            &document,
+        )? {
+            return Ok(Arc::new(live));
+        }
         let dir =
             child_dir(&cassettes, &receipt.source_sha256, false).map_err(|error| match error {
                 SasooError::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound => {
@@ -191,7 +201,11 @@ pub fn open(
         let fixture = prepare_source(paper)?;
         let version = fixture.extraction_version.clone();
         let sha = fixture.config.snapshot().pdf_identity.source_sha256;
-        let refs = fixture.config.snapshot().secret_refs.clone();
+        let refs = if fixture.live_manifest().is_some() {
+            Vec::new()
+        } else {
+            fixture.config.snapshot().secret_refs.clone()
+        };
         prepare_db.blocking_call(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
             let current: String = tx.query_row("SELECT version FROM pdf_candidate_current WHERE paper_id=?1", [paper.0], |r| r.get(0)).map_err(db_sql_error)?;

@@ -44,7 +44,7 @@ pub(super) fn extract(
     input: &PdfInput,
     options: &PdfOptions,
     cancel: &CancellationToken,
-) -> Result<DocumentArtifact> {
+) -> Result<super::enrichment::NativeDocument> {
     if options != &native_options() {
         return Err(SasooError::Conflict(
             "Native PDF engine, revision, profile and options must match native_options()".into(),
@@ -114,12 +114,17 @@ pub(super) fn extract(
             ),
         ],
     };
-    // shortcut: this profile returns only page text, add layout evidence after the PDF quality gate.
+    // Selection coordinates are supplemental and never change the text blocks.
     let conversion = ConversionOptions {
         extract_tables: false,
         ..Default::default()
     };
     let mut total_text_bytes = 0;
+    let mut words = Vec::new();
+    let mut images = Vec::new();
+    let mut image_budget = 16 * 1024 * 1024;
+    let mut metadata = None;
+    let mut word_budget = 200_000usize;
     for index in 0..count {
         check_cancel(cancel)?;
         let page_index0 = index as u32;
@@ -171,6 +176,21 @@ pub(super) fn extract(
                 ))
             })?;
         check_cancel(cancel)?;
+        if index == 0 {
+            metadata = Some(super::enrichment::metadata(&pdf, &text));
+        }
+        let mut boxes = if word_budget > 0 && !text.trim().is_empty() {
+            super::enrichment::words(&pdf, index, &page)
+        } else {
+            Vec::new()
+        };
+        if boxes.len() > word_budget {
+            boxes.clear();
+            word_budget = 0;
+        }
+        word_budget -= boxes.len();
+        words.push(boxes);
+        super::enrichment::extract_images(&pdf, index, &text, &mut images, &mut image_budget);
         total_text_bytes += text.len();
         if total_text_bytes > MAX_TEXT_BYTES {
             return Err(invalid("Native PDF text exceeds the 64 MiB profile limit"));
@@ -203,7 +223,12 @@ pub(super) fn extract(
     }
     check_cancel(cancel)?;
     artifact.validate()?;
-    Ok(artifact)
+    Ok(super::enrichment::NativeDocument {
+        document: artifact,
+        metadata,
+        words,
+        images,
+    })
 }
 
 fn number(value: &Object) -> Result<f64> {
@@ -254,6 +279,9 @@ fn invalid(message: &str) -> SasooError {
 }
 
 fn engine_error(error: xberg_native_pdf::Error) -> SasooError {
+    if matches!(error, xberg_native_pdf::Error::EncryptedPdf) {
+        return SasooError::Unsupported("Encrypted PDFs require an unlocked copy".into());
+    }
     invalid(&format!("Native PDF parser failed: {error}"))
 }
 

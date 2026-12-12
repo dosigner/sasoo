@@ -17,6 +17,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
 
+pub const IMAGES_URL: &str = "https://api.openai.com/v1/images/generations";
 pub const RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
 const MAX_PDF_BYTES: u64 = 50_000_000;
 

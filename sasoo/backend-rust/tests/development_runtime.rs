@@ -259,7 +259,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (server, base) = start(&root_path, &http).await;
     let operation = uuid::Uuid::new_v4().to_string();
     let mut body = b"--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Synthetic.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".to_vec();
-    body.extend(source);
+    body.extend_from_slice(&source);
     body.extend(b"\r\n--fixture--\r\n");
     let (status, upload) = request(
         http.post(format!("{base}/api/papers/upload"))
@@ -268,7 +268,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
             .body(body.clone()),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{upload}");
+    assert_eq!(status, StatusCode::CREATED, "{upload}");
     let id = upload["id"].as_i64().expect("uploaded paper ID");
     let (status, op) = request(http.get(format!("{base}/api/pdf-operations/{operation}"))).await;
     assert_eq!(status, StatusCode::OK, "{op}");
@@ -290,6 +290,29 @@ async fn development_upload_completes_and_survives_normal_restart() {
             0
         );
     }
+    // No network or keychain access is allowed when preflight fails.
+    let pending = root_path.join("live-analysis");
+    fs::create_dir(&pending).unwrap();
+    let approval = pending.join(format!("{hash}.json"));
+    let template = include_bytes!(
+        "../../../docs/validation/rust-backend/remaining-work-20261117/task-d/config-openai-epoch1.json"
+    );
+    let mut config: Value = serde_json::from_slice(template).unwrap();
+    config["pdf_identity"]["source_sha256"] = json!(Sha256::digest(&source).to_vec());
+    let mut grant = json!({"config":config,"approval_id":uuid::Uuid::new_v4(),
+        "max_requests":6,"max_usd":"2","max_output_tokens":24000});
+    fs::write(&approval, grant.to_string()).unwrap();
+    let (status, error) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
+    assert!(error.to_string().contains("credential"), "{error}");
+    grant["max_usd"] = json!("0");
+    fs::write(&approval, grant.to_string()).unwrap();
+    let (status, error) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{error}");
+    fs::remove_file(approval).unwrap();
+    let (status, extraction) =
+        request(http.get(format!("{base}/api/papers/{id}/extraction"))).await;
+    assert_eq!(status, StatusCode::OK, "{extraction}");
     fs::rename(held, &cassette).unwrap();
     // Valid approval with no installed key fails before creating an execution.
     let frozen_input: sasoo_backend::analysis::config::ConfigInput =
@@ -382,6 +405,30 @@ async fn development_upload_completes_and_survives_normal_restart() {
     );
 
     stop(&http, &base, server).await;
+    for _ in 0..2 {
+        let rollback = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"))
+            .arg("--prepare-python-rollback")
+            .env("SASOO_RUST_ISOLATED_ROOT", &root_path)
+            .env("SASOO_APP_DATA_ROOT", &root_path)
+            .env("SASOO_ENV", "development")
+            .status()
+            .unwrap();
+        assert!(rollback.success());
+        let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
+        let (count, summary): (i64, String) = db
+            .query_row(
+                "SELECT count(*), max(CASE WHEN phase='synthesis' THEN result END)
+             FROM analysis_results WHERE paper_id=?1 AND input_hash LIKE 'rust-export:%'",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(count, 7);
+        assert_eq!(
+            serde_json::from_str::<Value>(&summary).unwrap(),
+            before["current_results"]["synthesis"]
+        );
+    }
     let (server, base) = start(&root_path, &http).await;
     let (status, after) = request(http.get(format!("{base}{api}/results"))).await;
     assert_eq!(status, StatusCode::OK);
@@ -440,6 +487,80 @@ async fn development_upload_completes_and_survives_normal_restart() {
         1
     );
     drop(db);
+    let (status, synthesis) = request(http.post(format!("{base}{api}/synthesis"))).await;
+    assert_eq!(status, StatusCode::OK, "{synthesis}");
+    assert_eq!(
+        synthesis["problem_sentence"],
+        before["current_results"]["synthesis"]["problem_sentence"]
+    );
+    let (status, kept) = request(http.get(format!("{base}{api}/visualizations"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        kept, plan,
+        "Standalone synthesis must preserve all visualization items and their original run token"
+    );
+    let (status, diagram) = request(http.get(format!("{base}{api}/mermaid"))).await;
+    assert_eq!(status, StatusCode::OK, "{diagram}");
+    assert_eq!(diagram["mermaid_code"], mermaid);
+    let check_url = format!("{base}{api}/visualizations/3/html-check");
+    let mut check = json!({"run_token":execution,"status":"failed","issues":["blank frame"],
+        "html_sha256":format!("{:x}",Sha256::digest(html.as_bytes()))});
+    let (status, checked) = request(http.post(&check_url).json(&check)).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    assert_eq!(checked["execution_check"]["issues"][0], "blank frame");
+    check["html_sha256"] = json!("0".repeat(64));
+    assert_eq!(
+        request(http.post(&check_url).json(&check)).await.0,
+        StatusCode::CONFLICT
+    );
+    let regen = format!("{base}{api}/visualizations/3/regenerate");
+    assert_eq!(
+        request(http.post(format!("{regen}?run_token=stale")))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (status, restored) = request(http.post(format!("{regen}?run_token={execution}"))).await;
+    assert_eq!(status, StatusCode::OK, "{restored}");
+    assert_eq!(&restored, explorer);
+    for url in ["visualizations/1/regenerate", "visualizations/2/regenerate"] {
+        let (status, result) =
+            request(http.post(format!("{base}{api}/{url}?run_token={execution}"))).await;
+        assert_eq!(status, StatusCode::PAYMENT_REQUIRED, "{result}");
+    }
+    let repair_url = format!("{base}{api}/mermaid/repair");
+    let mut repair =
+        json!({"viz_id":1,"run_token":execution,"mermaid_code":"old","error_message":"syntax"});
+    assert_eq!(
+        request(http.post(&repair_url).json(&repair)).await.0,
+        StatusCode::CONFLICT
+    );
+    repair["mermaid_code"] = json!(mermaid);
+    assert_eq!(
+        request(http.post(&repair_url).json(&repair)).await.0,
+        StatusCode::PAYMENT_REQUIRED
+    );
+    let image_url = format!("{base}{api}/paperbanana");
+    assert_eq!(
+        request(
+            http.post(&image_url)
+                .json(&json!({"run_token":execution,"style":"invalid"}))
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        request(
+            http.post(&image_url)
+                .json(&json!({"run_token":execution,"style":"minimal","language":"ko"}))
+        )
+        .await
+        .0,
+        StatusCode::PAYMENT_REQUIRED
+    );
+    let (_, unchanged) = request(http.get(format!("{base}{api}/visualizations"))).await;
+    assert_eq!(unchanged, plan);
     let (status, rerun) = request(http.post(format!("{base}{api}/run"))).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{rerun}");
     let new_execution = rerun["execution_id"].as_str().unwrap();
@@ -460,7 +581,7 @@ async fn development_upload_completes_and_survives_normal_restart() {
             .body(body),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{second_paper}");
+    assert_eq!(status, StatusCode::CREATED, "{second_paper}");
     let second_api = format!("/api/analysis/{}", second_paper["id"]);
     let (status, running) = request(http.post(format!("{base}{api}/run"))).await;
     assert_eq!(status, StatusCode::ACCEPTED);
@@ -522,3 +643,67 @@ async fn development_upload_completes_and_survives_normal_restart() {
     .await;
     stop(&http, &base, server).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn development_agents_merge_markdown_and_saved_stage_prompts() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    fs::write(
+        root.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
+    fs::write(root.join(".sasoo-rust-development"), "isolated-replay-v1\n").unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start(&root, &http).await;
+    let api = format!("{base}/api/agents");
+    let (status, list) = request(http.get(&api)).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().unwrap().len(), 5);
+    assert!(
+        list.as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["builtin"] == true && v.get("raw_md").is_none())
+    );
+    let (status, photon) = request(http.get(format!("{api}/photon"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(photon["domain"], "optics");
+    assert_eq!(photon["openalex_subfields"], json!([3107]));
+    assert_eq!(
+        photon["raw_md"],
+        include_str!("../../backend/agents/photon.md")
+    );
+    assert_eq!(
+        request(http.get(format!("{api}/unknown"))).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let dir = root.join("agents");
+    fs::create_dir_all(&dir).unwrap();
+    let raw =
+        "---\nname: photon\ndomain: optics\n---\n# Visual\nfrom file\n# Recipe\noriginal recipe";
+    fs::write(dir.join("override.md"), raw).unwrap();
+    std::os::unix::fs::symlink(root.join("sasoo.db"), dir.join("ignored.md")).unwrap();
+    let (status, result) = request(http.put(format!("{base}/api/settings")).json(&json!({
+        "agent_overrides":{"photon":{"visual":"custom visual\n# Recipe\nnot a recipe","deep_dive":"new deep"}}
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let (status, updated) = request(http.get(format!("{api}/photon"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(updated["builtin"], false);
+    assert_eq!(updated["raw_md"], raw);
+    assert_eq!(updated["prompts"]["recipe"], "original recipe");
+    assert_eq!(
+        updated["prompts"]["visual"],
+        "custom visual\n# Recipe\nnot a recipe"
+    );
+    assert_eq!(updated["prompts"]["deepdive"], "new deep");
+    stop(&http, &base, server).await;
+}
+
+#[path = "support/chat_http.rs"]
+mod chat_http;
+
+#[path = "support/cancel_delete.rs"]
+mod cancel_delete;

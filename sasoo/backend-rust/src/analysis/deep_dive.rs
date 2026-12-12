@@ -13,8 +13,8 @@ use crate::{
             chain_previous_id, chain_restart_context, choice, clean_llm_json, input_coverage,
             parse_error_text, parse_summary_json, previous_results, prior_result, python_dumps,
             python_loads, python_str, result_cost_or_mark, result_row, run_chain_stage,
-            screening_gate_decision, skipped_row, source_signature, stage_max_output_tokens,
-            stage_output, truthy, validate_summary_extensions,
+            skipped_row, source_signature, stage_max_output_tokens, stage_output, truthy,
+            validate_summary_extensions, workflow_gate,
         },
         visual::doc_reference_phrase,
     },
@@ -34,6 +34,38 @@ pub struct StageSource {
 }
 
 impl StageSource {
+    pub(super) fn independent_text(text: &str) -> Self {
+        Self {
+            source: ChainSource::DocText(text.chars().take(OPENAI_DOC_TEXT_CHAR_LIMIT).collect()),
+            pdf_sha256: None,
+            chained: false,
+        }
+    }
+
+    pub(super) fn reference_phrase(&self, provider: ProviderId) -> &'static str {
+        if !self.chained && matches!(self.source, ChainSource::DocText(_)) {
+            "위 논문 추출 텍스트"
+        } else {
+            doc_reference_phrase(provider == ProviderId::OpenAi, self.openai_pdf())
+        }
+    }
+
+    pub(super) fn coverage(&self, ctx: &RunContext, text: &str) -> Json {
+        use sha2::{Digest, Sha256};
+        let frozen = ctx.snapshot.snapshot();
+        if !self.chained
+            && super::pipeline_driver::mixed_allowed(frozen)
+            && frozen.provider_roles.get("visual") != frozen.provider_roles.get("deep_dive")
+            && !self.doc_text().trim().is_empty()
+            && self.doc_text().chars().count() < OPENAI_DOC_TEXT_CHAR_LIMIT
+        {
+            return json!({"mode":"text","status":"provided_text","pdf_sha256":null,
+                "text_sha256":format!("{:x}", Sha256::digest(self.doc_text().as_bytes())),
+                "missing":["PDF 원본은 제공하지 않았습니다. 그림과 수식은 추출 텍스트로만 확인했습니다."]});
+        }
+        input_coverage(text, self.source_hash(), Some(OPENAI_DOC_TEXT_CHAR_LIMIT))
+    }
+
     pub fn source_hash(&self) -> Option<&str> {
         match self.source {
             ChainSource::OpenAiPdf { .. } | ChainSource::GeminiFile(_) => {
@@ -136,7 +168,7 @@ impl PhaseExecutor for DeepDiveExecutor {
             let choice = choice(ctx, "deep_dive")?;
             let screening = prior_result(input, AnalysisPhase::Screening);
             let citation = prior_result(input, AnalysisPhase::Citation);
-            let (skip, reason) = screening_gate_decision(Some(&screening), "deep_dive");
+            let (skip, reason) = workflow_gate(Some(&screening), "deep_dive");
             if skip {
                 // The graph runs ReviewMap next when the reason is review_paper.
                 let row = skipped_row("deep_dive", &reason, "Deep Dive", None);
@@ -160,10 +192,7 @@ impl PhaseExecutor for DeepDiveExecutor {
             let digest = stateless_digest(&screening, &citation);
             let mut prompt_chain = format!(
                 "{instruction}\n\n{}와 앞선 체인 단계(시각·레시피) 결과, 그리고 아래 스크리닝·인용 분석 digest를 바탕으로 포괄적인 심층 분석을 제공해줘.",
-                doc_reference_phrase(
-                    choice.provider == ProviderId::OpenAi,
-                    self.source.openai_pdf()
-                )
+                self.source.reference_phrase(choice.provider)
             );
             if !digest.is_empty() {
                 prompt_chain.push_str(&format!("\n\n--- 스크리닝·인용 분석 digest ---\n{digest}"));
@@ -214,8 +243,7 @@ impl PhaseExecutor for DeepDiveExecutor {
             } else {
                 parse_summary_json(&cleaned).and_then(|mut payload| {
                     validate_summary_extensions(&payload)?;
-                    payload["_input_coverage"] =
-                        input_coverage(source_text, source_hash, Some(OPENAI_DOC_TEXT_CHAR_LIMIT));
+                    payload["_input_coverage"] = self.source.coverage(ctx, source_text);
                     Ok(payload)
                 })
             };

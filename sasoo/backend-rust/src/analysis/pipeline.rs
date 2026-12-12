@@ -197,3 +197,29 @@ pub async fn run_pipeline(
         visualization_supported,
     })
 }
+
+/// Run one stage against verified inputs without scheduling any siblings.
+pub async fn run_stage_only(
+    driver: &dyn PipelineDriver,
+    cancel: &CancellationToken,
+    phase: AnalysisPhase,
+    prior: &[PriorStage],
+) -> Result<PipelineResult> {
+    cancelled(cancel)?;
+    let lease = if phase == AnalysisPhase::Visual {
+        Some(driver.visual_lease().await?)
+    } else {
+        None
+    };
+    cancelled(cancel)?;
+    let row = driver
+        .run(phase, prior, lease.as_ref().map(|l| l.snapshot()))
+        .await
+        .map_err(failed)?;
+    cancelled(cancel)?;
+    Ok(PipelineResult {
+        stages: vec![checked(row, phase, false)?],
+        synthesis_skipped: phase != AnalysisPhase::Synthesis,
+        visualization_supported: driver.visualization_supported(),
+    })
+}

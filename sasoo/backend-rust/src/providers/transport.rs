@@ -1,4 +1,5 @@
-use crate::error::Result;
+use crate::error::{Result, SasooError};
+use std::time::Duration;
 use std::{future::Future, pin::Pin};
 use tokio::sync::mpsc;
 
@@ -28,45 +29,47 @@ pub trait Transport: Send + Sync {
 }
 
 /// Production HTTPS transport (reqwest + rustls, webpki roots).
-/// shortcut: one 600 s timeout for the whole request, matching the OpenAI SDK read
-/// timeout; upgrade to separate connect/read budgets when W04 sets provider policy.
 pub struct HttpsTransport {
     client: reqwest::Client,
 }
 
+// Leave headroom above the image payload limit. Never buffer an unlimited response.
+const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
+
 impl HttpsTransport {
     pub fn new() -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(600))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|e| crate::error::SasooError::Internal(format!("HTTP client: {e}")))?;
-        Ok(Self { client })
+        Self::with_timeout(Duration::from_secs(600))
     }
 
     pub(crate) fn single_attempt() -> Result<Self> {
+        Self::with_timeout(Duration::from_secs(90))
+    }
+
+    fn with_timeout(timeout: Duration) -> Result<Self> {
         let client = reqwest::Client::builder()
             .no_proxy()
-            .timeout(std::time::Duration::from_secs(90))
+            .https_only(true)
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(timeout)
             .redirect(reqwest::redirect::Policy::none())
+            // The ledger must admit and count every wire attempt.
             .retry(reqwest::retry::never())
             .build()
-            .map_err(|_| {
-                crate::error::SasooError::Internal("Could not initialize HTTPS client".into())
-            })?;
+            .map_err(|_| SasooError::Internal("Could not initialize HTTPS client".into()))?;
         Ok(Self { client })
     }
 
     fn request(&self, req: HttpRequest) -> Result<reqwest::RequestBuilder> {
-        let allowed = req.url == super::openai::RESPONSES_URL
-            || req.url == super::gemini::INTERACTIONS_URL
-            || req.url == super::gemini::UPLOAD_URL
-            || req
-                .url
-                .starts_with(&format!("{}?", super::gemini::UPLOAD_URL))
-            || req
-                .url
-                .starts_with(&format!("{}/", super::gemini::FILES_URL));
+        let allowed = match req.method.as_str() {
+            "POST" => {
+                req.url == super::openai::RESPONSES_URL
+                    || req.url == super::openai::IMAGES_URL
+                    || req.url == super::gemini::INTERACTIONS_URL
+                    || super::gemini::is_upload_url(&req.url)
+            }
+            "GET" => super::gemini::is_poll_url(&req.url),
+            _ => false,
+        };
         if !allowed {
             return Err(crate::error::SasooError::Forbidden(
                 "Provider URL is outside the approved API endpoints".into(),
@@ -83,8 +86,23 @@ impl HttpsTransport {
 }
 
 fn transport_error(e: reqwest::Error) -> crate::error::SasooError {
-    // reqwest errors carry the URL but never header values, so the key stays out.
-    crate::error::SasooError::OutcomeUnknown(format!("HTTP transport failed: {e}"))
+    // A resumable upload URL contains a private session identifier.
+    let message = if e.is_timeout() {
+        "Provider request timed out"
+    } else {
+        "Provider connection failed"
+    };
+    SasooError::OutcomeUnknown(message.into())
+}
+
+fn account_bytes(total: &mut usize, size: usize) -> Result<()> {
+    *total = total
+        .checked_add(size)
+        .filter(|n| *n <= RESPONSE_LIMIT)
+        .ok_or_else(|| {
+            SasooError::OutcomeUnknown("Provider response exceeded the size limit".into())
+        })?;
+    Ok(())
 }
 
 fn headers_of(map: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
@@ -99,10 +117,15 @@ impl Transport for HttpsTransport {
     }
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse>> {
         Box::pin(async move {
-            let response = self.request(req)?.send().await.map_err(transport_error)?;
+            let mut response = self.request(req)?.send().await.map_err(transport_error)?;
             let status = response.status().as_u16();
             let headers = headers_of(response.headers());
-            let body = response.bytes().await.map_err(transport_error)?.to_vec();
+            let mut body = Vec::new();
+            let mut total = 0;
+            while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+                account_bytes(&mut total, chunk.len())?;
+                body.extend_from_slice(&chunk);
+            }
             Ok(HttpResponse {
                 status,
                 headers,
@@ -117,9 +140,16 @@ impl Transport for HttpsTransport {
             let status = response.status().as_u16();
             let (sender, receiver) = mpsc::channel(32);
             tokio::spawn(async move {
+                let mut total = 0;
                 loop {
-                    let item = match response.chunk().await {
-                        Ok(Some(chunk)) => Ok(chunk.to_vec()),
+                    let chunk = tokio::select! {
+                        _ = sender.closed() => break,
+                        chunk = response.chunk() => chunk,
+                    };
+                    let item = match chunk {
+                        Ok(Some(chunk)) => {
+                            account_bytes(&mut total, chunk.len()).map(|_| chunk.to_vec())
+                        }
                         Ok(None) => break,
                         Err(e) => Err(transport_error(e)),
                     };
@@ -131,5 +161,45 @@ impl Transport for HttpsTransport {
             });
             Ok((status, receiver))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunked_responses_cannot_cross_the_cap() {
+        let mut total = 0;
+        account_bytes(&mut total, RESPONSE_LIMIT - 1).unwrap();
+        account_bytes(&mut total, 1).unwrap();
+        for size in [1, usize::MAX] {
+            assert!(matches!(
+                account_bytes(&mut total, size),
+                Err(SasooError::OutcomeUnknown(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn timeout_hides_the_upload_session_and_preserves_uncertainty() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!(
+            "http://{}/?upload_id=fixture",
+            listener.local_addr().unwrap()
+        );
+        let error = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .post(url)
+            .timeout(Duration::from_millis(100))
+            .send()
+            .await
+            .unwrap_err();
+        assert!(error.is_timeout());
+        let error = transport_error(error);
+        assert!(matches!(error, SasooError::OutcomeUnknown(_)));
+        assert!(!error.to_string().contains("fixture"));
     }
 }

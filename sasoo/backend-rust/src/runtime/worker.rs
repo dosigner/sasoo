@@ -15,6 +15,7 @@ use std::{
     io::{BufRead, Read, Write},
     path::PathBuf,
 };
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[derive(Serialize, Deserialize)]
@@ -47,7 +48,7 @@ pub fn child_main() -> Result<()> {
         ));
     }
     let root = if request.validation_manifest_sha256.is_some() {
-        crate::runtime::validation_input::validate_validation_root(&request.root)?
+        crate::runtime::validation_input::validate_worker_root(&request.root)?
     } else {
         validate_isolated_root(&request.root)?
     };
@@ -97,13 +98,29 @@ pub fn child_main() -> Result<()> {
     Ok(())
 }
 
+// Only this worker owns the read end. EOF also covers a parent crash without a callback.
+fn watch_owner() -> CancellationToken {
+    let cancel = CancellationToken::new();
+    let signal = cancel.clone();
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin().lock();
+        let mut buf = [0u8; 1];
+        while matches!(stdin.read(&mut buf), Ok(1)) {}
+        signal.cancel();
+        // A blocked native call may ignore cooperative cancellation. Never signal a stored PID.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        std::process::exit(1);
+    });
+    cancel
+}
+
 fn run_validation(
     db: crate::storage::db::Db,
     root: PathBuf,
     request: StartRequest,
     manifest_hash: Hash256,
 ) -> Result<()> {
-    let result = run_validation_inner(&db, &root, &request, manifest_hash);
+    let result = run_validation_inner(&db, &root, &request, watch_owner(), manifest_hash);
     if let Err(error) = &result {
         finish_replay(&db, &request, error)?;
     }
@@ -114,6 +131,7 @@ fn run_validation_inner(
     db: &crate::storage::db::Db,
     root: &std::path::Path,
     request: &StartRequest,
+    cancel: CancellationToken,
     manifest_hash: Hash256,
 ) -> Result<()> {
     use crate::{
@@ -129,7 +147,7 @@ fn run_validation_inner(
         types::ProviderId,
     };
     use std::{collections::HashMap, sync::Arc, time::Duration};
-    let input = load_validation_input(
+    let mut input = load_validation_input(
         db,
         root,
         &request.scope,
@@ -137,113 +155,123 @@ fn run_validation_inner(
         request.identity.instance_id,
         manifest_hash,
     )?;
-    let cancel = input.context.cancel.clone();
-    let owner_cancel = cancel.clone();
-    std::thread::spawn(move || {
-        let mut stdin = std::io::stdin().lock();
-        let mut buf = [0u8; 1];
-        loop {
-            match stdin.read(&mut buf) {
-                Ok(0) | Err(_) => {
-                    owner_cancel.cancel();
-                    break;
-                }
-                Ok(_) => {}
-            }
-        }
-    });
-    let provider = input.budget.provider;
-    let reference = input
-        .context
-        .snapshot
-        .snapshot()
-        .secret_refs
-        .iter()
-        .find(|r| r.provider == provider)
-        .ok_or_else(|| {
-            SasooError::CredentialUnavailable("Frozen credential reference is missing".into())
-        })?;
-    // A credential is opened only in the explicit validation worker, after all input hashes match.
-    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
-    if credentials.epoch(provider)? != reference.epoch {
-        return Err(SasooError::CredentialUnavailable(
-            "Frozen credential epoch changed".into(),
-        ));
+    input.context.cancel = cancel.clone();
+    if cancel.is_cancelled() {
+        return Err(SasooError::Conflict("Worker owner disconnected".into()));
     }
-    let key = credentials.read_secret(provider)?.ok_or_else(|| {
-        SasooError::CredentialUnavailable("Approved provider credential is unavailable".into())
-    })?;
+    let provider = input.budget.provider;
+    let config = input.context.snapshot.snapshot();
+    let same_provider = config.provider_roles.get("deep_dive") == Some(&provider);
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    let mut keys = HashMap::new();
+    for reference in &config.secret_refs {
+        let id = reference.provider;
+        if !config.provider_roles.values().any(|p| *p == id) {
+            continue;
+        }
+        if credentials.epoch(id)? != reference.epoch {
+            return Err(SasooError::CredentialUnavailable(
+                "Frozen credential epoch changed".into(),
+            ));
+        }
+        let key = credentials.read_secret(id)?.ok_or_else(|| {
+            SasooError::CredentialUnavailable("Approved provider credential is unavailable".into())
+        })?;
+        keys.insert(id, key);
+    }
+    let key = keys
+        .get(&provider)
+        .ok_or_else(|| SasooError::CredentialUnavailable("Missing primary credential".into()))?
+        .clone();
     let transport = Arc::new(HttpsTransport::new()?);
     let ledger = Arc::new(Ledger::open(
         db.clone(),
-        isolated_child_dir(root, "validation-spool")?,
+        isolated_child_dir(
+            root,
+            if root.join(".sasoo-rust-development").is_file() {
+                "replay-spool"
+            } else {
+                "validation-spool"
+            },
+        )?,
     )?);
     let gateway = Arc::new(LedgerGateway {
         ledger,
         scope: request.scope.clone(),
         transport: transport.clone(),
-        keys: HashMap::from([(provider, key.clone())]),
+        keys,
         cancel: cancel.clone(),
         owner_id: request.identity.owner_id.clone(),
         worker_instance_id: request.identity.instance_id,
         live_budget: Some(input.budget.clone()),
     });
-    let source = match provider {
-        ProviderId::OpenAi => ChainSource::OpenAiPdf {
-            path: input.pdf_path.clone(),
-            sha256: input.budget.source_sha256,
-        },
-        ProviderId::Gemini => {
-            let files = GeminiFilesTransport::new(
-                gateway.clone(),
-                input.max_upload_requests,
-                input.max_poll_requests,
-            )?;
-            let file = tokio::runtime::Runtime::new()?.block_on(async {
-                let file =
-                    gemini::upload_pdf(&input.pdf_path, &input.budget.source_sha256, &files, &key)
-                        .await?;
-                let id = file
-                    .uri
-                    .rsplit("/files/")
-                    .next()
-                    .filter(|_| file.uri.contains("/files/"))
-                    .or_else(|| file.uri.strip_prefix("files/"))
-                    .ok_or_else(|| {
-                        SasooError::Incomplete(
-                            "Gemini uploaded file URI has no file identity".into(),
-                        )
-                    })?;
-                gemini::poll_pdf_ready(
-                    &format!("files/{id}"),
-                    input.max_poll_requests,
-                    Duration::from_secs(5),
-                    &files,
-                    &key,
-                )
-                .await?;
-                Ok::<_, SasooError>(file)
-            })?;
-            ChainSource::GeminiFile(file)
-        }
-    };
     let publisher = AnalysisPublisher::open(
         db.clone(),
         isolated_child_dir(root, "analysis-artifacts")?,
         request.identity.owner_id.clone(),
         request.identity.instance_id,
     )?;
+    let rerun = super::rerun::load(db, &request.scope, &publisher, &input.full_text, false)?;
     let driver = RealDriver::new(
         input.context,
-        gateway,
+        gateway.clone(),
         publisher,
         input.full_text,
         input.visual,
         true,
     )?
-    .with_validation_pdf(source)?;
-    let result =
-        tokio::runtime::Runtime::new()?.block_on(run_pipeline(&driver, &cancel, true, true))?;
+    .with_validation_source(rerun.as_ref().map(|job| job.phase), || {
+        Ok(match provider {
+            ProviderId::OpenAi => ChainSource::OpenAiPdf {
+                path: input.pdf_path.clone(),
+                sha256: input.budget.source_sha256,
+            },
+            ProviderId::Gemini => {
+                let files = GeminiFilesTransport::new(
+                    gateway.clone(),
+                    input.max_upload_requests,
+                    input.max_poll_requests,
+                )?;
+                let file = tokio::runtime::Runtime::new()?.block_on(async {
+                    let file = gemini::upload_pdf(
+                        &input.pdf_path,
+                        &input.budget.source_sha256,
+                        &files,
+                        &key,
+                    )
+                    .await?;
+                    let id = file
+                        .uri
+                        .rsplit("/files/")
+                        .next()
+                        .filter(|_| file.uri.contains("/files/"))
+                        .or_else(|| file.uri.strip_prefix("files/"))
+                        .ok_or_else(|| {
+                            SasooError::Incomplete(
+                                "Gemini uploaded file URI has no file identity".into(),
+                            )
+                        })?;
+                    gemini::poll_pdf_ready(
+                        &format!("files/{id}"),
+                        input.max_poll_requests,
+                        Duration::from_secs(5),
+                        &files,
+                        &key,
+                    )
+                    .await?;
+                    Ok::<_, SasooError>(file)
+                })?;
+                ChainSource::GeminiFile(file)
+            }
+        })
+    })?;
+    let result = tokio::runtime::Runtime::new()?.block_on(async {
+        if let Some(job) = rerun {
+            crate::analysis::pipeline::run_stage_only(&driver, &cancel, job.phase, &job.prior).await
+        } else {
+            run_pipeline(&driver, &cancel, true, same_provider).await
+        }
+    })?;
     if cancel.is_cancelled() {
         return Err(SasooError::Conflict(
             "Analysis cancellation was requested".into(),
@@ -261,7 +289,7 @@ fn run_validation_inner(
         .iter()
         .map(|stage| stage.version_id)
         .collect::<Vec<_>>();
-    if provider == ProviderId::OpenAi && result.stages.len() == 6 {
+    if result.stages.len() >= 6 {
         match driver.finish_validated_pdf(&versions, manifest_hash) {
             Ok(()) => return Ok(()),
             Err(SasooError::Incomplete(reason)) => {
@@ -274,7 +302,7 @@ fn run_validation_inner(
 }
 
 fn run_synthetic(db: crate::storage::db::Db, root: PathBuf, request: StartRequest) -> Result<()> {
-    let result = run_synthetic_inner(&db, &root, &request);
+    let result = run_synthetic_inner(&db, &root, &request, watch_owner());
     if let Err(error) = &result {
         finish_replay(&db, &request, error)?;
     }
@@ -285,6 +313,7 @@ fn run_synthetic_inner(
     db: &crate::storage::db::Db,
     root: &std::path::Path,
     request: &StartRequest,
+    cancel: CancellationToken,
 ) -> Result<()> {
     use crate::{
         analysis::{
@@ -304,28 +333,17 @@ fn run_synthetic_inner(
     };
     use secrecy::SecretString;
     use std::{collections::HashMap, sync::Arc};
-    let input = load_replay_input(
+    let mut input = load_replay_input(
         db,
         root,
         &request.scope,
         &request.identity.owner_id,
         request.identity.instance_id,
     )?;
-    let cancel = input.context.cancel.clone();
-    let owner_cancel = cancel.clone();
-    std::thread::spawn(move || {
-        let mut stdin = std::io::stdin().lock();
-        let mut buf = [0u8; 1];
-        loop {
-            match stdin.read(&mut buf) {
-                Ok(0) | Err(_) => {
-                    owner_cancel.cancel();
-                    break;
-                }
-                Ok(_) => {}
-            }
-        }
-    });
+    input.context.cancel = cancel.clone();
+    if cancel.is_cancelled() {
+        return Err(SasooError::Conflict("Worker owner disconnected".into()));
+    }
     if input.pre_dispatch_delay_ms != 0 {
         std::thread::sleep(std::time::Duration::from_millis(
             input.pre_dispatch_delay_ms,
@@ -389,6 +407,8 @@ fn run_synthetic_inner(
     };
     let full_pdf_fixture = input.pdf_path.is_some() && visual_hash.is_some();
     let pre_publication_delay_ms = input.pre_publication_delay_ms;
+    let rerun = super::rerun::load(db, &request.scope, &publisher, &input.full_text, true)?;
+    let targeted = rerun.is_some();
     let mut driver = RealDriver::new(
         input.context,
         gateway,
@@ -400,14 +420,16 @@ fn run_synthetic_inner(
     if let (Some(path), Some(hash)) = (input.pdf_path, visual_hash) {
         driver = driver.with_synthetic_pdf(path, hash)?;
     }
-    let execution = tokio::runtime::Runtime::new()?.block_on(run_pipeline(
-        &driver,
-        &cancel,
-        true,
-        same_provider,
-    ));
+    let execution = tokio::runtime::Runtime::new()?.block_on(async {
+        if let Some(job) = rerun {
+            crate::analysis::pipeline::run_stage_only(&driver, &cancel, job.phase, &job.prior).await
+        } else {
+            run_pipeline(&driver, &cancel, true, same_provider).await
+        }
+    });
     execution.and_then(|result| {
-        transport.assert_exhausted()?;
+        // A single-stage replay consumes a subset of the full recording.
+        if !targeted {transport.assert_exhausted()?;}
         if pre_publication_delay_ms != 0 { std::thread::sleep(std::time::Duration::from_millis(pre_publication_delay_ms)); }
         if cancel.is_cancelled() { return Err(SasooError::Conflict("Analysis cancellation was requested".into())); }
         let attempt = request.scope.attempt_id.0.to_string();
@@ -424,7 +446,7 @@ fn run_synthetic_inner(
             };
             matches!(validate_stage(stage.phase, &output), crate::types::StageVerdict::Valid | crate::types::StageVerdict::SkippedWithReason { .. })
         });
-        if full_pdf_fixture && all_valid { driver.finish_completed(&versions) } else { driver.finish_partial(&versions) }
+        if !targeted && full_pdf_fixture && all_valid { driver.finish_completed(&versions) } else { driver.finish_partial(&versions) }
     })
 }
 

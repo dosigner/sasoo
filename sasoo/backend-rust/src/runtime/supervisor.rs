@@ -130,7 +130,7 @@ async fn spawn_inner(
         })?
         .to_path_buf();
     let root = if validation_manifest_sha256.is_some() {
-        crate::runtime::validation_input::validate_validation_root(&root)
+        crate::runtime::validation_input::validate_worker_root(&root)
     } else {
         crate::http::papers::validate_isolated_root(&root)
     }

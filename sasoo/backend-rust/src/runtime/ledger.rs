@@ -4,7 +4,7 @@
 //! `state` is prepared, dispatched, settled, outcome_unknown or recovery_unknown;
 //! `terminal` is complete, incomplete or conflicting.
 use crate::{
-    analysis::pricing::KnownUsage,
+    analysis::pricing::{KnownUsage, reported_usage},
     error::{Result, SasooError},
     providers::types::{NewRequestSpec, ProviderOutcome, RequestOutcome, RequestSpec, UsageState},
     storage::db::{Db, db_sql_error},
@@ -104,6 +104,8 @@ struct SpoolRecord {
     content: Option<Json>,
     usage: Json,
     raw_response_b64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    permit: Option<(String, String)>,
 }
 
 pub struct Ledger {
@@ -216,8 +218,33 @@ impl Ledger {
             let active: i64 = tx.query_row("SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')", [], |r| r.get(0)).map_err(db_sql_error)?;
             if active != 1 { return Err(SasooError::BudgetBlocked("Live validation allows one active execution".into())); }
             let execution = scope.execution_id.0.to_string();
-            let blocked: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.execution_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown') OR p.state='over_budget'))",[&execution],|r|r.get(0)).map_err(db_sql_error)?;
-            if blocked { return Err(SasooError::BudgetBlocked("Live validation has an unknown or over-budget request".into())); }
+            // The validation worker has one live slot per DB. A disconnected
+            // worker cannot prove that its remote request has stopped.
+            let occupied: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_permits
+                 WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))",
+                [], |r| r.get(0),
+            ).map_err(db_sql_error)?;
+            if occupied {
+                return Err(SasooError::BudgetBlocked("A live request is in flight or awaits reconciliation".into()));
+            }
+            let reused: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_permits p LEFT JOIN runtime_requests r ON r.request_id=p.request_id
+                 WHERE p.policy_version=?1 AND r.execution_id IS NOT ?2)",
+                params![policy.policy_version,execution], |r| r.get(0),
+            ).map_err(db_sql_error)?;
+            if reused {
+                return Err(SasooError::BudgetBlocked("Live approval belongs to another execution".into()));
+            }
+            let blocked: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id
+                 WHERE r.execution_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown')
+                 OR p.state IN ('over_budget','authentication_failed','rate_limited')))",
+                [&execution], |r| r.get(0),
+            ).map_err(db_sql_error)?;
+            if blocked {
+                return Err(SasooError::BudgetBlocked("A prior live request blocked this execution".into()));
+            }
             let mut stmt = tx.prepare("SELECT p.reservation_decimal,p.policy_version FROM runtime_permits p JOIN runtime_requests r ON r.request_id=p.request_id WHERE r.execution_id=?1").map_err(db_sql_error)?;
             let existing = stmt.query_map([&execution], |r| Ok((r.get::<_, Option<String>>(0)?,r.get::<_,String>(1)?))).map_err(db_sql_error)?
                 .collect::<rusqlite::Result<Vec<_>>>().map_err(db_sql_error)?;
@@ -252,8 +279,16 @@ impl Ledger {
         outcome: &ProviderOutcome,
         budget: &LiveBudget,
     ) -> Result<()> {
-        let request = id.0.to_string();
         let state = match &outcome.usage {
+            _ if outcome.terminal == RequestOutcome::OutcomeUnknown => "remote_unknown",
+            _ if outcome.terminal == RequestOutcome::Failed => {
+                match crate::providers::types::http_status(outcome) {
+                    Some(401 | 403) => "authentication_failed",
+                    Some(429) => "rate_limited",
+                    Some(408 | 504) => "remote_unknown",
+                    _ => "settled_usage_unknown",
+                }
+            }
             UsageState::Known(usage) => {
                 let actual = Decimal::from(usage.tokens_in)
                     .checked_mul(budget.input_usd_per_million)
@@ -286,15 +321,9 @@ impl Ledger {
                     "settled_known"
                 }
             }
-            _ if outcome.terminal == RequestOutcome::OutcomeUnknown => "remote_unknown",
             _ => "settled_usage_unknown",
         };
-        let target = state.to_owned();
-        self.db.blocking_call(move |conn| {
-            let changed = conn.execute("UPDATE runtime_permits SET state=?1 WHERE request_id=?2 AND class='live_validation' AND state='reserved'",params![target,request]).map_err(db_sql_error)?;
-            if changed != 1 { return Err(SasooError::Conflict("Live permit was already settled or is missing".into())); }
-            Ok(())
-        })?;
+        self.append_with_permit(id, outcome, Some(("live_validation", state)))?;
         if state == "over_budget" {
             return Err(SasooError::BudgetBlocked(
                 "Provider reported usage above the live reservation; stop further requests".into(),
@@ -355,6 +384,28 @@ impl Ledger {
     /// Writes the durable spool file first, then records it. A crash between
     /// the two is repaired by `replay_spool` on the same file.
     pub fn append_outcome(&self, id: LocalRequestId, outcome: &ProviderOutcome) -> Result<()> {
+        self.append_with_permit(id, outcome, None)
+    }
+
+    // An interrupted waiter has no provider event. Leave the slot for a late report.
+    pub(super) fn interrupt_waiter(&self, id: LocalRequestId) -> Result<()> {
+        self.db.blocking_call(move |conn| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+            let request = id.0.to_string();
+            let changed = tx.execute("UPDATE runtime_requests SET state='outcome_unknown',terminal='incomplete' WHERE request_id=?1 AND state='dispatched'", [&request]).map_err(db_sql_error)?;
+            if changed == 1 {
+                tx.execute("UPDATE runtime_permits SET state='remote_unknown' WHERE request_id=?1 AND state='reserved'", [&request]).map_err(db_sql_error)?;
+            }
+            tx.commit().map_err(db_sql_error)
+        })
+    }
+
+    pub(super) fn append_with_permit(
+        &self,
+        id: LocalRequestId,
+        outcome: &ProviderOutcome,
+        permit: Option<(&str, &str)>,
+    ) -> Result<()> {
         let terminal = terminal_name(outcome.terminal)?;
         let request = id.0.to_string();
         let state = self
@@ -372,6 +423,7 @@ impl Ledger {
             content: outcome.content.clone(),
             usage: usage_json(&outcome.usage),
             raw_response_b64: B64.encode(&outcome.raw_response),
+            permit: permit.map(|(class, state)| (class.into(), state.into())),
         };
         let bytes = serde_json::to_vec(&record)
             .map_err(|_| SasooError::InvalidInput("Outcome cannot be encoded".into()))?;
@@ -451,6 +503,19 @@ impl Ledger {
                     [&request],
                 )
                 .map_err(db_sql_error)?;
+                tx.execute("UPDATE runtime_permits SET state='remote_unknown' WHERE request_id=?1 AND class IN ('interactive','live_validation')", [&request]).map_err(db_sql_error)?;
+            } else if let Some((class, target)) = record.permit {
+                // Replay must commit usage, request and reservation together.
+                if !matches!(class.as_str(), "interactive" | "live_validation")
+                    || !matches!(target.as_str(), "remote_unknown" | "settled_known" | "settled_usage_unknown" | "failed" | "authentication_failed" | "rate_limited" | "over_budget")
+                    || (record.terminal == "unknown" && target != "remote_unknown")
+                    || (target == "settled_known" && (usage_state != "reported" || reported_usage(&record.usage).is_err())) {
+                    return Err(SasooError::Incomplete("Invalid permit outcome".into()));
+                }
+                let changed = tx.execute("UPDATE runtime_permits SET state=?1 WHERE request_id=?2 AND class=?3 AND state IN ('reserved','remote_unknown')",params![target,request,class]).map_err(db_sql_error)?;
+                if changed != 1 {
+                    return Err(SasooError::Conflict("Permit is missing or already settled".into()));
+                }
             }
             let next = if terminal == "conflicting" || record.terminal == "unknown" {
                 "outcome_unknown"

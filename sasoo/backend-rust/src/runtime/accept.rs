@@ -32,7 +32,7 @@ pub struct AcceptedRun {
 }
 
 pub async fn accept_run(db: &Db, input: AcceptInput) -> Result<AcceptedRun> {
-    accept(db, input, false).await
+    accept(db, input, false, None).await
 }
 
 /// Preserve the legacy paper status only inside an explicit synthetic fixture.
@@ -42,10 +42,15 @@ pub async fn accept_synthetic_run(db: &Db, input: AcceptInput) -> Result<Accepte
         .parent()
         .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
     crate::http::papers::validate_isolated_root(root)?;
-    accept(db, input, true).await
+    accept(db, input, true, None).await
 }
 
-async fn accept(db: &Db, input: AcceptInput, preserve_paper_status: bool) -> Result<AcceptedRun> {
+pub(crate) async fn accept(
+    db: &Db,
+    input: AcceptInput,
+    preserve_paper_status: bool,
+    rerun: Option<super::rerun::Request>,
+) -> Result<AcceptedRun> {
     if db.access() != DbAccess::ServerOwner {
         return Err(SasooError::Forbidden(
             "Only the schema/queue owner may accept an analysis".into(),
@@ -82,6 +87,7 @@ async fn accept(db: &Db, input: AcceptInput, preserve_paper_status: bool) -> Res
             secret_refs: input.config.snapshot().secret_refs.clone(),
         },
         preserve_paper_status,
+        rerun,
     )
     .await?;
     Ok(AcceptedRun {

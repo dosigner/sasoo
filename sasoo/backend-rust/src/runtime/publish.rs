@@ -327,6 +327,7 @@ impl AnalysisPublisher {
             ).map_err(db_sql_error)?;
             if !current { return Err(SasooError::FenceLost("Analysis lost completion authority".into())); }
             let mut resources = HashSet::new();
+            let target_version=verified.first().map(|(id,_)|id.clone());
             for (version, hash) in verified {
                 let row: Option<(String,String)> = tx.query_row(
                     "SELECT v.resource_key,json_extract(v.metadata_json,'$.publication') FROM runtime_artifact_versions v JOIN runtime_executions e ON e.execution_id=v.execution_id WHERE v.version_id=?1 AND v.artifact_sha256=?2 AND v.relative_path=?3 AND v.state='ready' AND v.paper_id=?4 AND v.execution_id=?5 AND v.attempt_id=?6 AND json_extract(v.metadata_json,'$.generation')=?7 AND v.source_sha256=lower(hex(e.source_sha256)) AND json_extract(v.metadata_json,'$.source_sha256')=lower(hex(e.source_sha256)) AND json_extract(v.metadata_json,'$.config_sha256')=lower(hex(e.config_hash))",
@@ -340,8 +341,23 @@ impl AnalysisPublisher {
                     _ => return Err(SasooError::Incomplete("Checkpoint publication type is invalid".into())),
                 }
             }
+            if let Some(plan)=super::rerun::Plan::read(&tx,&scope.execution_id.0.to_string())? {
+                let key=format!("analysis/{}",plan.stage);
+                if resources.len()!=1 || !resources.contains(&key) {
+                    return Err(SasooError::Incomplete("Wrong stage for this retry".into()));
+                }
+                let changed=tx.execute("INSERT INTO runtime_latest(paper_id,resource_key,version_id)
+                    SELECT paper_id,resource_key,version_id FROM runtime_artifact_versions
+                    WHERE execution_id=?1 AND attempt_id=?2 AND resource_key=?3 AND state='ready'
+                    AND version_id=?4 AND json_extract(metadata_json,'$.publication')='checkpoint'
+                    AND json_extract(metadata_json,'$.verdict')='Valid'
+                    ON CONFLICT(paper_id,resource_key) DO UPDATE SET version_id=excluded.version_id",
+                    params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),key,target_version]).map_err(db_sql_error)?;
+                if changed!=1 {return Err(SasooError::Incomplete("Retry did not produce a valid checkpoint".into()));}
+            }else{
             for required in ["analysis/screening", "analysis/citation", "analysis/visual", "analysis/recipe", "analysis/deep_dive"] {
                 if !resources.contains(required) { return Err(SasooError::Incomplete("Required checkpoint is missing".into())); }
+            }
             }
             let attempts = tx.execute("UPDATE runtime_attempts SET state='partial' WHERE attempt_id=?1 AND execution_id=?2 AND generation=?3 AND state='running'",params![scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
             let executions = tx.execute("UPDATE runtime_executions SET state='partial' WHERE execution_id=?1 AND current_attempt_id=?2 AND generation=?3 AND state='running'",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
@@ -392,7 +408,7 @@ impl AnalysisPublisher {
             .parent()
             .ok_or_else(|| SasooError::Incomplete("Artifact root has no isolated parent".into()))?;
         if validation.is_some() {
-            super::validation_input::validate_validation_root(app_root)?;
+            super::validation_input::validate_worker_root(app_root)?;
         }
         let base = app_root.join(if validation.is_some() {
             "validation"
@@ -472,7 +488,6 @@ impl AnalysisPublisher {
             .map_err(|_| SasooError::Incomplete("Visual snapshot is invalid".into()))?;
         let visual = if let Some(expected) = validation {
             if expected != snapshot_sha
-                || snapshot_data["provider"] != "OpenAi"
                 || snapshot_data["source_sha256"] != source_hash
                 || snapshot_data["text_sha256"] != text_hash
                 || snapshot_data["document_sha256"] != digest(&document_bytes)
@@ -481,8 +496,12 @@ impl AnalysisPublisher {
                     "Validated PDF inputs changed".into(),
                 ));
             }
+            let mut contract = serde_json::json!({"visual_state":"unavailable"});
+            if snapshot_data["provider"] == "Gemini" {
+                contract["validation_pdf_input"] = serde_json::json!(true);
+            }
             VisualSnapshot {
-                contract: serde_json::json!({"visual_state":"unavailable"}),
+                contract,
                 figures: vec![],
                 tables: vec![],
             }
@@ -556,7 +575,11 @@ impl AnalysisPublisher {
                 "Document extraction identity differs".into(),
             ));
         }
-        if validation.is_some() && snapshot_data["config_sha256"] != hex(&expected_config_hash) {
+        if validation.is_some()
+            && (snapshot_data["config_sha256"] != hex(&expected_config_hash)
+                || snapshot_data["provider"]
+                    != serde_json::json!(input.provider_roles.get("visual")))
+        {
             return Err(SasooError::Incomplete(
                 "Approved configuration differs".into(),
             ));
@@ -715,7 +738,11 @@ impl AnalysisPublisher {
             if unresolved { return Err(SasooError::OutcomeUnknown("Analysis has unresolved provider requests".into())); }
             if let Some(policy) = validation {
                 let (total, approved): (i64,i64) = tx.query_row(
-                    "SELECT count(*),count(CASE WHEN p.class='live_validation' AND p.policy_version=?2 AND p.state='settled_known' AND r.attempt_id=?3 THEN 1 END) FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.execution_id=?1",
+                    "SELECT count(*),count(CASE WHEN p.class='live_validation' AND p.policy_version=?2 AND r.attempt_id=?3
+                     AND (p.state='settled_known' OR (
+                         p.provider='gemini' AND p.state='settled_usage_unknown' AND r.terminal='complete'
+                         AND json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll')
+                     )) THEN 1 END) FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.execution_id=?1",
                     params![scope.execution_id.0.to_string(),hex(&policy),scope.attempt_id.0.to_string()], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
                 if total == 0 || total != approved { return Err(SasooError::Incomplete("Live PDF requests have not settled under the approved policy".into())); }
             }
@@ -795,6 +822,15 @@ fn read_version(db: &Db, root: &Path, version: VersionId) -> Result<Vec<u8>> {
             conn.query_row("SELECT relative_path,artifact_sha256 FROM runtime_artifact_versions WHERE version_id=?1 AND state='ready'", [version.0.to_string()], |r| Ok((r.get(0)?,r.get(1)?)))
                 .optional().map_err(db_sql_error)?.ok_or_else(|| SasooError::NotFound("Artifact version does not exist".into()))
         })?;
+    read_checked_file(root, version, &relative, &expected)
+}
+
+pub(crate) fn read_checked_file(
+    root: &Path,
+    version: VersionId,
+    relative: &str,
+    expected: &str,
+) -> Result<Vec<u8>> {
     let expected_name = format!("results/{}.json", version.0);
     if relative != expected_name {
         return Err(SasooError::Incomplete("Artifact path is invalid".into()));

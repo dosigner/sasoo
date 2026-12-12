@@ -635,6 +635,48 @@ impl PhaseExecutor for CitationExecutor {
     }
 }
 
+pub(super) fn verify_contexts(entry: &mut Json, pages: &[(u64, String)]) {
+    use super::completion::evidence_text;
+    let quote = evidence_text(entry["evidence_context"].as_str().unwrap_or_default());
+    let mut matched = std::collections::BTreeSet::new();
+    for context in entry["cite_contexts"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter(|v| v.is_object())
+    {
+        let raw = context["sentence"].as_str().unwrap_or_default().trim();
+        let sentence = evidence_text(if raw.starts_with("--- Page ") {
+            raw.split_once('\n').map_or(raw, |(_, rest)| rest)
+        } else {
+            raw
+        });
+        let mut hits = pages
+            .iter()
+            .filter(|(_, text)| !sentence.is_empty() && text.contains(&sentence));
+        let page = hits.next().map(|p| p.0).filter(|_| hits.next().is_none());
+        context["evidence_page"] = json!(page);
+        context["evidence_status"] = json!(if page.is_some() {
+            "verified"
+        } else {
+            "unverified"
+        });
+        if !quote.is_empty()
+            && sentence.contains(&quote)
+            && let Some(n) = page
+        {
+            matched.insert(n);
+        }
+    }
+    let page = matched.first().filter(|_| matched.len() == 1);
+    entry["evidence_page"] = json!(page);
+    entry["evidence_status"] = json!(if page.is_some() {
+        "verified"
+    } else {
+        "unverified"
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

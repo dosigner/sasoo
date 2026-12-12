@@ -1,6 +1,6 @@
 //! Assemble model evidence and its metadata without storing source excerpts.
 use super::{
-    chat_retrieval::{Document, is_stop, search, verify_pages, words},
+    chat_retrieval::{Document, question_terms, retrieve_for_chat},
     selection_context::{Selection, match_selection},
 };
 use crate::error::{Result, SasooError};
@@ -42,10 +42,8 @@ pub fn assemble_context(
     let mut sources = vec![];
     let mut phase_states = BTreeMap::new();
     let question_lower = question.to_lowercase();
-    let terms: Vec<_> = words(&question_lower)
-        .into_iter()
-        .filter(|word| !is_stop(word))
-        .collect();
+    let terms = question_terms(&question_lower);
+    let mut selected_text = None;
     if let Some(selection) = selection {
         let selected_pages = physical_pages
             .and_then(|p| {
@@ -60,6 +58,7 @@ pub fn assemble_context(
         let body =
             serde_json::to_value(&matched).map_err(|e| SasooError::Internal(e.to_string()))?;
         let page = if matched.status == "matched" {
+            selected_text = Some(matched.selection.text.clone());
             Some(matched.selection.page)
         } else {
             None
@@ -74,7 +73,7 @@ pub fn assemble_context(
         materials.push(json!({"key":"selection","value":body}));
         sources.push(json!({"key":"selection","label":if page.is_some(){"선택 구절과 확인된 주변 문맥"}else{"선택 구절 (주변 문맥 미확인)"},"page":page,"end_page":end_page,"truncated":truncated,"chars":serde_json::to_string(&matched).map_err(|e|SasooError::Internal(e.to_string()))?.chars().count()}));
     }
-    let retrieved = verify_pages(search(document, question, 4), physical_pages);
+    let retrieved = retrieve_for_chat(document, question, physical_pages, selected_text.as_deref());
     if retrieved.is_empty() {
         sources.push(json!({"key":"retrieval_status","label":"질문과 관련된 원문 검색 결과 없음","chars":0,"truncated":false}));
     }

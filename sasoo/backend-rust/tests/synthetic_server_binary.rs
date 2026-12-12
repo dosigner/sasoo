@@ -1157,13 +1157,18 @@ async fn binary_shutdown_fences_new_work_and_reaps_owned_worker() {
         .await
         .unwrap();
     assert_eq!(shutdown.status(), 200);
-    tokio::time::timeout(Duration::from_secs(8), async {
-        while server.0.try_wait().unwrap().is_none() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("server did not wait for worker cleanup");
+    expect_closed(&mut server, &base).await;
+    let messages = std::io::read_to_string(server.0.stderr.take().unwrap()).unwrap();
+    let receipt: Value = serde_json::from_str(
+        messages
+            .lines()
+            .find_map(|line| line.strip_prefix("Runtime shutdown "))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(receipt["revoked_attempts"], 1);
+    assert_eq!(receipt["workers_observed_exited"], 1);
+    assert!(receipt["preserved_unknown"].as_i64().unwrap() >= 1);
     let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
     let (quiescing, state): (i64, String) = conn.query_row("SELECT s.quiescing,e.state FROM runtime_server_state s JOIN runtime_executions e ON e.execution_id=?1 WHERE s.singleton=1", [&execution], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
     assert_eq!(quiescing, 1);
@@ -1558,4 +1563,361 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn binary_stage_retry_and_standalone_synthesis_preserve_other_versions() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    full_server_fixture(&root).await;
+    let (mut server, base) = spawn_server(&root);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+    ready(&mut server, &client, &base).await;
+    let url = format!("{base}/api/analysis/1");
+    let post = |action: &str| {
+        client
+            .post(format!("{url}/{action}"))
+            .bearer_auth("synthetic-token")
+    };
+    let results = || {
+        client
+            .get(format!("{url}/results"))
+            .bearer_auth("synthetic-token")
+    };
+    let poll = || async {
+        for _ in 0..300 {
+            let result: Value = results().send().await.unwrap().json().await.unwrap();
+            if result["status"]["overall_status"] != "running" {
+                return result;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("worker did not settle")
+    };
+    let first: Value = post("run").send().await.unwrap().json().await.unwrap();
+    let old = poll().await;
+    assert_eq!(old["status"]["runtime_state"], "completed");
+    let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+    let pointers = || {
+        conn.prepare("SELECT resource_key,version_id FROM runtime_latest WHERE paper_id=1")
+            .unwrap()
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<std::collections::BTreeMap<_, _>>>()
+            .unwrap()
+    };
+    let before = pointers();
+    for (stage, id) in [
+        ("recipe", first["execution_id"].clone()),
+        ("visual", serde_json::json!(Uuid::new_v4())),
+    ] {
+        assert_eq!(
+            post("run")
+                .json(&serde_json::json!({"stage":stage,"execution_id":id}))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            409
+        );
+    }
+    let response = post("synthesis").send().await.unwrap();
+    let code = response.status();
+    let data: Value = response.json().await.unwrap();
+    assert_eq!(code, 200, "{data}");
+    assert_eq!(
+        data["problem_sentence"],
+        old["synthesis"]["problem_sentence"]
+    );
+    let after = pointers();
+    assert_ne!(before["analysis/synthesis"], after["analysis/synthesis"]);
+    for (key, id) in &before {
+        if key != "analysis/synthesis" {
+            assert_eq!(id, &after[key]);
+        }
+    }
+    let new = poll().await;
+    assert_eq!(new["status"]["retry_stage"], "synthesis");
+    assert_eq!(old["current_results"], new["current_results"]);
+    let single = |execution: &Value, resource: &str| {
+        let evidence:(i64,i64,String)=conn.query_row("SELECT (SELECT COUNT(*) FROM runtime_requests WHERE execution_id=?1),COUNT(*),MIN(resource_key) FROM runtime_artifact_versions WHERE execution_id=?1",[execution.as_str().unwrap()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(evidence, (1, 1, resource.to_owned()));
+    };
+    single(&new["status"]["execution_id"], "analysis/synthesis");
+    // Model a missing stage in an earlier partial run. Preserve its published fallback.
+    conn.execute("UPDATE runtime_operations SET expected_versions_json=json_remove(expected_versions_json,'$.versions.recipe') WHERE operation_id=?1",[new["status"]["execution_id"].as_str().unwrap()]).unwrap();
+    let retry = post("run")
+        .json(&serde_json::json!({"stage":"recipe","execution_id":new["status"]["execution_id"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(retry.status(), 202);
+    let result = poll().await;
+    assert_eq!(result["status"]["runtime_state"], "partial");
+    assert_eq!(result["current_results"], old["current_results"]);
+    single(&result["status"]["execution_id"], "analysis/recipe");
+    let retried = pointers();
+    for (key, id) in after {
+        if key == "analysis/recipe" {
+            assert_ne!(id, retried[&key]);
+        } else {
+            assert_eq!(id, retried[&key]);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn binary_retries_failed_synthesis_after_restart_without_losing_prior_methods() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    full_server_fixture(&root).await;
+    let path = root.join("synthetic/papers/1/responses.json");
+    let original = fs::read(&path).unwrap();
+    let mut fixtures: Vec<Value> = serde_json::from_slice(&original).unwrap();
+    let response = fixtures.last_mut().unwrap();
+    response["status"] = 400.into();
+    response["body"] = r#"{"error":{"message":"synthetic rejection"}}"#.into();
+    fs::write(&path, serde_json::to_vec(&fixtures).unwrap()).unwrap();
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let mut checkpoint = None;
+    for attempt in 0..2 {
+        let (mut server, base) = spawn_server(&root);
+        ready(&mut server, &http, &base).await;
+        let url = format!("{base}/api/analysis/1");
+        let mut run = http
+            .post(format!("{url}/run"))
+            .bearer_auth("synthetic-token");
+        if let Some((ref execution, _)) = checkpoint {
+            run = run.json(&serde_json::json!({"execution_id":execution,"stage":"synthesis"}));
+        }
+        let accepted = run.send().await.unwrap();
+        assert_eq!(accepted.status(), 202, "{}", accepted.text().await.unwrap());
+        let result = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let data: Value = http
+                    .get(format!("{url}/results"))
+                    .bearer_auth("synthetic-token")
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap();
+                if data["status"]["overall_status"] != "running" {
+                    break data;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let id = result["status"]["execution_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let current = &result["current_results"];
+        if attempt == 0 {
+            assert!(
+                current["synthesis"]["error"].is_string(),
+                "{:?}",
+                result["status"]
+            );
+            assert_eq!(
+                result["synthesis"]["problem_sentence"],
+                "Previous synthesis"
+            );
+            assert!(current["recipe"]["title"].is_string());
+            checkpoint = Some((id, current.clone()));
+            fs::write(&path, &original).unwrap();
+        } else {
+            assert!(current["synthesis"]["problem_sentence"].is_string());
+            let previous = &checkpoint.as_ref().unwrap().1;
+            for stage in ["screening", "citation", "visual", "recipe", "deep_dive"] {
+                assert_eq!(current[stage], previous[stage]);
+            }
+            let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+            assert_eq!(
+                db.query_row(
+                    "SELECT count(*) FROM runtime_requests WHERE execution_id=?1",
+                    [&id],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+                1
+            );
+        }
+        http.post(format!("{base}/shutdown"))
+            .bearer_auth("synthetic-token")
+            .header("x-shutdown-token", "synthetic-shutdown")
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while server.0.try_wait().unwrap().is_none() {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+#[cfg(unix)]
+async fn expect_closed(server: &mut Server, base: &str) {
+    let status = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("server did not exit");
+    assert!(status.success(), "cleanup failed with {status}");
+    assert!(std::net::TcpStream::connect(base.strip_prefix("http://").unwrap()).is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binary_shutdown_signal_and_owner_crash_leave_no_worker_before_dispatch() {
+    for crash in [false, true] {
+        let temp = TempDir::new().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        fixture(&root).await;
+        fs::write(
+            root.join("synthetic/papers/1/options.json"),
+            serde_json::json!({
+                "single_attempt": false, "pdf_input": false, "pre_dispatch_delay_ms": 5000,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let (mut server, base) = spawn_server(&root);
+        let client = reqwest::Client::new();
+        ready(&mut server, &client, &base).await;
+        let response = client
+            .post(format!("{base}/api/analysis/1/run"))
+            .bearer_auth("synthetic-token")
+            .send()
+            .await
+            .unwrap();
+        assert!(response.status().is_success());
+        let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+        let pid = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Ok(pid) = db.query_row("SELECT ar.pid FROM analysis_runs ar JOIN runtime_attempts a ON a.paper_id=ar.paper_id WHERE a.state='running'", [], |r| r.get::<_,i64>(0)) {
+                    break pid;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }).await.expect("worker did not register");
+        if crash {
+            server.0.kill().unwrap();
+            assert!(!server.0.wait().unwrap().success());
+        } else {
+            assert!(
+                Command::new("kill")
+                    .args(["-TERM", &server.0.id().to_string()])
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            expect_closed(&mut server, &base).await;
+        }
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("registered worker survived owner loss");
+        assert!(std::net::TcpStream::connect(base.strip_prefix("http://").unwrap()).is_err());
+        let observed: (bool,i64) = db.query_row("SELECT quiescing,(SELECT COUNT(*) FROM runtime_requests) FROM runtime_server_state WHERE singleton=1", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+        assert_eq!(observed, (!crash, 0));
+    }
+}
+
+#[cfg(all(feature = "pdf-xberg-native", target_os = "macos"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binary_shutdown_electron_pipe_eof_closes_development_server() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    fs::write(
+        root.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
+    fs::write(root.join(".sasoo-rust-development"), "isolated-replay-v1\n").unwrap();
+    let addr = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let mut server = Server(
+        isolated_backend_command()
+            .env("SASOO_RUST_ISOLATED_ROOT", &root)
+            .env("SASOO_RUST_DEV_RUNTIME", "1")
+            .env("SASOO_ELECTRON_PARENT", "1")
+            .env("SASOO_API_TOKEN", "synthetic-token")
+            .args(["--host", "127.0.0.1", "--port", &addr.port().to_string()])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let base = format!("http://{addr}");
+    ready(&mut server, &reqwest::Client::new(), &base).await;
+    drop(server.0.stdin.take());
+    expect_closed(&mut server, &base).await;
+    let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+    assert!(
+        db.query_row(
+            "SELECT quiescing FROM runtime_server_state WHERE singleton=1",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binary_shutdown_lost_owner_never_reports_success() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    fixture(&root).await;
+    let (mut server, base) = spawn_server(&root);
+    let client = reqwest::Client::new();
+    ready(&mut server, &client, &base).await;
+    let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+    db.execute(
+        "UPDATE runtime_server_state SET owner_id='other' WHERE singleton=1",
+        [],
+    )
+    .unwrap();
+    let response = client
+        .post(format!("{base}/shutdown"))
+        .bearer_auth("synthetic-token")
+        .header("x-shutdown-token", "synthetic-shutdown")
+        .send()
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    let error = startup_failure(&mut server).await;
+    assert!(error.contains("Runtime shutdown incomplete"));
+    assert!(!error.contains("workers_observed_exited"));
+    assert!(std::net::TcpStream::connect(base.strip_prefix("http://").unwrap()).is_err());
 }

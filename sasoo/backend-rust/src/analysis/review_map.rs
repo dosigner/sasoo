@@ -8,15 +8,14 @@ use crate::{
             AnalysisPhase, PhaseExecutor, ProviderGateway, RunContext, StageInput, StageOutput,
         },
         screening::stage::{
-            ChainCall, OPENAI_DOC_TEXT_CHAR_LIMIT, choice, clean_llm_json, input_coverage,
-            parse_error_text, parse_summary_json, python_dumps, result_cost_or_mark, result_row,
-            run_chain_stage, source_signature, stage_max_output_tokens, stage_output, truthy,
+            ChainCall, choice, clean_llm_json, parse_error_text, parse_summary_json, python_dumps,
+            result_cost_or_mark, result_row, run_chain_stage, source_signature,
+            stage_max_output_tokens, stage_output, truthy,
         },
-        visual::doc_reference_phrase,
     },
     error::{Result, SasooError},
     providers::transport::BoxFuture,
-    types::{Json, ProviderId},
+    types::Json,
 };
 use serde_json::json;
 
@@ -58,10 +57,7 @@ impl PhaseExecutor for ReviewMapExecutor {
             let instruction = instructions::REVIEW_MAP_INSTRUCTION;
             let prompt_chain = format!(
                 "{instruction}\n\n{}를 바탕으로 리뷰 지도를 만들어줘.",
-                doc_reference_phrase(
-                    choice.provider == ProviderId::OpenAi,
-                    self.source.openai_pdf()
-                )
+                self.source.reference_phrase(choice.provider)
             );
             let prompt_fallback = format!("논문 텍스트:\n{source_text}\n\n{instruction}");
             // Python keys the cache with 16000 while the call itself passes None (the
@@ -115,8 +111,7 @@ impl PhaseExecutor for ReviewMapExecutor {
                     if !payload.get("parts").is_some_and(truthy) {
                         return Err("리뷰 지도에 파트가 없습니다".to_owned());
                     }
-                    payload["_input_coverage"] =
-                        input_coverage(source_text, source_hash, Some(OPENAI_DOC_TEXT_CHAR_LIMIT));
+                    payload["_input_coverage"] = self.source.coverage(ctx, source_text);
                     Ok(payload)
                 })
             };

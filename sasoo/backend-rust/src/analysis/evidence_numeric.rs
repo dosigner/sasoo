@@ -251,15 +251,22 @@ fn match_at(s: &[char], p: usize) -> Option<(usize, Option<Number>)> {
 
 /// `_numeric_tokens`: (number, matched text) for each `_NUMBER_TOKEN.finditer` hit.
 pub fn numeric_tokens(text: &str) -> Vec<(Number, String)> {
-    let s: Vec<char> = text.chars().collect();
+    let chars: Vec<_> = text.chars().collect();
+    numeric_spans(&chars)
+        .into_iter()
+        .map(|(n, range)| (n, chars[range].iter().collect()))
+        .collect()
+}
+
+pub(crate) fn numeric_spans(s: &[char]) -> Vec<(Number, std::ops::Range<usize>)> {
     let mut out = Vec::new();
     let mut p = 0;
     while p < s.len() {
         let behind_ok = p == 0 || !(s[p - 1].is_ascii_digit() || s[p - 1] == '.');
-        match match_at(&s, p).filter(|_| behind_ok) {
+        match match_at(s, p).filter(|_| behind_ok) {
             Some((end, value)) => {
                 if let Some(number) = value {
-                    out.push((number, s[p..end].iter().collect()));
+                    out.push((number, p..end));
                 }
                 p = end;
             }

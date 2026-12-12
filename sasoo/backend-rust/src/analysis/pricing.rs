@@ -291,3 +291,27 @@ pub fn python_decimal_str(text: &str) -> Result<String> {
     };
     Ok(format!("{sign}{fixed}"))
 }
+
+/// Use the two rates saved at dispatch, matching the live permit calculation.
+/// Never substitute a current model rate or the reservation for a missing price.
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) fn frozen_request_estimate(spec: &Value, usage: &KnownUsage) -> Option<Decimal> {
+    validate_usage(usage).ok()?;
+    let component = |name: &str, tokens: u64| {
+        let field = &spec[name];
+        let rate = match field {
+            Value::String(s) => Decimal::from_str_exact(s).ok()?,
+            Value::Number(n) => Decimal::from_str_exact(&n.to_string()).ok()?,
+            _ => return None,
+        };
+        if rate < Decimal::ZERO {
+            return None;
+        }
+        rate.checked_mul(Decimal::from(tokens))
+    };
+    let input = component("input_usd_per_million", usage.tokens_in)?;
+    let output = component("output_usd_per_million", usage.tokens_out)?;
+    input
+        .checked_add(output)?
+        .checked_div(Decimal::from(1_000_000))
+}

@@ -263,9 +263,16 @@ impl LibraryReader {
             dto.fields
                 .insert("runtime_state".into(), status["runtime_state"].clone());
             dto.fields.insert("backend_mode".into(), json!(self.mode()));
+            dto.fields.insert(
+                "generation_supported".into(),
+                json!(self.supports_mutation()),
+            );
+            dto.fields.insert(
+                "interactive_supported".into(),
+                json!(self.supports_mutation()),
+            );
             dto.fields
-                .insert("generation_supported".into(), json!(false));
-            dto.fields.insert("mutation_supported".into(), json!(false));
+                .insert("mutation_supported".into(), json!(self.supports_mutation()));
         } else if dto.fields["status"] == "analyzing" {
             dto.fields.insert("saved_status".into(), json!("analyzing"));
             dto.fields.insert("status".into(), json!("pending"));
@@ -273,9 +280,14 @@ impl LibraryReader {
         Ok(dto)
     }
 
+    pub(super) fn supports_mutation(&self) -> bool {
+        self.upload && self.runtime.is_some() && self.db.access() == DbAccess::ServerOwner
+    }
+
     fn mode(&self) -> &'static str {
         match (&self.runtime, self.db.access()) {
             (Some(_), DbAccess::ReadOnly) => "rust-validation-results",
+            (Some(_), _) if self.supports_mutation() => "rust-development",
             (Some(_), _) => "rust-synthetic",
             _ => "read-only",
         }
@@ -308,6 +320,13 @@ impl LibraryReader {
             && super::pdf_candidate::is_native(candidate, id)?
         {
             let mut dto = dto;
+            if self.supports_mutation() {
+                for purpose in ["chat", "figure"] {
+                    let model =
+                        crate::runtime::interactive::approved_model(&self.root, id.0, purpose);
+                    dto.fields.insert(format!("{purpose}_model"), json!(model));
+                }
+            }
             let (text_ready, extraction) = candidate.extraction_status(id)?;
             dto.fields.insert("text_ready".into(), text_ready.into());
             dto.fields.insert("extraction".into(), extraction);
@@ -349,7 +368,7 @@ impl LibraryReader {
         if self.runtime.is_some() {
             value["backend_mode"] = json!(self.mode());
             value["generation_supported"] = json!(false);
-            value["mutation_supported"] = json!(false);
+            value["mutation_supported"] = json!(self.supports_mutation());
             value["auto_analyze"] = json!(false);
             value["upload_analysis_supported"] = json!(self.upload);
         }
@@ -526,10 +545,17 @@ impl LibraryReader {
                 let response = runtime.results(id)?;
                 if resource == "visualizations" {
                     let mut plan = response["current_results"]["visualization"].clone();
-                    if response["status"]["analysis_core_status"] == "completed" && plan.is_object()
+                    let original = &response["status"]["visualization_execution_id"];
+                    if (response["status"]["analysis_core_status"] == "completed"
+                        || original.is_string())
+                        && plan.is_object()
                     {
                         plan["paper_id"] = json!(id.0);
-                        plan["run_token"] = response["status"]["execution_id"].clone();
+                        plan["run_token"] = if original.is_string() {
+                            original.clone()
+                        } else {
+                            response["status"]["execution_id"].clone()
+                        };
                         plan["model_used"] = json!("system");
                         plan["planned_at"] = Value::Null;
                         return Ok(plan);
@@ -560,7 +586,7 @@ impl LibraryReader {
                 }
                 if resource == "recipe" {
                     return Ok(
-                        json!({"paper_id":id.0,"recipe":current,"model_used":null,"created_at":null}),
+                        json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":{"status":"unverified","items":[]},"model_used":null,"created_at":null}),
                     );
                 }
                 current["paper_id"] = json!(id.0);
@@ -651,6 +677,24 @@ impl LibraryReader {
             }
             let observation = self.observation(&paper)?;
             let mut response = json!({"total":rows.len(),"visual_state":observation.visual_state,"visual_error":observation.visual_error,"artifacts_ready":observation.text_ready && observation.visual_ready,"artifacts_error":observation.visual_error});
+            #[cfg(feature = "pdf-xberg-native")]
+            if let Some(candidate) = &self.native_pdf
+                && super::pdf_candidate::is_native(candidate, id)?
+            {
+                // The native reader exposes embedded raster images only.
+                response["visual_state"] = json!("ready");
+                response["visual_error"] = Value::Null;
+                response["artifacts_error"] = Value::Null;
+                response["artifacts_ready"] = json!(!rows.is_empty());
+                for row in &mut rows {
+                    if row.get("extraction_engine").and_then(Value::as_str)
+                        == Some("xberg-embedded-image")
+                    {
+                        // The DB stores a content hash here, not a displayable resolver version.
+                        row.remove("resolver_version");
+                    }
+                }
+            }
             response[resource] = serde_json::to_value(rows)
                 .map_err(|_| SasooError::Internal("Cannot encode artifacts".into()))?;
             return Ok(response);

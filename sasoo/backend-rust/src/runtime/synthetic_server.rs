@@ -1,4 +1,4 @@
-//! Explicit synthetic-only server wiring. No live provider transport is used.
+//! Shared queue for offline replay and explicitly approved development runs.
 use crate::{
     analysis::config::{ConfigInput, ConfigSnapshot, resolve_config},
     error::{Result, SasooError},
@@ -32,6 +32,15 @@ pub(super) struct Fixture {
     pub(super) config: ConfigSnapshot,
     pub(super) extraction_version: String,
     pub(super) files: Vec<(String, Vec<u8>)>,
+}
+
+impl Fixture {
+    pub(super) fn live_manifest(&self) -> Option<crate::types::Hash256> {
+        self.files
+            .iter()
+            .find(|(name, _)| name == "manifest.json")
+            .map(|(_, data)| Sha256::digest(data).into())
+    }
 }
 
 pub(super) fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
@@ -207,6 +216,23 @@ fn prepare(db: &Db, fixture: &Fixture, paper: PaperId, legacy: bool) -> Result<A
             )
             .map_err(db_sql_error)
         })?;
+        if !legacy && fixture.live_manifest().is_some() {
+            let provider = match reference.provider {
+                crate::types::ProviderId::OpenAi => "openai",
+                crate::types::ProviderId::Gemini => "gemini",
+            };
+            let epoch = reference.epoch.0;
+            let installed = db.blocking_call(move |conn| {
+                conn.query_row("SELECT EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?1 AND epoch=?2 AND EXISTS(SELECT 1 FROM settings WHERE key=?3 AND value LIKE 'enc:v1:%' AND value!='enc:v1:synthetic'))",
+                    params![provider, epoch, key], |r| r.get::<_, bool>(0)).map_err(db_sql_error)
+            })?;
+            if !installed {
+                return Err(SasooError::CredentialUnavailable(
+                    "Approved credential is missing or changed".into(),
+                ));
+            }
+            continue;
+        }
         let isolated_openai = !legacy
             && reference.provider == crate::types::ProviderId::OpenAi
             && super::calculator_live::installed_epoch(db)? == Some(reference.epoch);
@@ -236,12 +262,13 @@ fn reconcile_child_exit(db: &Db, lease: &crate::runtime::supervisor::Lease) -> R
     let owner = db.owner_id()?.to_owned();
     db.blocking_call(move |conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
-        let active: Option<(String, bool)> = tx.query_row("SELECT e.state,e.cancel_requested FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.current_attempt_id=?2 AND e.generation=?3 AND e.state IN ('claimed','running','cancelling') AND a.state IN ('claimed','spawning','spawned','running') AND s.owner_id=?4",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(db_sql_error)?;
-        let Some((_, cancelled)) = active else { return Ok(()); };
+        let active: Option<(String, bool)> = tx.query_row("SELECT e.state,e.cancel_requested FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.current_attempt_id=?2 AND e.generation=?3 AND (e.state IN ('claimed','running','cancelling') OR (e.state='deleted' AND e.cancel_requested=1 AND EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id))) AND a.execution_id=e.execution_id AND a.generation=e.generation AND a.state IN ('claimed','spawning','spawned','running') AND s.owner_id=?4",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(db_sql_error)?;
+        let Some((execution_state, cancelled)) = active else { return Ok(()); };
         let (unknown, dispatched): (bool, bool) = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown')), EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",[scope.attempt_id.0.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
         let state = if unknown || dispatched { "needs_reconciliation" } else if cancelled { "cancelled" } else { "recovery_pending" };
         tx.execute("UPDATE runtime_requests SET state='settled',terminal='incomplete' WHERE attempt_id=?1 AND state='prepared'",[scope.attempt_id.0.to_string()]).map_err(db_sql_error)?;
         tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state IN ('claimed','spawning','spawned','running')",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
+        if execution_state == "deleted" { return tx.commit().map_err(db_sql_error); }
         tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('claimed','running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
         tx.execute("UPDATE analysis_runs SET status=?1 WHERE paper_id=?2 AND generation=?3 AND status='running'",params![state,scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
         if state == "cancelled" { tx.execute("UPDATE papers SET status='cancelled' WHERE id=?1 AND status='analyzing'",[scope.paper_id.0]).map_err(db_sql_error)?; }
@@ -250,7 +277,11 @@ fn reconcile_child_exit(db: &Db, lease: &crate::runtime::supervisor::Lease) -> R
 }
 
 fn materialize(root: &Path, fixture: &Fixture, execution: Uuid) -> Result<()> {
-    let base = child_dir(root, "synthetic", false)?;
+    let base = if fixture.live_manifest().is_some() {
+        child_dir(root, "validation", true)?
+    } else {
+        child_dir(root, "synthetic", false)?
+    };
     let name = execution.to_string();
     let dir = base.join(&name);
     fs::create_dir(&dir)?;
@@ -266,6 +297,28 @@ fn materialize(root: &Path, fixture: &Fixture, execution: Uuid) -> Result<()> {
             .open(dir.join(name))?;
         file.write_all(data)?;
         file.sync_all()?;
+    }
+    #[cfg(feature = "pdf-xberg-native")]
+    if fixture.live_manifest().is_some() {
+        let approvals = child_dir(root, "live-analysis", false)?;
+        let snapshot = fixture.config.snapshot();
+        let name = format!(
+            "{}.json",
+            super::validation_input::hex(&snapshot.pdf_identity.source_sha256)
+        );
+        let expected = snapshot
+            .prompt_schema_hashes
+            .get(super::live_analysis::APPROVAL)
+            .ok_or_else(|| SasooError::BudgetBlocked("Missing approval digest".into()))?;
+        // Move the one-run approval out of the pending directory before starting the worker.
+        std::fs::rename(approvals.join(name), dir.join("approval.json"))?;
+        let bytes = read_file(&dir, "approval.json", 1024 * 1024)?;
+        if Sha256::digest(bytes).as_slice() != expected {
+            return Err(SasooError::BudgetBlocked(
+                "Live approval changed during dispatch".into(),
+            ));
+        }
+        crate::storage::durability::sync_directory(&approvals)?;
     }
     crate::storage::durability::sync_directory(&dir)?;
     crate::storage::durability::sync_directory(&base)?;
@@ -379,18 +432,31 @@ pub(super) fn open_queue(
                 signal.notify_one();
             })
         }));
+    let mut shutdown = shutdown;
+    let (stop, stopping) = watch::channel(false);
+    let owner = db.clone();
+    let receipt_db = db.clone();
+    // Revoke admission even while the supervisor waits for the worker handshake.
+    let fence = tokio::spawn(async move {
+        let _ = shutdown.wait_for(|stop| *stop).await;
+        let result = quiesce(&owner, !preserve_status).await;
+        let _ = stop.send(true);
+        result
+    });
     tokio::spawn(async move {
-        supervise(
-            db,
-            root,
-            executable,
-            fixtures,
-            notify,
-            shutdown,
-            !preserve_status,
-        )
-        .await;
-        let _ = done_tx.send(true);
+        let result = supervise(db, root, executable, fixtures, notify, stopping).await;
+        match (result, fence.await) {
+            (Ok(observed), Ok(Ok(revoked))) => {
+                match shutdown_receipt(&receipt_db, revoked, observed).await {
+                    Ok(receipt) => {
+                        eprintln!("Runtime shutdown {receipt}");
+                        let _ = done_tx.send(true);
+                    }
+                    Err(error) => eprintln!("Runtime shutdown incomplete: {error}"),
+                }
+            }
+            _ => eprintln!("Runtime shutdown incomplete, recovery required"),
+        }
     });
     Ok(Arc::new(service))
 }
@@ -402,8 +468,7 @@ async fn supervise(
     fixtures: FixtureSource,
     notify: Arc<Notify>,
     mut shutdown: watch::Receiver<bool>,
-    cancel_on_quit: bool,
-) {
+) -> Result<Option<Uuid>> {
     let policy = QueuePolicy {
         max_active: 1,
         max_attempts: 3,
@@ -421,6 +486,9 @@ async fn supervise(
             break;
         }
         loop {
+            if *shutdown.borrow() {
+                return Ok(None);
+            }
             let lease = match now_ms() {
                 Ok(now) => match claim_next(&db, now, &policy).await {
                     Ok(Some(lease)) => lease,
@@ -436,32 +504,43 @@ async fn supervise(
                 }
             };
             let prepared = fixtures(lease.scope.paper_id).and_then(|fixture| {
-                let id = lease.scope.execution_id.0.to_string();
-                let (version, config_hash): (String, Vec<u8>) = db.blocking_call(move |conn| {
-                    conn.query_row("SELECT extraction_version,config_hash FROM runtime_executions WHERE execution_id=?1", [id], |row| Ok((row.get(0)?, row.get(1)?))).map_err(db_sql_error)
-                })?;
-                if version != fixture.extraction_version || config_hash != fixture.config.sha256() {
-                    return Err(SasooError::Conflict("Prepared extraction or configuration changed".into()));
-                }
-                materialize(&root, &fixture, lease.scope.execution_id.0)
-            });
-            if let Err(error) = prepared {
-                eprintln!("Synthetic fixture preparation failed: {error}");
-                if let Err(error) = mark_unstarted(&db, &lease) {
-                    eprintln!("Synthetic attempt reconciliation required: {error}");
-                    if let Err(error) = reconcile_child_exit(&db, &lease) {
-                        eprintln!("Synthetic attempt remains unresolved: {error}");
+                let execution = lease.scope.execution_id.0;
+                let root = root.clone();
+                db.blocking_call(move |conn| {
+                    let (version, config_hash): (String, Vec<u8>) = conn.query_row(
+                        "SELECT extraction_version,config_hash FROM runtime_executions WHERE execution_id=?1 AND state='claimed' AND cancel_requested=0 AND EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0)",
+                        [execution.to_string()], |row| Ok((row.get(0)?, row.get(1)?))
+                    ).map_err(db_sql_error)?;
+                    if version != fixture.extraction_version || config_hash != fixture.config.sha256() {
+                        return Err(SasooError::Conflict("Prepared extraction or configuration changed".into()));
                     }
+                    // Serialize creation with deletion on the owner connection.
+                    materialize(&root, &fixture, execution)?;
+                    Ok(fixture.live_manifest())
+                })
+            });
+            let manifest = match prepared {
+                Ok(hash) => hash,
+                Err(error) => {
+                    eprintln!("Synthetic fixture preparation failed: {error}");
+                    if let Err(error) = mark_unstarted(&db, &lease) {
+                        eprintln!("Synthetic attempt reconciliation required: {error}");
+                        reconcile_child_exit(&db, &lease)?;
+                    }
+                    break;
                 }
-                break;
-            }
-            let mut child = match spawn_replay_claim(&db, &lease, &executable).await {
+            };
+            let spawned = match manifest {
+                Some(hash) => {
+                    super::supervisor::spawn_validation_claim(&db, &lease, &executable, hash).await
+                }
+                None => spawn_replay_claim(&db, &lease, &executable).await,
+            };
+            let mut child = match spawned {
                 Ok(child) => child,
                 Err(error) => {
                     eprintln!("Synthetic spawn requires inspection: {error:?}");
-                    if let Err(error) = reconcile_child_exit(&db, &lease) {
-                        eprintln!("Synthetic spawn reconciliation required: {error}");
-                    }
+                    reconcile_child_exit(&db, &lease)?;
                     break;
                 }
             };
@@ -480,7 +559,7 @@ async fn supervise(
                     Err(error) => {
                         eprintln!("Synthetic child status unavailable: {error}");
                         let _ = child.kill();
-                        let _ = child.wait();
+                        child.wait()?;
                         break;
                     }
                 }
@@ -488,7 +567,7 @@ async fn supervise(
                     .is_some_and(|at: std::time::Instant| at.elapsed() > Duration::from_secs(3))
                 {
                     let _ = child.kill();
-                    let _ = child.wait();
+                    child.wait()?;
                     break;
                 }
                 if !cancel_sent {
@@ -504,35 +583,26 @@ async fn supervise(
                     changed = shutdown.changed(), if !stopping => {
                         if changed.is_err() || *shutdown.borrow() {
                             stopping = true;
-                            if cancel_on_quit {
-                                let _ = crate::storage::executions::cancel_execution(
-                                    &db, lease.scope.paper_id, &lease.scope.execution_id.0.to_string()
-                                ).await;
-                            }
-                            if let Err(error) = quiesce(&db).await { eprintln!("Synthetic shutdown fence failed: {error}"); }
                             stop_at = Some(std::time::Instant::now());
                             drop(child.stdin.take());
                         }
                     }
                 }
             }
-            if let Err(error) = reconcile_child_exit(&db, &lease) {
-                eprintln!("Synthetic child reconciliation required: {error}");
-            }
+            reconcile_child_exit(&db, &lease)?;
             if stopping || *shutdown.borrow() {
-                return;
+                return Ok(Some(lease.scope.attempt_id.0));
             }
         }
     }
-    if let Err(error) = quiesce(&db).await {
-        eprintln!("Synthetic shutdown fence failed: {error}");
-    }
+    Ok(None)
 }
 
-async fn quiesce(db: &Db) -> Result<()> {
+async fn quiesce(db: &Db, cancel_on_quit: bool) -> Result<i64> {
     let owner = db.owner_id()?.to_owned();
     db.call(move |conn| {
-        let changed = conn
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let changed = tx
             .execute(
                 "UPDATE runtime_server_state SET quiescing=1 WHERE singleton=1 AND owner_id=?1",
                 [owner],
@@ -543,7 +613,156 @@ async fn quiesce(db: &Db) -> Result<()> {
                 "Shutdown lost server ownership".into(),
             ));
         }
-        Ok(())
+        // Connection-local snapshots keep counts specific to this shutdown.
+        tx.execute_batch("CREATE TEMP TABLE quit_attempts AS
+            SELECT attempt_id FROM runtime_attempts WHERE state IN ('claimed','spawning','spawned','running');
+            CREATE TEMP TABLE quit_requests AS
+            SELECT request_id FROM runtime_requests WHERE state IN ('prepared','dispatched','outcome_unknown','recovery_unknown');").map_err(db_sql_error)?;
+        let revoked = tx.query_row("SELECT count(*) FROM temp.quit_attempts", [], |r| r.get(0)).map_err(db_sql_error)?;
+        if cancel_on_quit {
+            tx.execute("UPDATE runtime_executions SET state='cancelling',cancel_requested=1 WHERE state IN ('claimed','running') AND EXISTS(SELECT 1 FROM runtime_paper_epochs p WHERE p.paper_id=runtime_executions.paper_id AND p.current_execution_id=runtime_executions.execution_id)", []).map_err(db_sql_error)?;
+            tx.execute("UPDATE analysis_runs SET cancel_requested=1 WHERE status='running' AND EXISTS(SELECT 1 FROM runtime_executions e WHERE e.paper_id=analysis_runs.paper_id AND e.generation=analysis_runs.generation AND e.state='cancelling')", []).map_err(db_sql_error)?;
+        }
+        tx.commit().map_err(db_sql_error)?;
+        Ok(revoked)
     })
     .await
+}
+
+async fn shutdown_receipt(
+    db: &Db,
+    revoked: i64,
+    observed: Option<Uuid>,
+) -> Result<serde_json::Value> {
+    db.call(move |conn| {
+        let (active, exited, settled, unknown): (i64, i64, i64, i64) = conn.query_row(
+            "SELECT
+                (SELECT count(*) FROM runtime_attempts JOIN temp.quit_attempts USING(attempt_id) WHERE state IN ('claimed','spawning','spawned','running')),
+                (SELECT count(*) FROM temp.quit_attempts WHERE attempt_id=?1),
+                (SELECT count(*) FROM runtime_requests JOIN temp.quit_requests USING(request_id) WHERE state='settled'),
+                (SELECT count(*) FROM runtime_requests JOIN temp.quit_requests USING(request_id) WHERE state IN ('dispatched','outcome_unknown','recovery_unknown'))",
+            [observed.map(|id|id.to_string())],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        ).map_err(db_sql_error)?;
+        if active != 0 {
+            return Err(SasooError::Incomplete("Worker cleanup remains unresolved".into()));
+        }
+        Ok(serde_json::json!({
+            "revoked_attempts": revoked,
+            "workers_observed_exited": exited,
+            "settled_requests": settled,
+            "preserved_unknown": unknown,
+        }))
+    }).await
+}
+
+#[cfg(all(test, feature = "pdf-xberg-native"))]
+mod approval_tests {
+    use super::*;
+    use crate::pdf::{
+        PdfInput, artifacts::VersionReceipt, extract_document, native::native_options,
+    };
+    use crate::runtime::{live_analysis, validation_input};
+    use serde_json::json;
+
+    #[test]
+    fn uploaded_pdf_uses_exactly_one_hash_bound_approval_without_a_cassette() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let source = include_bytes!("../../tests/fixtures/stage/synthetic-figure.pdf");
+        let path = root.join("source.pdf");
+        fs::write(&path, source).unwrap();
+        let hash = Sha256::digest(source);
+        let options = native_options();
+        let document = extract_document(
+            &PdfInput {
+                path: path.clone(),
+                source_sha256: hash.into(),
+            },
+            &options,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .unwrap();
+        let receipt = VersionReceipt {
+            version: "native-v1".into(),
+            source_sha256: format!("{hash:x}"),
+            document_sha256: crate::pdf::artifacts::hash(&serde_json::to_vec(&document).unwrap()),
+            options,
+            settings_bytes: String::new(),
+            text_state: "ready".into(),
+            pages_with_text: 1,
+            physical_pages: 1,
+            visual_ready: false,
+            analysis_state: "pending".into(),
+            metadata_state: "unknown".into(),
+            page_evidence: "unverified".into(),
+        };
+        let mut config: ConfigInput = serde_json::from_slice(include_bytes!(
+            "../../../../docs/validation/rust-backend/remaining-work-20261117/task-d/config-openai-epoch1.json"
+        )).unwrap();
+        config.pdf_identity.source_sha256 = hash.into();
+        let grant = json!({"approval_id":Uuid::new_v4(), "config":config,
+            "max_requests":6,"max_output_tokens":24000,"max_usd":"2"});
+        let pending = child_dir(&root, "live-analysis", true)
+            .unwrap()
+            .join(format!("{hash:x}.json"));
+        fs::write(&pending, grant.to_string()).unwrap();
+        fs::create_dir(root.join("library")).unwrap();
+        fs::write(
+            root.join(".sasoo-rust-isolated-fixture"),
+            "synthetic-only\n",
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+        db.execute_batch(r#"CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT);
+        INSERT INTO settings VALUES ('research_context','reader-context-fixture'),('default_explanation_level','undergrad'),('research_areas','["optics"]'),('agent_overrides','{"general":{"visual":"visual-only-fixture","deep_dive":"deep-only-fixture"}}'),('unrelated','do-not-forward');"#).unwrap();
+        let reader = crate::http::library::LibraryReader::open(&root).unwrap();
+        let fixture = live_analysis::prepare(&reader.db, &root, &path, &receipt, &document)
+            .unwrap()
+            .unwrap();
+        use crate::analysis::{graph::AnalysisPhase, pipeline_driver::RealDriver};
+        let frozen = fixture.config.snapshot();
+        assert_eq!(frozen.frozen_agent_catalog.len(), 5);
+        assert_eq!(frozen.profile["explanation_level"], "undergrad");
+        assert_eq!(frozen.profile["research_areas"], json!(["optics"]));
+        assert!(!frozen.profile.to_string().contains("do-not-forward"));
+        db.execute("DELETE FROM settings", []).unwrap();
+        for (phase, expected, excluded) in [
+            (
+                AnalysisPhase::Visual,
+                "visual-only-fixture",
+                "deep-only-fixture",
+            ),
+            (
+                AnalysisPhase::DeepDive,
+                "deep-only-fixture",
+                "visual-only-fixture",
+            ),
+        ] {
+            let prompt = RealDriver::instruction(frozen, phase, &[]);
+            assert!(prompt.contains("reader-context-fixture"));
+            assert!(prompt.contains(expected));
+            assert!(!prompt.contains(excluded));
+        }
+        let execution = Uuid::new_v4();
+        materialize(&root, &fixture, execution).unwrap();
+        let run = root.join("validation").join(execution.to_string());
+        let manifest = fs::read(run.join("manifest.json")).unwrap();
+        assert_eq!(
+            fixture.live_manifest().unwrap().as_slice(),
+            Sha256::digest(&manifest).as_slice()
+        );
+        let parsed = serde_json::from_slice(&manifest).unwrap();
+        live_analysis::verify_approval(&run, fixture.config.snapshot(), &parsed).unwrap();
+        assert!(!pending.exists());
+        assert!(
+            live_analysis::prepare(&reader.db, &root, &path, &receipt, &document)
+                .unwrap()
+                .is_none()
+        );
+        fs::write(run.join("approval.json"), "{}").unwrap();
+        assert!(live_analysis::verify_approval(&run, fixture.config.snapshot(), &parsed).is_err());
+        assert!(materialize(&root, &fixture, Uuid::new_v4()).is_err());
+        assert_eq!(validation_input::hex(&hash), receipt.source_sha256);
+    }
 }

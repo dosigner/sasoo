@@ -136,7 +136,7 @@ pub struct VersionReceipt {
 pub(crate) fn save_version(
     dir: &Path,
     version: &str,
-    document: &DocumentArtifact,
+    document: &super::enrichment::NativeDocument,
     options: &PdfOptions,
     settings: &str,
 ) -> Result<VersionReceipt> {
@@ -167,7 +167,7 @@ pub(crate) fn save_version(
         physical_pages: pages.len(),
         visual_ready: false,
         analysis_state: "not_run".into(),
-        metadata_state: "filename_stub_unverified".into(),
+        metadata_state: metadata_state(document).into(),
         page_evidence: "page_unverified".into(),
     };
     write_new(&dir.join("document.json"), &bytes)?;
@@ -183,7 +183,7 @@ pub(crate) fn save_version(
 pub(crate) fn load_version(
     dir: &Path,
     expected_document_hash: &str,
-) -> Result<(VersionReceipt, DocumentArtifact)> {
+) -> Result<(VersionReceipt, super::enrichment::NativeDocument)> {
     let receipt: VersionReceipt =
         serde_json::from_slice(&read_bounded(&dir.join("receipt.json"), 65536)?)
             .map_err(|_| SasooError::Incomplete("Invalid PDF receipt".into()))?;
@@ -193,7 +193,7 @@ pub(crate) fn load_version(
             "Saved PDF artifact hash differs".into(),
         ));
     }
-    let document: DocumentArtifact = serde_json::from_slice(&bytes)
+    let document: super::enrichment::NativeDocument = serde_json::from_slice(&bytes)
         .map_err(|_| SasooError::Incomplete("Invalid PDF artifact".into()))?;
     document.validate()?;
     let pages = page_text(&document);
@@ -210,7 +210,7 @@ pub(crate) fn load_version(
         || receipt.text_state != state
         || receipt.visual_ready
         || receipt.analysis_state != "not_run"
-        || receipt.metadata_state != "filename_stub_unverified"
+        || receipt.metadata_state != metadata_state(&document)
         || receipt.page_evidence != "page_unverified"
     {
         return Err(SasooError::Conflict(
@@ -243,4 +243,19 @@ pub(crate) fn checkpoint(name: &str) -> Result<()> {
         return Err(SasooError::Incomplete(format!("Synthetic fault: {name}")));
     }
     Ok(())
+}
+
+#[cfg(feature = "pdf-xberg-native")]
+fn metadata_state(document: &super::enrichment::NativeDocument) -> &'static str {
+    if document.metadata.as_ref().is_some_and(|m| {
+        m.title.is_some()
+            || m.authors.is_some()
+            || m.doi.is_some()
+            || m.year.is_some()
+            || m.domain != "general"
+    }) {
+        "native_metadata_unverified"
+    } else {
+        "filename_stub_unverified"
+    }
 }

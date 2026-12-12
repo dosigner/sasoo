@@ -2,7 +2,7 @@
 use crate::{
     analysis::{
         config::ConfigSnapshot, document_context::build_document_context_from_text,
-        graph::AnalysisPhase, visual::VisualSnapshot,
+        graph::AnalysisPhase, pipeline_driver::phase_name, visual::VisualSnapshot,
     },
     error::{Result, SasooError},
     types::{Hash256, Json, ProviderId, VersionId},
@@ -10,20 +10,6 @@ use crate::{
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-
-fn phase_name(phase: AnalysisPhase) -> &'static str {
-    use AnalysisPhase::*;
-    match phase {
-        Screening => "screening",
-        Citation => "citation",
-        Visual => "visual",
-        Recipe => "recipe",
-        DeepDive => "deep_dive",
-        ReviewMap => "review_map",
-        Synthesis => "synthesis",
-        Visualization => "visualization",
-    }
-}
 
 /// `stages` are the already validated stored rows and their input hashes.
 /// Replay and live PDF runs share the sequential stage ordering.
@@ -38,14 +24,21 @@ pub fn verify_core_inputs(
     use AnalysisPhase::*;
     let invalid = || SasooError::Incomplete("Stage input identity differs".into());
     let frozen = config.snapshot();
+    let independent = frozen.provider_roles.get("visual") != frozen.provider_roles.get("deep_dive");
+    let expected_provider =
+        if visual_sha256.is_none() && visual.contract["validation_pdf_input"] == true {
+            ProviderId::Gemini
+        } else {
+            ProviderId::OpenAi
+        };
     if full_text.trim().is_empty()
         || (visual_sha256.is_some() != (frozen.limits.get("synthetic_pdf_input") == Some(&1)))
-        || frozen.provider_roles.is_empty()
-        || frozen
-            .provider_roles
-            .values()
-            .any(|p| *p != ProviderId::OpenAi)
-        || !frozen.provider_roles.contains_key("visual")
+        || frozen.provider_roles.get("visual") != Some(&expected_provider)
+        || super::pipeline_driver::validate_chain_providers(
+            &frozen.provider_roles,
+            super::pipeline_driver::mixed_allowed(frozen),
+        )
+        .is_err()
         || !frozen.provider_roles.contains_key("deep_dive")
         || (visual_sha256.is_some()
             && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
@@ -112,6 +105,24 @@ pub fn verify_core_inputs(
     let mut prior: Vec<Json> = Vec::new();
     for phase in phases {
         let (version_id, payload, recorded_hash) = stages.get(&phase).ok_or_else(invalid)?;
+        if independent && matches!(phase, DeepDive | ReviewMap) {
+            let result = payload["result"]
+                .as_str()
+                .and_then(|raw| serde_json::from_str::<Json>(raw).ok())
+                .ok_or_else(invalid)?;
+            if result["skipped"] != true {
+                let coverage = &result["_input_coverage"];
+                if coverage["mode"] != "text"
+                    || coverage["status"] != "provided_text"
+                    || coverage["text_sha256"]
+                        != format!("{:x}", Sha256::digest(full_text.as_bytes()))
+                    || !coverage["pdf_sha256"].is_null()
+                    || full_text.chars().count() >= super::stage::OPENAI_DOC_TEXT_CHAR_LIMIT
+                {
+                    return Err(invalid());
+                }
+            }
+        }
         let visual_input = (phase == Visual).then(|| {
             json!({
                 "contract": visual.contract,
@@ -142,7 +153,7 @@ pub fn verify_core_inputs(
         prior.push(json!({
             "phase": phase_name(phase), "version_id": version_id, "payload": payload,
             "remote_id": payload.get("interaction_id").and_then(Json::as_str),
-            "in_chain": matches!(phase, Visual | Recipe | DeepDive),
+            "in_chain": matches!(phase, Visual | Recipe) || (phase == DeepDive && !independent),
         }));
     }
     Ok(())

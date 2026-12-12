@@ -34,6 +34,34 @@ pub struct LedgerGateway {
     pub live_budget: Option<LiveBudget>,
 }
 
+impl LedgerGateway {
+    fn budget_for(&self, provider: ProviderId) -> Result<Option<LiveBudget>> {
+        let Some(mut budget) = self.live_budget.clone() else {
+            return Ok(None);
+        };
+        if budget.provider != provider {
+            // Only a mixed development run loads both explicitly approved credentials.
+            if budget.one_shot_epoch.is_some()
+                || !self.keys.contains_key(&provider)
+                || !self.keys.contains_key(&budget.provider)
+            {
+                return Err(SasooError::BudgetBlocked(
+                    "Provider is outside the approved run".into(),
+                ));
+            }
+            let (model, context, output, input_rate, output_rate) =
+                super::validation_input::development_model(provider);
+            budget.provider = provider;
+            budget.model = model.into();
+            budget.max_input_tokens = context;
+            budget.max_output_tokens = budget.max_output_tokens.min(output);
+            budget.input_usd_per_million = input_rate.parse().expect("static input rate");
+            budget.output_usd_per_million = output_rate.parse().expect("static output rate");
+        }
+        Ok(Some(budget))
+    }
+}
+
 impl ProviderGateway for LedgerGateway {
     fn scope(&self) -> CommitScope {
         self.scope.clone()
@@ -44,12 +72,13 @@ impl ProviderGateway for LedgerGateway {
         mut spec: NewRequestSpec,
     ) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
         Box::pin(async move {
-            if self.live_budget.is_none() && self.transport.is_external() {
+            let live_budget = self.budget_for(spec.provider)?;
+            if live_budget.is_none() && self.transport.is_external() {
                 return Err(SasooError::Forbidden(
                     "External provider transport requires a frozen live budget".into(),
                 ));
             }
-            if let Some(budget) = &self.live_budget {
+            if let Some(budget) = &live_budget {
                 spec.max_output_tokens
                     .get_or_insert(budget.max_output_tokens);
             }
@@ -73,7 +102,7 @@ impl ProviderGateway for LedgerGateway {
                     ProviderId::Gemini => gemini::build_request(&spec, key.expose_secret())?,
                 };
                 let wire_sha256: [u8; 32] = Sha256::digest(&request.body).into();
-                let prepared = match &self.live_budget {
+                let prepared = match &live_budget {
                     Some(budget) => self.ledger.prepare_admit_live(
                         &self.scope,
                         &self.owner_id,
@@ -88,7 +117,7 @@ impl ProviderGateway for LedgerGateway {
                     )?,
                 };
                 let id = prepared.spec.id;
-                if self.live_budget.is_none() {
+                if live_budget.is_none() {
                     self.ledger.admit_analysis(
                         id,
                         &self.scope,
@@ -96,51 +125,83 @@ impl ProviderGateway for LedgerGateway {
                         self.worker_instance_id,
                     )?;
                 }
-                let received = tokio::select! {
-                    biased;
-                    _ = self.cancel.cancelled() => Err(SasooError::OutcomeUnknown("Provider request was interrupted; remote outcome unknown".into())),
-                    response = self.transport.send(request) => response,
-                };
-                let now = i64::try_from(
-                    SystemTime::now()
-                        .duration_since(UNIX_EPOCH)
-                        .map_err(|_| SasooError::Internal("Clock is before Unix epoch".into()))?
-                        .as_millis(),
-                )
-                .map_err(|_| SasooError::Internal("Clock is outside supported range".into()))?;
-                let outcome = match received {
-                    Ok(response) => match spec.provider {
-                        ProviderId::OpenAi => openai::parse_response(
-                            &spec.model,
-                            response.status,
-                            &response.body,
-                            now,
-                        ),
-                        ProviderId::Gemini => gemini::parse_response(
-                            &spec.model,
-                            response.status,
-                            &response.body,
-                            now,
-                        ),
-                    },
-                    Err(_) => transport_error_outcome(
-                        "Provider transport failed; remote outcome unknown",
-                        now,
-                    ),
-                };
-                // The same outcome is retried in storage only; it never re-enters transport.
-                for save_attempt in 0..3 {
-                    match self.ledger.append_outcome(id, &outcome) {
-                        Ok(()) => break,
-                        Err(SasooError::StorageBusy(_)) if save_attempt < 2 => {
-                            tokio::time::sleep(Duration::from_millis(50)).await
-                        }
-                        Err(error) => return Err(error),
+                // After admission the producer owns accounting even if the worker stops waiting.
+                let transport = self.transport.clone();
+                let ledger = self.ledger.clone();
+                let policy = live_budget.clone();
+                let model = spec.model.clone();
+                let provider = spec.provider;
+                let stop = self.cancel.clone();
+                let producer = tokio::spawn(async move {
+                    if stop.is_cancelled() {
+                        ledger.interrupt_waiter(id)?;
+                        return Err(SasooError::Conflict(
+                            "Analysis cancellation was requested".into(),
+                        ));
                     }
-                }
-                if let Some(budget) = &self.live_budget {
-                    self.ledger.settle_live_permit(id, &outcome, budget)?;
-                }
+                    let received = transport.send(request).await;
+                    let now = i64::try_from(
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map_err(|_| SasooError::Internal("Clock is before Unix epoch".into()))?
+                            .as_millis(),
+                    )
+                    .map_err(|_| SasooError::Internal("Clock is outside supported range".into()))?;
+                    let outcome = match received {
+                        // Keep adapter replay fidelity, but never spool an external error
+                        // body. It can echo credentials, upload sessions or paper text.
+                        Ok(response)
+                            if policy.is_some() && !(200..300).contains(&response.status) =>
+                        {
+                            let category = match response.status {
+                                401 | 403 => "authentication_failed",
+                                429 => "rate_limited",
+                                408 | 504 => "timeout",
+                                _ => "http_error",
+                            };
+                            crate::providers::types::http_error_outcome(
+                                response.status,
+                                category.as_bytes(),
+                                now,
+                            )
+                        }
+                        Ok(response) => match provider {
+                            ProviderId::OpenAi => {
+                                openai::parse_response(&model, response.status, &response.body, now)
+                            }
+                            ProviderId::Gemini => {
+                                gemini::parse_response(&model, response.status, &response.body, now)
+                            }
+                        },
+                        Err(_) => transport_error_outcome(
+                            "Provider transport failed; remote outcome unknown",
+                            now,
+                        ),
+                    };
+                    // The same outcome is retried in storage only; it never re-enters transport.
+                    for save_attempt in 0..3 {
+                        let saved = match &policy {
+                            Some(budget) => ledger.settle_live_permit(id, &outcome, budget),
+                            None => ledger.append_outcome(id, &outcome),
+                        };
+                        match saved {
+                            Ok(()) => break,
+                            Err(SasooError::StorageBusy(_)) if save_attempt < 2 => {
+                                tokio::time::sleep(Duration::from_millis(50)).await
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    Ok(outcome)
+                });
+                let outcome = tokio::select! {
+                    biased;
+                    _ = self.cancel.cancelled() => {
+                        self.ledger.interrupt_waiter(id)?;
+                        return Err(SasooError::ProviderTransport("Provider waiter cancelled; usage may arrive later".into()));
+                    }
+                    result = producer => result.map_err(|_| SasooError::OutcomeUnknown("Provider producer interrupted".into()))??,
+                };
                 if outcome.terminal == RequestOutcome::OutcomeUnknown {
                     return Err(SasooError::ProviderTransport(
                         "Provider transport failed; remote outcome unknown".into(),
@@ -210,9 +271,14 @@ impl Transport for GeminiFilesTransport {
         request: crate::providers::transport::HttpRequest,
     ) -> BoxFuture<'_, Result<crate::providers::transport::HttpResponse>> {
         Box::pin(async move {
-            let kind = if request.method == "POST" && request.url.starts_with(gemini::UPLOAD_URL) {
+            if self.gateway.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let kind = if request.method == "POST" && gemini::is_upload_url(&request.url) {
                 "upload"
-            } else if request.method == "GET" && request.url.starts_with(gemini::FILES_URL) {
+            } else if request.method == "GET" && gemini::is_poll_url(&request.url) {
                 "poll"
             } else {
                 return Err(SasooError::Forbidden(
@@ -224,7 +290,12 @@ impl Transport for GeminiFilesTransport {
             } else {
                 (&self.polls, self.max_poll_requests)
             };
-            if count.fetch_add(1, Ordering::SeqCst) >= max {
+            if count
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+                    (n < max).then(|| n + 1)
+                })
+                .is_err()
+            {
                 return Err(SasooError::BudgetBlocked(
                     "Gemini Files API request limit reached".into(),
                 ));
@@ -307,7 +378,6 @@ impl Transport for GeminiFilesTransport {
                     now,
                 ),
             };
-            self.gateway.ledger.append_outcome(id, &outcome)?;
             self.gateway
                 .ledger
                 .settle_live_permit(id, &outcome, budget)?;

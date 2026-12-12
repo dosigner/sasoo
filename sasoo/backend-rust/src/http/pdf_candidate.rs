@@ -327,7 +327,16 @@ async fn paper_route(
                 ));
             }
         };
-        let selection: Selection = match serde_json::from_slice(&bytes) {
+        #[derive(serde::Deserialize)]
+        struct SelectionRequest {
+            #[serde(flatten)]
+            selection: Selection,
+            extraction_version: Option<String>,
+        }
+        let SelectionRequest {
+            selection,
+            extraction_version,
+        }: SelectionRequest = match serde_json::from_slice(&bytes) {
             Ok(s) => s,
             Err(_) => {
                 return failure(SasooError::InvalidInput(
@@ -336,7 +345,10 @@ async fn paper_route(
             }
         };
         return encoded(tokio::task::spawn_blocking(move || {
-            let (receipt,document)=service.load(id,None)?;
+            let (receipt,document)=service.load_enriched(id,None)?;
+            if extraction_version.is_some_and(|v|v!=receipt.version) {
+                return Err(SasooError::Conflict("This selection belongs to a previous extraction. Select the passage again.".into()));
+            }
             let pages=page_text(&document);
             if selection.page==0 || selection.end_page<selection.page || selection.end_page>pages.len() {return Err(SasooError::InvalidInput("Selection pages must be physical 1-based pages in this PDF".into()));}
             let mut context=match_selection(&pages[selection.page-1..selection.end_page],selection)?;
@@ -344,7 +356,10 @@ async fn paper_route(
                 context.source=Some(format!("native extraction {} (not independently confirmed)",receipt.version));
                 context.reason="저장된 native 추출 본문에서 유일하게 일치했어. 원본 페이지의 독립 검증은 아직 없어.".into();
             }
-            Ok(json!({"context":context,"extraction_version":receipt.version,"source_sha256":receipt.source_sha256,"page_evidence":"page_unverified","independent_page_verification":false}))
+            let boxes=if context.status=="matched" && context.selection.page==context.selection.end_page {
+                document.highlight(context.selection.page,&context.selection.text)
+            }else{None};
+            Ok(json!({"highlight":{"page":context.selection.page,"coordinate_space":"pdf_user_space","boxes":boxes},"context":context,"extraction_version":receipt.version,"source_sha256":receipt.source_sha256,"page_evidence":"page_unverified","independent_page_verification":false}))
         }).await);
     }
     if method != Method::GET {
@@ -363,7 +378,7 @@ async fn paper_route(
             Some("extraction")=>{
                 let historical=params.get("version").cloned();
                 let history=historical.is_some();
-                let (receipt,document)=service.load(id,historical)?;
+                let (receipt,document)=service.load_enriched(id,historical)?;
                 Ok(json!({"receipt":receipt,"document":document,"historical":history,"is_current":!history}))
             },
             Some("search")=>{

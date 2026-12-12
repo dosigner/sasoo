@@ -23,6 +23,7 @@ pub(crate) async fn enqueue_execution(
     db: &Db,
     input: NewExecution,
     preserve_paper_status: bool,
+    rerun: Option<crate::runtime::rerun::Request>,
 ) -> Result<()> {
     let owner_id = db.owner_id()?.to_string();
     let created_at_ms = i64::try_from(
@@ -57,6 +58,7 @@ pub(crate) async fn enqueue_execution(
             if !present {return Err(SasooError::CredentialUnavailable("A selected provider has no stored credential".into()));}
         }
         let epoch=input.paper_epoch.0.checked_add(1).ok_or_else(||SasooError::Conflict("Paper epoch is exhausted".into()))?;
+        if let Some(request)=rerun {crate::runtime::rerun::Plan::freeze(&tx,&input,request,created_at_ms)?;}
         let execution=input.execution_id.0.to_string();
         tx.execute("INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,created_at_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,'queued',?9)",params![execution,input.paper_id.0,epoch,input.source_sha256.as_slice(),input.extraction_version,input.config_bytes,input.config_hash.as_slice(),input.settings_revision,created_at_ms]).map_err(db_sql_error)?;
         // Starting a new analysis invalidates older interactive operation scopes.
@@ -83,7 +85,8 @@ pub async fn cancel_execution(db: &Db, paper: PaperId, execution_id: &str) -> Re
         let owned: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND owner_id=?1 AND quiescing=0)", [&owner], |r| r.get(0)).map_err(db_sql_error)?;
         if !owned { return Err(SasooError::FenceLost("Analysis owner changed or shutdown began".into())); }
         let current: Option<(String, String, bool)> = tx.query_row(
-            "SELECT e.execution_id,e.state,e.cancel_requested FROM runtime_paper_epochs p JOIN runtime_executions e ON e.execution_id=p.current_execution_id AND e.paper_id=p.paper_id AND e.paper_epoch=p.paper_epoch AND e.source_sha256=p.source_sha256 WHERE p.paper_id=?1",
+            "SELECT e.execution_id,e.state,e.cancel_requested FROM runtime_paper_epochs p JOIN runtime_executions e ON e.execution_id=p.current_execution_id AND e.paper_id=p.paper_id AND e.paper_epoch=p.paper_epoch AND e.source_sha256=p.source_sha256 WHERE p.paper_id=?1 AND EXISTS(SELECT 1 FROM papers WHERE id=p.paper_id)
+             AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=p.paper_id)",
             [paper.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         ).optional().map_err(db_sql_error)?;
         let Some((current_id, state, already_requested)) = current else { return Err(SasooError::NotFound("Current execution is missing".into())); };
@@ -98,13 +101,60 @@ pub async fn cancel_execution(db: &Db, paper: PaperId, execution_id: &str) -> Re
             }
             "claimed" | "running" | "cancelling" => {
                 let execution = tx.execute("UPDATE runtime_executions SET state='cancelling',cancel_requested=1 WHERE execution_id=?1 AND state IN ('claimed','running','cancelling')", [&requested]).map_err(db_sql_error)?;
-                let run = tx.execute("UPDATE analysis_runs SET cancel_requested=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE paper_id=?1 AND status='running'", [paper.0]).map_err(db_sql_error)?;
+                let run = tx.execute("UPDATE analysis_runs SET cancel_requested=1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE paper_id=?1 AND status='running'
+                    AND generation=(SELECT generation FROM runtime_executions WHERE execution_id=?2)", params![paper.0, requested]).map_err(db_sql_error)?;
                 if execution != 1 || run != 1 { return Err(SasooError::FenceLost("Active analysis changed during cancellation".into())); }
                 ("cancelling", true)
             }
             _ => (state.as_str(), already_requested),
         };
         tx.commit().map_err(db_sql_error)?;
-        Ok(json!({"paper_id":paper.0,"execution_id":requested,"runtime_state":next,"cancel_requested":cancel_requested}))
+        Ok(json!({"paper_id":paper.0,"execution_id":requested,"status":next,"runtime_state":next,"cancel_requested":cancel_requested}))
     }).await
+}
+
+/// Revoke only the current analysis. Keep its request and usage records for late settlement.
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+pub(crate) fn revoke_for_delete(
+    tx: &rusqlite::Transaction<'_>,
+    paper: PaperId,
+    owner: &str,
+) -> Result<bool> {
+    let current: Option<String> = tx.query_row(
+        "SELECT e.execution_id FROM runtime_executions e
+         JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id AND p.current_execution_id=e.execution_id
+           AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256
+         JOIN analysis_runs ar ON ar.paper_id=e.paper_id
+         JOIN runtime_server_state s ON s.singleton=1 AND s.owner_id=?2 AND s.quiescing=0
+         WHERE e.paper_id=?1
+           AND ((e.state='queued' AND ar.status='queued' AND e.current_attempt_id IS NULL)
+             OR (e.state IN ('claimed','running','cancelling') AND ar.status='running' AND ar.generation=e.generation
+                 AND EXISTS(SELECT 1 FROM runtime_attempts a WHERE a.attempt_id=e.current_attempt_id
+                   AND a.execution_id=e.execution_id AND a.paper_id=e.paper_id AND a.generation=e.generation
+                   AND a.state IN ('claimed','spawning','spawned','running')))
+             OR (e.state IN ('recovery_pending','needs_reconciliation','paused_for_quit') AND ar.status=e.state))
+           AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
+           AND NOT EXISTS(SELECT 1 FROM runtime_executions other WHERE other.paper_id=?1
+             AND other.execution_id<>e.execution_id AND other.state NOT IN ('completed','partial','failed','error','cancelled'))
+           AND NOT EXISTS(SELECT 1 FROM runtime_operations WHERE paper_id=?1
+             AND state NOT IN ('completed','failed','error','cancelled','deleted'))
+           AND NOT EXISTS(SELECT 1 FROM runtime_requests r WHERE r.paper_id=?1
+             AND r.state IN ('prepared','dispatched','outcome_unknown','recovery_unknown')
+             AND (r.execution_id IS NOT e.execution_id OR r.operation_id IS NOT NULL OR r.import_id IS NOT NULL))",
+        params![paper.0, owner], |r| r.get(0),
+    ).optional().map_err(db_sql_error)?;
+    let Some(execution) = current else {
+        return Ok(false);
+    };
+    // The supervisor observes cancel_requested and collects the child independently.
+    let changed = tx.execute(
+        "UPDATE runtime_executions SET state='deleted',cancel_requested=1 WHERE execution_id=?1",
+        [execution],
+    ).map_err(db_sql_error)?;
+    if changed != 1 {
+        return Err(SasooError::FenceLost(
+            "Analysis changed during deletion".into(),
+        ));
+    }
+    Ok(true)
 }

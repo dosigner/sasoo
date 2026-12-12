@@ -110,6 +110,32 @@ pub fn plan(recipe_row: &Json, deep_dive_row: &Json, include_html: bool) -> Resu
     Ok(json!({"total_count":items.len(),"items":items}))
 }
 
+// Rebuild from a bounded sequence of labels. Generated syntax and scripts never enter the renderer.
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) fn generated_mermaid(text: &str) -> Result<String> {
+    let invalid = || SasooError::ProviderTransport("Invalid method diagram response".into());
+    let text = text.trim();
+    let text = text
+        .strip_prefix("```json")
+        .and_then(|s| s.strip_suffix("```"))
+        .unwrap_or(text);
+    let result = crate::analysis::stage::loads_unique(text).map_err(|_| invalid())?;
+    let steps = result["steps"].as_array().ok_or_else(invalid)?;
+    if !(1..=MAX_STEPS).contains(&steps.len())
+        || steps.iter().any(|step| {
+            step.as_str()
+                .is_none_or(|s| s.chars().count() > MAX_LABEL_CHARS || label(s).is_empty())
+        })
+    {
+        return Err(invalid());
+    }
+    let rendered = plan(&json!({"result":result.to_string()}), &Json::Null, false)?;
+    Ok(rendered["items"][0]["mermaid_code"]
+        .as_str()
+        .ok_or_else(invalid)?
+        .to_owned())
+}
+
 fn method_explorer(steps: &[String]) -> String {
     let count = steps.len();
     let controls = if count > 1 {
@@ -190,7 +216,7 @@ pub fn add_image(plan: &mut Json, encoded: &str) -> Result<()> {
     Ok(())
 }
 
-fn validate_png(encoded: &str) -> Result<()> {
+pub(crate) fn validate_png(encoded: &str) -> Result<(u32, u32)> {
     let invalid = || SasooError::Incomplete("Gemini did not return a valid bounded PNG".into());
     if encoded.len() > MAX_IMAGE_BASE64 {
         return Err(invalid());
@@ -202,10 +228,11 @@ fn validate_png(encoded: &str) -> Result<()> {
     if info.width > IMAGE_SIZE || info.height > IMAGE_SIZE || info.animation_control.is_some() {
         return Err(invalid());
     }
+    let dimensions = (info.width, info.height);
     let mut frame = vec![0; reader.output_buffer_size().ok_or_else(invalid)?];
     reader.next_frame(&mut frame).map_err(|_| invalid())?;
     reader.finish().map_err(|_| invalid())?;
-    Ok(())
+    Ok(dimensions)
 }
 
 fn has_flowchart(item: &Json) -> bool {
@@ -257,9 +284,7 @@ pub fn valid_plan(payload: &Json) -> bool {
                 || item["diagram_type"] != "calculator"
                 || item["status"] != "completed"
                 || !item["calculator_spec"].is_object()
-                || !item["html_code"]
-                    .as_str()
-                    .is_some_and(|html| !html.is_empty())
+                || item["html_code"].as_str().is_none_or(str::is_empty)
                 || !prefix.last().is_some_and(has_html)
             {
                 return false;

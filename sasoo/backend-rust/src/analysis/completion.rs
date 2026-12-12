@@ -3,8 +3,8 @@ use crate::{
     analysis::{
         graph::{AnalysisPhase, InputCoverage, StageOutput},
         stage::{
-            REVIEW_SKIP_REASON, paper_type, parse_summary_json, screening_gate_decision,
-            stage_schema, truthy, validate_summary_extensions,
+            REVIEW_SKIP_REASON, paper_type, parse_summary_json, stage_schema, truthy,
+            validate_summary_extensions, workflow_gate,
         },
     },
     error::{Result, SasooError},
@@ -63,7 +63,7 @@ pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> 
     let screening_json = parse_summary_json(screening).map_err(|_| missing())?;
     for phase in [Recipe, DeepDive] {
         let output = required(phase)?;
-        let (skip, reason) = screening_gate_decision(Some(screening), phase_name(phase));
+        let (skip, reason) = workflow_gate(Some(screening), phase_name(phase));
         let expected = if skip {
             StageVerdict::SkippedWithReason { reason }
         } else {
@@ -339,4 +339,75 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
         return partial("Deep dive extensions are invalid");
     }
     StageVerdict::Valid
+}
+
+// Preserve case because SI prefixes such as m and M differ.
+pub(super) fn evidence_text(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfkc()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Resolve evidence only against the page-marked document, never against model output.
+pub fn verify_source_evidence(
+    phase: AnalysisPhase,
+    output: &mut StageOutput,
+    full_text: &str,
+) -> Result<()> {
+    use AnalysisPhase::{Citation, Recipe};
+    if !matches!(phase, Citation | Recipe) || output.skip_reason.is_some() {
+        return Ok(());
+    }
+    let Some(raw) = output.payload["result"].as_str() else {
+        return Ok(());
+    };
+    let Ok(mut data) = serde_json::from_str::<Json>(raw) else {
+        return Ok(());
+    };
+    let field = if phase == Citation {
+        "top_cited"
+    } else {
+        "parameters"
+    };
+    let Some(items) = data
+        .get_mut(field)
+        .and_then(Json::as_array_mut)
+        .filter(|a| !a.is_empty())
+    else {
+        return Ok(());
+    };
+    let mut pages = Vec::new();
+    let mut current = None;
+    let mut text = String::new();
+    for line in full_text.lines() {
+        if let Some(label) = line
+            .trim()
+            .strip_prefix("--- Page ")
+            .and_then(|s| s.strip_suffix(" ---"))
+        {
+            if let Some(page) = current.take() {
+                pages.push((page, evidence_text(&text)));
+            }
+            text.clear();
+            current = label.parse::<u64>().ok().filter(|n| *n > 0);
+        } else if current.is_some() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    if let Some(page) = current {
+        pages.push((page, evidence_text(&text)));
+    }
+    for item in items.iter_mut().filter(|v| v.is_object()) {
+        if phase == Citation {
+            super::citation::verify_contexts(item, &pages);
+        } else {
+            item["evidence_status"] = Json::from(super::recipe::parameter_status(item, &pages));
+        }
+    }
+    output.payload["result"] = Json::from(data.to_string());
+    Ok(())
 }

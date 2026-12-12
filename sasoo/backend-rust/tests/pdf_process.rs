@@ -220,14 +220,13 @@ fn service(root: &Path) -> PdfCandidate {
 fn ready(root: &Path) -> PathBuf {
     let until = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if let Ok(entries) = fs::read_dir(root.join("library/.sasoo-process")) {
-            if let Some(path) = entries
+        if let Ok(entries) = fs::read_dir(root.join("library/.sasoo-process"))
+            && let Some(path) = entries
                 .filter_map(|e| e.ok())
                 .map(|e| e.path())
                 .find(|p| p.join("ready").exists() && !p.join("release").exists())
-            {
-                return path;
-            }
+        {
+            return path;
         }
         assert!(
             std::time::Instant::now() < until,
@@ -369,14 +368,13 @@ async fn real_http_disconnect_retains_producer_slot_until_child_reaped() {
     let work = tokio::task::spawn_blocking(move || {
         let until = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            if let Ok(entries) = fs::read_dir(wait_root.join("library/.sasoo-process")) {
-                if let Some(path) = entries
+            if let Ok(entries) = fs::read_dir(wait_root.join("library/.sasoo-process"))
+                && let Some(path) = entries
                     .filter_map(|e| e.ok())
                     .map(|e| e.path())
                     .find(|p| p.join("child.json").exists())
-                {
-                    break path;
-                }
+            {
+                break path;
             }
             assert!(std::time::Instant::now() < until);
             std::thread::sleep(Duration::from_millis(5));

@@ -326,6 +326,21 @@ pub fn paper_type(screening: &Json) -> &'static str {
     }
 }
 
+/// Apply the Review workflow before the legacy relevance gate.
+pub fn workflow_gate(screening: Option<&str>, phase: &str) -> (bool, String) {
+    if screening
+        .and_then(|text| python_loads(&clean_llm_json(text)))
+        .is_some_and(|payload| paper_type(&payload) == "review")
+    {
+        match phase {
+            "recipe" => return (true, "not_applicable_recipe".into()),
+            "deep_dive" => return (true, REVIEW_SKIP_REASON.into()),
+            _ => {}
+        }
+    }
+    screening_gate_decision(screening, phase)
+}
+
 /// `_screening_gate_decision`: (skip, reason) for recipe or deep_dive.
 pub fn screening_gate_decision(screening_text: Option<&str>, phase: &str) -> (bool, String) {
     let none = (false, String::new());

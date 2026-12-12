@@ -6,6 +6,7 @@
 //! Other YAML (block scalars `|`/`>`, anchors, nested maps) makes the profile invalid
 //! instead of guessing; extend it if a user agent needs more.
 use crate::error::{Result, SasooError};
+use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +169,10 @@ fn as_text(value: Option<&Yaml>, default: &str) -> String {
 }
 
 pub fn parse_agent_md(text: &str) -> Result<AgentProfile> {
+    parse_profile(text).map(|(profile, _)| profile)
+}
+
+fn parse_profile(text: &str) -> Result<(AgentProfile, HashMap<String, Yaml>)> {
     let mut meta = HashMap::new();
     let mut body = text;
     if text.starts_with("---") {
@@ -221,13 +226,16 @@ pub fn parse_agent_md(text: &str) -> Result<AgentProfile> {
         Some(Yaml::Scalar(s)) => !s.is_empty(),
         Some(Yaml::List(items)) => !items.is_empty(),
     };
-    Ok(AgentProfile {
-        agent_name: as_text(meta.get("name"), ""),
-        domain: as_text(meta.get("domain"), ""),
-        personality: as_text(meta.get("personality"), ""),
-        enabled,
-        prompts,
-    })
+    Ok((
+        AgentProfile {
+            agent_name: as_text(meta.get("name"), ""),
+            domain: as_text(meta.get("domain"), ""),
+            personality: as_text(meta.get("personality"), ""),
+            enabled,
+            prompts,
+        },
+        meta,
+    ))
 }
 
 /// `_build_persona_prompt(agent, stage)`: personality plus the stage overlay section.
@@ -246,4 +254,157 @@ pub fn persona_prompt(agent: &AgentProfile, stage: Option<&str>) -> String {
         .map(strip)
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+pub(crate) const DEVELOPMENT_POLICY: &str = "development-screening-domain-v1";
+
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) use development::{catalog, reader_settings};
+
+#[cfg(feature = "pdf-xberg-native")]
+mod development {
+    use super::{Result, SasooError, Value, Yaml, as_text, parse_profile};
+    use crate::{
+        analysis::{config::FrozenAgent, prompts::parse_research_areas},
+        storage::db::{Db, db_sql_error},
+    };
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use std::{collections::BTreeMap, fs, io::Read, path::Path};
+
+    const BUILTINS: [&str; 5] = [
+        include_str!("../../../backend/agents/cell.md"),
+        include_str!("../../../backend/agents/circuit.md"),
+        include_str!("../../../backend/agents/general.md"),
+        include_str!("../../../backend/agents/neural.md"),
+        include_str!("../../../backend/agents/photon.md"),
+    ];
+
+    pub(crate) struct CatalogEntry {
+        pub frozen: FrozenAgent,
+        pub details: Value,
+    }
+
+    fn entry(raw_md: String, builtin: bool) -> Result<CatalogEntry> {
+        let (profile, meta) = parse_profile(&raw_md)?;
+        let name = profile.agent_name;
+        if name.trim().is_empty() || name.contains(['/', '\\']) {
+            return Err(SasooError::InvalidInput("Invalid agent name".into()));
+        }
+        let field = |key, default| as_text(meta.get(key), default);
+        let list = |key| match meta.get(key) {
+            Some(Yaml::List(items)) => items.clone(),
+            _ => Vec::new(),
+        };
+        let keywords = list("keywords");
+        let details = json!({
+            "name":name,"domain":profile.domain,"personality":profile.personality,
+            "display_name":field("display_name",""),"display_name_ko":field("display_name_ko",""),
+            "domain_display":field("domain_display",""),"domain_display_ko":field("domain_display_ko",""),
+            "quote":field("quote",""),"color":field("color","#6b7280"),"keywords":keywords,
+            "weighted_keywords":list("weighted_keywords"),"recipe_parameters":list("recipe_parameters"),
+            "openalex_subfields":list("openalex_subfields").iter().filter_map(|s|s.parse::<u32>().ok()).collect::<Vec<_>>(),
+            "model":field("model","gemini-pro"),"enabled":profile.enabled,
+            "builtin":builtin,"prompts":profile.prompts
+        });
+        let frozen = FrozenAgent {
+            name,
+            enabled: profile.enabled,
+            keywords,
+            sha256: Sha256::digest(raw_md.as_bytes()).into(),
+            raw_md,
+        };
+        Ok(CatalogEntry { frozen, details })
+    }
+
+    pub(crate) fn catalog(root: &Path) -> Result<BTreeMap<String, CatalogEntry>> {
+        let mut agents = BTreeMap::new();
+        for raw in BUILTINS {
+            let agent = entry(raw.to_owned(), true)?;
+            agents.insert(agent.frozen.name.clone(), agent);
+        }
+        let dir = root.join("agents");
+        let metadata = match dir.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(agents),
+            other => other?,
+        };
+        if !metadata.is_dir() || dir.canonicalize()? != dir {
+            return Err(SasooError::Forbidden("Invalid agent directory".into()));
+        }
+        let mut files = Vec::new();
+        for file in fs::read_dir(&dir)? {
+            let file = file?;
+            if file.file_type()?.is_file() && file.path().extension().is_some_and(|e| e == "md") {
+                files.push(file.path());
+            }
+        }
+        files.sort();
+        let mut remaining = 512 * 1024;
+        for path in files {
+            let mut raw = String::new();
+            fs::File::open(path)?
+                .take(remaining + 1)
+                .read_to_string(&mut raw)?;
+            remaining = remaining.checked_sub(raw.len() as u64).ok_or_else(|| {
+                SasooError::InvalidInput("Agent catalog exceeds size limit".into())
+            })?;
+            if let Ok(agent) = entry(raw, false) {
+                agents.insert(agent.frozen.name.clone(), agent);
+            }
+        }
+        Ok(agents)
+    }
+
+    /// Read only fields that can be sent to the model. Never copy arbitrary settings.
+    pub(crate) fn reader_settings(db: &Db) -> Result<Value> {
+        db.blocking_call(|conn| {
+            let mut query = conn
+                .prepare(
+                    "SELECT key,value FROM settings WHERE key IN (
+             'default_explanation_level','research_areas','research_context',
+             'field_expertise','reading_experience','research_role','agent_overrides')",
+                )
+                .map_err(db_sql_error)?;
+            let rows = query
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(db_sql_error)?;
+            let mut profile = json!({});
+            for row in rows {
+                let (key, value) = row.map_err(db_sql_error)?;
+                match key.as_str() {
+                    "default_explanation_level" => profile["explanation_level"] = json!(value),
+                    "research_areas" => {
+                        profile["research_areas"] = json!(parse_research_areas(&value))
+                    }
+                    "agent_overrides" => {
+                        let overrides: BTreeMap<String, BTreeMap<String, String>> =
+                            serde_json::from_str(&value).map_err(|_| {
+                                SasooError::InvalidInput("Invalid agent overrides".into())
+                            })?;
+                        profile["agent_overrides"] = json!(overrides);
+                    }
+                    _ => profile[key] = json!(value),
+                }
+            }
+            Ok(profile)
+        })
+    }
+}
+
+/// Keep user text separate from Markdown so headings cannot change another stage.
+pub(crate) fn overrides<'a>(
+    profile: &'a Value,
+    name: &'a str,
+) -> impl Iterator<Item = (&'static str, &'a str)> {
+    [
+        ("visual", "visual"),
+        ("recipe", "recipe"),
+        ("deep_dive", "deepdive"),
+    ]
+    .into_iter()
+    .filter_map(move |(phase, key)| {
+        profile["agent_overrides"][name][phase]
+            .as_str()
+            .map(|text| (key, text))
+    })
 }

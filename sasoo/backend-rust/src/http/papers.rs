@@ -305,53 +305,7 @@ impl PaperService {
                 "Only the server owner may update papers".into(),
             ));
         }
-        if let Some(domain) = &patch.domain
-            && !["optics", "bio", "ai_ml", "ee", "general"].contains(&domain.as_str())
-        {
-            return Err(SasooError::InvalidInput("Invalid domain".into()));
-        }
-        if let Some(agent) = &patch.agent_used
-            && !["photon", "cell", "neural", "circuit"].contains(&agent.as_str())
-        {
-            return Err(SasooError::InvalidInput("Invalid agent_used".into()));
-        }
-        if let Some(status) = &patch.status {
-            if !["pending", "analyzing", "completed", "error"].contains(&status.as_str()) {
-                return Err(SasooError::InvalidInput("Invalid paper status".into()));
-            }
-            if status == "analyzing" {
-                return Err(SasooError::Unsupported(
-                    "Starting analysis requires W10".into(),
-                ));
-            }
-        }
-        let default_agent = if patch.agent_used.is_none() {
-            patch
-                .domain
-                .as_ref()
-                .map(|domain| {
-                    self.domain_agents.get(domain).cloned().ok_or_else(|| {
-                        SasooError::Unsupported(
-                            "The frozen agent catalog has no domain mapping".into(),
-                        )
-                    })
-                })
-                .transpose()?
-        } else {
-            None
-        };
-        let Value::Object(mut fields) =
-            serde_json::to_value(patch).map_err(|error| SasooError::Internal(error.to_string()))?
-        else {
-            unreachable!()
-        };
-        fields.retain(|_, value| !value.is_null());
-        if fields.is_empty() {
-            return Err(SasooError::InvalidInput("No fields to update.".into()));
-        }
-        if let Some(agent) = default_agent {
-            fields.insert("agent_used".into(), agent.into());
-        }
+        let fields = patch_fields(patch, &self.domain_agents)?;
         let observation = self.observations.get(&id.0).cloned();
         let row = self.db.blocking_call(move |conn| {
             let tx = conn
@@ -364,40 +318,106 @@ impl PaperService {
                     "Artifact/title observations are required before updating a paper".into(),
                 ));
             }
-            let mut assignments = Vec::new();
-            let mut values = Vec::<rusqlite::types::Value>::new();
-            for (name, value) in fields {
-                assignments.push(format!("{name} = ?"));
-                values.push(match value {
-                    Value::String(text) => text.into(),
-                    Value::Number(number) => number
-                        .as_i64()
-                        .ok_or_else(|| SasooError::InvalidInput("year must be an integer".into()))?
-                        .into(),
-                    Value::Object(_) if name == "analysis_focus" => python_json(&value)?.into(),
-                    _ => {
-                        return Err(SasooError::InvalidInput(format!(
-                            "Invalid patch field {name}"
-                        )));
-                    }
-                });
-            }
-            values.push(id.0.into());
-            let changed = tx
-                .execute(
-                    &format!("UPDATE papers SET {} WHERE id = ?", assignments.join(", ")),
-                    params_from_iter(values.iter()),
-                )
-                .map_err(db_sql_error)?;
-            if changed != 1 {
-                return Err(paper_not_found(id));
-            }
+            write_patch(&tx, id, fields)?;
             let row = load_row(&tx, id)?;
             tx.commit().map_err(db_sql_error)?;
             Ok(row)
         })?;
         self.present(row)
     }
+}
+
+fn validate_patch(patch: &PaperPatch) -> Result<()> {
+    if let Some(domain) = &patch.domain
+        && !["optics", "bio", "ai_ml", "ee", "general"].contains(&domain.as_str())
+    {
+        return Err(SasooError::InvalidInput("Invalid domain".into()));
+    }
+    if let Some(agent) = &patch.agent_used
+        && !["photon", "cell", "neural", "circuit"].contains(&agent.as_str())
+    {
+        return Err(SasooError::InvalidInput("Invalid agent_used".into()));
+    }
+    if let Some(status) = &patch.status
+        && !["pending", "analyzing", "completed", "error"].contains(&status.as_str())
+    {
+        return Err(SasooError::InvalidInput("Invalid paper status".into()));
+    }
+    Ok(())
+}
+
+fn patch_fields(
+    patch: PaperPatch,
+    domain_agents: &BTreeMap<String, String>,
+) -> Result<Map<String, Value>> {
+    validate_patch(&patch)?;
+    if patch.status.as_deref() == Some("analyzing") {
+        return Err(SasooError::Unsupported(
+            "Analysis status is managed by the runtime.".into(),
+        ));
+    }
+    let default_agent = if patch.agent_used.is_none() {
+        patch
+            .domain
+            .as_ref()
+            .map(|domain| {
+                domain_agents.get(domain).cloned().ok_or_else(|| {
+                    SasooError::Unsupported("The frozen agent catalog has no domain mapping".into())
+                })
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let Value::Object(mut fields) =
+        serde_json::to_value(patch).map_err(|error| SasooError::Internal(error.to_string()))?
+    else {
+        unreachable!()
+    };
+    fields.retain(|_, value| !value.is_null());
+    if fields.is_empty() {
+        return Err(SasooError::InvalidInput("No fields to update.".into()));
+    }
+    if let Some(agent) = default_agent {
+        fields.insert("agent_used".into(), agent.into());
+    }
+    Ok(fields)
+}
+
+fn write_patch(
+    tx: &rusqlite::Transaction<'_>,
+    id: PaperId,
+    fields: Map<String, Value>,
+) -> Result<()> {
+    let mut assignments = Vec::new();
+    let mut values = Vec::<rusqlite::types::Value>::new();
+    for (name, value) in fields {
+        assignments.push(format!("{name} = ?"));
+        values.push(match value {
+            Value::String(text) => text.into(),
+            Value::Number(number) => number
+                .as_i64()
+                .ok_or_else(|| SasooError::InvalidInput("year must be an integer".into()))?
+                .into(),
+            Value::Object(_) if name == "analysis_focus" => python_json(&value)?.into(),
+            _ => {
+                return Err(SasooError::InvalidInput(format!(
+                    "Invalid patch field {name}"
+                )));
+            }
+        });
+    }
+    values.push(id.0.into());
+    let changed = tx
+        .execute(
+            &format!("UPDATE papers SET {} WHERE id = ?", assignments.join(", ")),
+            params_from_iter(values.iter()),
+        )
+        .map_err(db_sql_error)?;
+    if changed != 1 {
+        return Err(paper_not_found(id));
+    }
+    Ok(())
 }
 
 fn python_json(value: &Value) -> Result<String> {
@@ -694,3 +714,466 @@ pub(crate) async fn list_http(
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
     }
 }
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn ensure_mutable(tx: &rusqlite::Transaction<'_>, owner: &str, id: PaperId) -> Result<()> {
+    let idle: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND owner_id=?2 AND quiescing=0)
+         AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
+         AND NOT EXISTS(SELECT 1 FROM papers WHERE id=?1 AND status='analyzing')
+         AND NOT EXISTS(SELECT 1 FROM analysis_runs WHERE paper_id=?1 AND status NOT IN ('completed','partial','failed','error','cancelled'))
+         AND NOT EXISTS(SELECT 1 FROM runtime_executions WHERE paper_id=?1 AND state NOT IN ('completed','partial','failed','error','cancelled'))
+         AND NOT EXISTS(SELECT 1 FROM runtime_operations WHERE paper_id=?1 AND state NOT IN ('completed','failed','error','cancelled','deleted'))
+         AND NOT EXISTS(SELECT 1 FROM runtime_requests WHERE paper_id=?1 AND state IN ('prepared','dispatched','outcome_unknown','recovery_unknown'))",
+        rusqlite::params![id.0,owner], |r|r.get(0)).map_err(db_sql_error)?;
+    if !idle {
+        return Err(SasooError::Conflict(
+            "Paper has unfinished work or the server is shutting down.".into(),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn delete_rows(tx: &rusqlite::Transaction<'_>, id: PaperId) -> Result<()> {
+    // Retain the request, cost, and execution audit trail. Revoke all live references.
+    tx.execute("INSERT INTO runtime_tombstones(paper_id,paper_epoch,deleted_at_ms)
+        VALUES(?1,COALESCE((SELECT paper_epoch FROM runtime_paper_epochs WHERE paper_id=?1),0)+1,unixepoch('subsec')*1000)",[id.0]).map_err(db_sql_error)?;
+
+    for table in [
+        "runtime_latest",
+        "runtime_paper_epochs",
+        "analysis_runs",
+        "analysis_results",
+        "figures",
+        "tables",
+        "analysis_cache_events",
+        "experiment_plans",
+        "discussion_messages",
+    ] {
+        tx.execute(&format!("DELETE FROM {table} WHERE paper_id=?1"), [id.0])
+            .map_err(db_sql_error)?;
+    }
+    tx.execute(
+        "UPDATE runtime_artifact_versions SET state='deleted' WHERE paper_id=?1",
+        [id.0],
+    )
+    .map_err(db_sql_error)?;
+    for (table, sql) in [
+        (
+            "runtime_figure_snapshots",
+            "DELETE FROM runtime_figure_snapshots WHERE operation_id IN (SELECT operation_id FROM runtime_operations WHERE paper_id=?1)",
+        ),
+        (
+            "runtime_figure_resources",
+            "DELETE FROM runtime_figure_resources WHERE paper_id=?1",
+        ),
+        (
+            "pdf_candidate_operations",
+            "DELETE FROM pdf_candidate_operations WHERE version IN (SELECT version FROM pdf_candidate_versions WHERE paper_id=?1)",
+        ),
+        (
+            "pdf_candidate_current",
+            "DELETE FROM pdf_candidate_current WHERE paper_id=?1",
+        ),
+        (
+            "pdf_candidate_versions",
+            "DELETE FROM pdf_candidate_versions WHERE paper_id=?1",
+        ),
+    ] {
+        if tx.table_exists(None, table).map_err(db_sql_error)? {
+            tx.execute(sql, [id.0]).map_err(db_sql_error)?;
+        }
+    }
+    if tx
+        .execute("DELETE FROM papers WHERE id=?1", [id.0])
+        .map_err(db_sql_error)?
+        != 1
+    {
+        return Err(paper_not_found(id));
+    }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+struct ExecutionInputs {
+    dir: std::path::PathBuf,
+    files: Vec<std::path::PathBuf>,
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn execution_inputs(
+    tx: &rusqlite::Transaction<'_>,
+    root: &std::path::Path,
+    id: PaperId,
+) -> Result<Vec<ExecutionInputs>> {
+    use sha2::{Digest, Sha256};
+    use std::{fs, io::Read};
+    let unsafe_path = || SasooError::Forbidden("Unsafe execution input path.".into());
+    let mismatch = || SasooError::Conflict("Execution inputs do not match this paper.".into());
+    let mut stmt=tx.prepare("SELECT execution_id,source_sha256,lower(hex(config_hash)) FROM runtime_executions WHERE paper_id=?1").map_err(db_sql_error)?;
+    let rows = stmt
+        .query_map([id.0], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Vec<u8>>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(db_sql_error)?;
+    let mut inputs = Vec::new();
+    for row in rows {
+        let (execution, source, config) = row.map_err(db_sql_error)?;
+        let uuid = uuid::Uuid::parse_str(&execution).map_err(|_| unsafe_path())?;
+        if execution != uuid.to_string() {
+            return Err(unsafe_path());
+        }
+        for kind in ["validation", "synthetic"] {
+            let base = root.join(kind);
+            let dir = base.join(&execution);
+            if !base.try_exists()? {
+                continue;
+            }
+            if !fs::symlink_metadata(&base)?.is_dir() || base.canonicalize()? != base {
+                return Err(unsafe_path());
+            }
+            match fs::symlink_metadata(&dir) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+                Ok(meta) if meta.is_dir() && dir.canonicalize()? == dir => {}
+                Ok(_) => return Err(unsafe_path()),
+            }
+            // Delete only files written by materialize. Keep approvals and unknown files.
+            let mut files = Vec::new();
+            let names: &[&str] = if kind == "validation" {
+                &[
+                    "manifest.json",
+                    "source.pdf",
+                    "document.json",
+                    "full_text.txt",
+                ]
+            } else {
+                &[
+                    ".synthetic-replay",
+                    "source.pdf",
+                    "document.json",
+                    "full_text.txt",
+                    "responses.json",
+                    "options.json",
+                    "visual.json",
+                ]
+            };
+            for name in names {
+                let path = dir.join(name);
+                match fs::symlink_metadata(&path) {
+                    Ok(meta)
+                        if meta.is_file()
+                            && path.canonicalize()?.parent() == Some(dir.as_path()) =>
+                    {
+                        files.push(path)
+                    }
+                    Ok(_) => return Err(unsafe_path()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            if files.is_empty() {
+                continue;
+            }
+            let pdf = dir.join("source.pdf");
+            let marker = dir.join(names[0]);
+            if !files.contains(&pdf) || !files.contains(&marker) || marker.metadata()?.len() > 65536
+            {
+                return Err(mismatch());
+            }
+            let raw = fs::read(&marker)?;
+            if kind == "validation" {
+                let manifest: Value = serde_json::from_slice(&raw).map_err(|_| mismatch())?;
+                let hex: String = source.iter().map(|v| format!("{v:02x}")).collect();
+                if manifest["source_sha256"] != hex || manifest["config_sha256"] != config {
+                    return Err(mismatch());
+                }
+            } else if raw != b"synthetic-only\n" {
+                return Err(mismatch());
+            }
+            let mut hash = Sha256::new();
+            let mut file = fs::File::open(&pdf)?.take(128 * 1024 * 1024 + 1);
+            if std::io::copy(&mut file, &mut hash)? > 128 * 1024 * 1024
+                || hash.finalize().as_slice() != source
+            {
+                return Err(mismatch());
+            }
+            inputs.push(ExecutionInputs { dir, files });
+        }
+    }
+    Ok(inputs)
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+struct Cleanup {
+    inputs: Vec<ExecutionInputs>,
+    intent: String,
+    folder: Option<std::path::PathBuf>,
+    results: Vec<std::path::PathBuf>,
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn stage_delete(
+    conn: &mut rusqlite::Connection,
+    reader: &super::library::LibraryReader,
+    id: PaperId,
+) -> Result<Cleanup> {
+    use std::fs;
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(db_sql_error)?;
+    let row = load_row(&tx, id)?;
+    let owner = reader.db.owner_id()?;
+    if !crate::storage::executions::revoke_for_delete(&tx, id, owner)? {
+        ensure_mutable(&tx, owner, id)?;
+    }
+    let dir = reader.paper_dir(&row)?;
+    let library = reader.root.join("library");
+    if library.canonicalize()? != library
+        || dir.parent() != Some(library.as_path())
+        || row["folder_name"].as_str().unwrap_or("").contains('/')
+    {
+        return Err(SasooError::Forbidden("Unsafe paper folder.".into()));
+    }
+    let intent = uuid::Uuid::new_v4().to_string();
+    let folder = match fs::symlink_metadata(&dir) {
+        Ok(meta) if meta.is_dir() && !meta.is_symlink() => {
+            let target = dir.canonicalize()?;
+            let mut stmt = tx
+                .prepare("SELECT folder_name FROM papers WHERE id<>?1")
+                .map_err(db_sql_error)?;
+            for name in stmt
+                .query_map([id.0], |r| r.get::<_, String>(0))
+                .map_err(db_sql_error)?
+            {
+                let other = library.join(name.map_err(db_sql_error)?);
+                if other
+                    .canonicalize()
+                    .is_ok_and(|path| path.starts_with(&target))
+                {
+                    return Err(SasooError::Conflict("Paper folder is shared.".into()));
+                }
+            }
+            Some(library.join(format!(".sasoo-delete-{intent}")))
+        }
+        Ok(_) => return Err(SasooError::Forbidden("Unsafe paper folder.".into())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let mut results = Vec::new();
+    // Derive the filename from the immutable version ID. Never unlink a stored arbitrary path.
+    {
+        let base = reader.root.join("analysis-artifacts/results");
+        let mut stmt = tx.prepare("SELECT version_id,relative_path FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id IS NOT NULL").map_err(db_sql_error)?;
+        let versions = stmt
+            .query_map([id.0], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(db_sql_error)?;
+        for version in versions {
+            let (version, relative) = version.map_err(db_sql_error)?;
+            if uuid::Uuid::parse_str(&version).is_err()
+                || relative != format!("results/{version}.json")
+                || base.canonicalize()? != base
+            {
+                return Err(SasooError::Forbidden(
+                    "Unsafe analysis artifact path.".into(),
+                ));
+            }
+            let path = base.join(format!("{version}.json"));
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_file() => results.push(path),
+                Ok(_) => return Err(SasooError::Forbidden("Unsafe analysis result.".into())),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    let inputs = execution_inputs(&tx, &reader.root, id)?;
+    delete_rows(&tx, id)?;
+    let paths: Vec<_> = folder
+        .iter()
+        .chain(&results)
+        .chain(inputs.iter().flat_map(|entry| &entry.files))
+        .collect();
+    tx.execute(
+        "INSERT INTO runtime_delete_intents(intent_id,paper_id,paths_json,state,created_at_ms)
+       VALUES(?1,?2,?3,'pending',unixepoch('subsec')*1000)",
+        rusqlite::params![intent, id.0, serde_json::json!(paths).to_string()],
+    )
+    .map_err(db_sql_error)?;
+    // Reserve the old directory under a private name before allowing another upload.
+    if let Some(trash) = &folder {
+        fs::rename(&dir, trash)?;
+    }
+    if let Err(e) = tx.commit() {
+        if let Some(trash) = &folder {
+            fs::rename(trash, &dir)?;
+        }
+        return Err(db_sql_error(e));
+    }
+    Ok(Cleanup {
+        inputs,
+        intent,
+        folder,
+        results,
+    })
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn remove_paper(reader: &super::library::LibraryReader, id: PaperId) -> Result<()> {
+    let library_reader = reader.clone();
+    let cleanup = reader
+        .db
+        .blocking_call(move |conn| stage_delete(conn, &library_reader, id))?;
+    finish_delete(&reader.db, cleanup)
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn finish_delete(db: &crate::storage::db::Db, cleanup: Cleanup) -> Result<()> {
+    let intent = cleanup.intent.clone();
+    let result = drain_delete(cleanup);
+    // The paper is already gone. Preserve the pending intent without exposing local paths.
+    let (state, error) = match result {
+        Ok(()) => ("completed", None),
+        Err(SasooError::Io(e)) => ("pending", Some(format!("{:?}", e.kind()))),
+        Err(_) => ("pending", Some("Cleanup verification failed".to_owned())),
+    };
+    db.blocking_call(move |conn| {
+        conn.execute(
+            "UPDATE runtime_delete_intents SET state=?1,error=?2 WHERE intent_id=?3",
+            rusqlite::params![state, error, intent],
+        )
+        .map_err(db_sql_error)?;
+        Ok(())
+    })
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn drain_delete(cleanup: Cleanup) -> Result<()> {
+    if let Some(folder) = cleanup.folder {
+        std::fs::remove_dir_all(folder)?;
+    }
+    for input in cleanup.inputs {
+        if input.dir.canonicalize()? != input.dir {
+            return Err(SasooError::Forbidden(
+                "Execution directory changed during deletion.".into(),
+            ));
+        }
+        for file in input.files {
+            std::fs::remove_file(file)?;
+        }
+        if std::fs::read_dir(&input.dir)?.next().is_none() {
+            std::fs::remove_dir(input.dir)?;
+        }
+    }
+    for result in cleanup.results {
+        std::fs::remove_file(result)?;
+    }
+    Ok(())
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+fn patch_metadata(
+    reader: &super::library::LibraryReader,
+    id: PaperId,
+    patch: PaperPatch,
+) -> Result<Value> {
+    let agents = BTreeMap::from([
+        ("optics".into(), "photon".into()),
+        ("bio".into(), "cell".into()),
+        ("ai_ml".into(), "neural".into()),
+        ("ee".into(), "circuit".into()),
+        ("general".into(), "general".into()),
+    ]);
+    let owner = reader.db.owner_id()?.to_owned();
+    reader.paper(id)?;
+    reader.db.blocking_call(move |conn| {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        let row = load_row(&tx, id)?;
+        ensure_mutable(&tx, &owner, id)?;
+        if patch
+            .status
+            .as_ref()
+            .is_some_and(|status| row["status"] != *status)
+        {
+            return Err(SasooError::Conflict(
+                "Analysis status is managed by the runtime.".into(),
+            ));
+        }
+        let fields = patch_fields(patch, &agents)?;
+        write_patch(&tx, id, fields)?;
+        tx.commit().map_err(db_sql_error)
+    })?;
+    reader.paper(id)
+}
+
+#[cfg(any(test, feature = "pdf-xberg-native"))]
+pub(crate) async fn mutate_http(
+    reader: std::sync::Arc<super::library::LibraryReader>,
+    path: &str,
+    req: &mut axum::extract::Request,
+) -> Option<axum::response::Response> {
+    use axum::{
+        Json,
+        body::{Body, to_bytes},
+        http::{Method, StatusCode},
+        response::IntoResponse,
+    };
+    let raw = path.strip_prefix("/api/papers/")?;
+    if raw.contains('/')
+        || !matches!(*req.method(), Method::PATCH | Method::DELETE)
+        || !reader.supports_mutation()
+    {
+        return None;
+    }
+    let invalid = || {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"detail":"Invalid paper ID or metadata."})),
+        )
+            .into_response()
+    };
+    let Ok(id) = raw.parse::<i64>().map(PaperId) else {
+        return Some(invalid());
+    };
+    let patch = if req.method() == Method::PATCH {
+        let body = std::mem::replace(req.body_mut(), Body::empty());
+        let Ok(bytes) = to_bytes(body, 1024 * 1024).await else {
+            return Some(StatusCode::PAYLOAD_TOO_LARGE.into_response());
+        };
+        let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(&bytes) else {
+            return Some(invalid());
+        };
+        let Ok(patch) = serde_json::from_value::<PaperPatch>(Value::Object(fields)) else {
+            return Some(invalid());
+        };
+        if validate_patch(&patch).is_err() {
+            return Some(invalid());
+        }
+        Some(patch)
+    } else {
+        None
+    };
+    let result = tokio::task::spawn_blocking(move || match patch {
+        Some(patch) => patch_metadata(&reader, id, patch).map(|v| Json(v).into_response()),
+        None => remove_paper(&reader, id).map(|_| StatusCode::NO_CONTENT.into_response()),
+    })
+    .await;
+    Some(match result {
+        Ok(Ok(response)) => response,
+        Ok(Err(err)) => super::analysis::error_response(err),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    })
+}
+
+#[cfg(test)]
+#[path = "../../tests/support/paper_mutations.rs"]
+mod mutation_tests;

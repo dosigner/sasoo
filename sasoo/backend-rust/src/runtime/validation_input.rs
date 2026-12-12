@@ -24,22 +24,22 @@ use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Manifest {
-    approval_ref: String,
-    source_sha256: String,
-    text_sha256: String,
-    document_sha256: String,
-    config_sha256: String,
-    provider: ProviderId,
-    model: String,
-    max_requests: u32,
-    max_input_tokens: u64,
-    max_output_tokens: u32,
-    input_usd_per_million: String,
-    output_usd_per_million: String,
-    max_usd: String,
-    max_upload_requests: u32,
-    max_poll_requests: u32,
+pub(super) struct Manifest {
+    pub(super) approval_ref: String,
+    pub(super) source_sha256: String,
+    pub(super) text_sha256: String,
+    pub(super) document_sha256: String,
+    pub(super) config_sha256: String,
+    pub(super) provider: ProviderId,
+    pub(super) model: String,
+    pub(super) max_requests: u32,
+    pub(super) max_input_tokens: u64,
+    pub(super) max_output_tokens: u32,
+    pub(super) input_usd_per_million: String,
+    pub(super) output_usd_per_million: String,
+    pub(super) max_usd: String,
+    pub(super) max_upload_requests: u32,
+    pub(super) max_poll_requests: u32,
 }
 
 pub struct ValidationInput {
@@ -52,7 +52,23 @@ pub struct ValidationInput {
     pub max_poll_requests: u32,
 }
 
-fn hex(bytes: &[u8]) -> String {
+// Conservative reservation limits shared by approval and dispatch.
+pub(super) fn development_model(
+    provider: ProviderId,
+) -> (&'static str, u64, u32, &'static str, &'static str) {
+    match provider {
+        ProviderId::OpenAi => ("gpt-6-luna", 1_050_000, 128_000, "0.20", "0.75"),
+        ProviderId::Gemini => (
+            crate::providers::gemini::HYDROGEN,
+            1_048_576,
+            65_536,
+            "1.5",
+            "7.5",
+        ),
+    }
+}
+
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 pub fn validate_validation_root(root: &Path) -> Result<PathBuf> {
@@ -73,6 +89,20 @@ pub fn validate_validation_root(root: &Path) -> Result<PathBuf> {
     }
     Ok(root)
 }
+pub(super) fn validate_worker_root(root: &Path) -> Result<PathBuf> {
+    #[cfg(feature = "pdf-xberg-native")]
+    if root.join(".sasoo-rust-development").try_exists()? {
+        let root = crate::http::papers::validate_isolated_root(root)?;
+        if super::synthetic_server::read_file(&root, ".sasoo-rust-development", 64)?
+            == b"isolated-replay-v1\n"
+        {
+            return Ok(root);
+        }
+        return Err(SasooError::Forbidden("Invalid development root".into()));
+    }
+    validate_validation_root(root)
+}
+
 fn read_input(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
     let path = dir.join(name);
     let meta = fs::symlink_metadata(&path)?;
@@ -104,7 +134,7 @@ pub fn load_validation_input(
             "Validation requires a registered worker".into(),
         ));
     }
-    let root = validate_validation_root(root)?;
+    let root = validate_worker_root(root)?;
     let base = root.join("validation");
     let dir = base.join(scope.execution_id.0.to_string());
     if fs::symlink_metadata(&base)?.file_type().is_symlink()
@@ -155,19 +185,21 @@ pub fn load_validation_input(
     let config: ConfigInput = serde_json::from_slice(&config_bytes)
         .map_err(|_| SasooError::Incomplete("Frozen validation configuration is invalid".into()))?;
     let snapshot = resolve_config(&config)?;
+    let development =
+        cfg!(feature = "pdf-xberg-native") && root.join(".sasoo-rust-development").try_exists()?;
+    #[cfg(feature = "pdf-xberg-native")]
+    if development {
+        super::live_analysis::verify_approval(&dir, &config, &manifest)?;
+    }
     if snapshot.canonical_bytes() != config_bytes
-        || snapshot.snapshot().limits.get("single_attempt") != Some(&1)
-        || snapshot.snapshot().limits.get("synthetic_pdf_input") == Some(&1)
-        || snapshot
-            .snapshot()
-            .provider_roles
-            .values()
-            .any(|p| *p != manifest.provider)
-        || snapshot
-            .snapshot()
-            .models
-            .values()
-            .any(|m| m != &manifest.model)
+        || config.limits.get("single_attempt") != Some(&1)
+        || config.limits.get("synthetic_pdf_input") == Some(&1)
+        || (!development
+            && (config
+                .provider_roles
+                .values()
+                .any(|p| *p != manifest.provider)
+                || config.models.values().any(|m| m != &manifest.model)))
     {
         return Err(SasooError::Incomplete(
             "Validation config is not an all-single-attempt frozen provider run".into(),

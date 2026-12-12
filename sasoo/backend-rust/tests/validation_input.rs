@@ -421,6 +421,20 @@ async fn verify_saved_pdf(complete: bool) {
 
 #[tokio::test]
 async fn gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver() {
+    verify_gemini_pdf(false).await;
+}
+
+#[tokio::test]
+async fn hydrogen_pdf_publishes_with_metered_generation_and_unmetered_files() {
+    verify_gemini_pdf(true).await;
+}
+
+async fn verify_gemini_pdf(hydrogen: bool) {
+    let model = if hydrogen {
+        sasoo_backend::providers::gemini::HYDROGEN
+    } else {
+        "gemini-3.8-flash"
+    };
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(
@@ -451,8 +465,8 @@ async fn gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver() {
     for provider in cfg.provider_roles.values_mut() {
         *provider = ProviderId::Gemini;
     }
-    for model in cfg.models.values_mut() {
-        *model = "gemini-3.8-flash".into();
+    for role_model in cfg.models.values_mut() {
+        *role_model = model.into();
     }
     cfg.secret_refs = vec![SecretRef {
         provider: ProviderId::Gemini,
@@ -495,8 +509,8 @@ async fn gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver() {
     let text = std::fs::read(input.join("full_text.txt")).unwrap();
     let document = std::fs::read(input.join("document.json")).unwrap();
     let manifest = json!({"approval_ref":"fixture-only-no-provider-approval","source_sha256":hex(&Sha256::digest(pdf)),"text_sha256":hex(&Sha256::digest(&text)),"document_sha256":hex(&Sha256::digest(&document)),
-        "config_sha256":hex(&config.sha256()),"provider":"Gemini","model":"gemini-3.8-flash","max_requests":11,"max_input_tokens":1048576,"max_output_tokens":24000,
-        "input_usd_per_million":"0.75","output_usd_per_million":"3.75","max_usd":"9.65","max_upload_requests":2,"max_poll_requests":2});
+        "config_sha256":hex(&config.sha256()),"provider":"Gemini","model":model,"max_requests":11,"max_input_tokens":1048576,"max_output_tokens":24000,
+        "input_usd_per_million":if hydrogen {"1.5"} else {"0.75"},"output_usd_per_million":if hydrogen {"7.5"} else {"3.75"},"max_usd":if hydrogen {"20"} else {"9.65"},"max_upload_requests":2,"max_poll_requests":2});
     let bytes = serde_json::to_vec(&manifest).unwrap();
     let manifest_hash = Sha256::digest(&bytes).into();
     std::fs::write(input.join("manifest.json"), bytes).unwrap();
@@ -637,6 +651,17 @@ async fn gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver() {
         (*fake.uploads.lock().unwrap(), *fake.polls.lock().unwrap()),
         (2, 2)
     );
+    if hydrogen {
+        let versions = result
+            .stages
+            .iter()
+            .map(|s| s.version_id)
+            .collect::<Vec<_>>();
+        driver
+            .finish_validated_pdf(&versions, manifest_hash)
+            .unwrap();
+        return;
+    }
     driver
         .finish_partial(
             &result

@@ -561,6 +561,43 @@ mod gateway_tests {
     }
 
     #[tokio::test]
+    async fn mixed_providers_share_one_ceiling_and_reserve_their_own_rates() {
+        let f = fixture();
+        let (mut gateway, transport) = gateway(&f, vec![Some(400)]);
+        let mut policy = budget(2, "1.90");
+        policy.max_output_tokens = 24_000;
+        gateway.live_budget = Some(policy);
+        gateway
+            .keys
+            .insert(ProviderId::Gemini, SecretString::from("synthetic"));
+        let mut secondary = request(true);
+        secondary.provider = ProviderId::Gemini;
+        secondary.model = sasoo_backend::providers::gemini::HYDROGEN.into();
+        secondary.max_output_tokens = Some(24_000);
+        let (_, response) = gateway.call(secondary).await.unwrap();
+        assert_eq!(response.terminal, RequestOutcome::Failed);
+        let reserve: String =
+            f.db.blocking_call(|conn| {
+                conn.query_row(
+                    "SELECT reservation_decimal FROM runtime_permits WHERE provider='gemini'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(sasoo_backend::storage::db::db_sql_error)
+            })
+            .unwrap();
+        assert_eq!(
+            reserve.parse::<Decimal>().unwrap(),
+            "1.752864".parse::<Decimal>().unwrap()
+        );
+        assert!(matches!(
+            gateway.call(request(true)).await,
+            Err(SasooError::BudgetBlocked(_))
+        ));
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
     async fn live_budget_reserves_before_dispatch_and_keeps_unknown() {
         let f = fixture();
         let (mut gateway, transport) = gateway(&f, vec![None]);
@@ -656,6 +693,80 @@ mod gateway_tests {
         ));
         assert_eq!(transport.calls.load(Ordering::SeqCst), 0);
         assert!(requests(&f.db).is_empty());
+    }
+
+    struct Delayed {
+        entered: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+        calls: AtomicUsize,
+    }
+
+    impl Transport for Delayed {
+        fn send(
+            &self,
+            _: HttpRequest,
+        ) -> BoxFuture<'_, sasoo_backend::error::Result<HttpResponse>> {
+            Box::pin(async move {
+                self.calls.fetch_add(1, Ordering::SeqCst);
+                self.entered.notify_one();
+                self.release.notified().await;
+                Ok(HttpResponse {
+                    status:200,headers:vec![],
+                    body:br#"{"id":"resp_late","status":"completed","usage":{"input_tokens":3,"output_tokens":1},"output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}"#.to_vec(),
+                })
+            })
+        }
+        fn send_stream(
+            &self,
+            _: HttpRequest,
+        ) -> BoxFuture<'_, sasoo_backend::error::Result<(u16, ResponseStream)>> {
+            unreachable!()
+        }
+    }
+
+    #[tokio::test]
+    async fn cancelled_analysis_accepts_one_late_usage_event_without_resending() {
+        let f = fixture();
+        let (mut gateway, _) = gateway(&f, vec![]);
+        let delayed = Arc::new(Delayed {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+            calls: AtomicUsize::new(0),
+        });
+        gateway.live_budget = Some(budget(2, "4"));
+        gateway.transport = delayed.clone();
+        let cancel = gateway.cancel.clone();
+        let task = tokio::spawn(async move { gateway.call(request(true)).await });
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            delayed.entered.notified(),
+        )
+        .await
+        .unwrap();
+        cancel.cancel();
+        assert!(matches!(
+            task.await.unwrap(),
+            Err(SasooError::ProviderTransport(_))
+        ));
+        assert_eq!(requests(&f.db)[0].1, "outcome_unknown");
+        delayed.release.notify_one();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while requests(&f.db)[0].1 != "settled" {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let spool = std::fs::read_dir(f.ledger.spool_root())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert!(!f.ledger.replay_spool(&spool).unwrap().inserted);
+        let row:(String,i64,i64,i64)=f.db.blocking_call(|c| c.query_row("SELECT p.state,(SELECT count(*) FROM runtime_permits),count(*),json_extract(u.payload_json,'$.usage.tokens_in') FROM runtime_permits p JOIN runtime_usage_events u USING(request_id)",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(sasoo_backend::storage::db::db_sql_error)).unwrap();
+        assert_eq!(row, ("settled_known".into(), 1, 1, 3));
+        assert_eq!(delayed.calls.load(Ordering::SeqCst), 1);
     }
 
     struct Pending {
@@ -768,7 +879,6 @@ mod gateway_tests {
             .unwrap();
         let id = prepared.spec.id;
         let excess = outcome("x", RequestOutcome::Completed, known(1_000_001, 0));
-        f.ledger.append_outcome(id, &excess).unwrap();
         assert!(matches!(
             f.ledger
                 .settle_live_permit(id, &excess, gateway.live_budget.as_ref().unwrap()),
@@ -896,15 +1006,79 @@ mod gateway_tests {
         server.abort();
     }
 
+    #[tokio::test]
+    async fn live_failures_stop_later_calls_even_with_remaining_budget() {
+        for (status, state) in [
+            (401, "authentication_failed"),
+            (403, "authentication_failed"),
+            (429, "rate_limited"),
+            (408, "remote_unknown"),
+            (504, "remote_unknown"),
+        ] {
+            let f = fixture();
+            let (mut gateway, transport) = gateway(&f, vec![Some(status)]);
+            gateway.live_budget = Some(budget(3, "6"));
+            let (_, outcome) = gateway.call(request(true)).await.unwrap();
+            assert_eq!(outcome.terminal, RequestOutcome::Failed);
+            let category = if state == "remote_unknown" {
+                "timeout"
+            } else {
+                state
+            };
+            assert_eq!(outcome.raw_response, category.as_bytes());
+            assert_eq!(
+                outcome.content.unwrap(),
+                serde_json::json!({"http_status":status,"error":category})
+            );
+            assert!(matches!(
+                gateway.call(request(true)).await,
+                Err(SasooError::BudgetBlocked(_))
+            ));
+            let actual: String =
+                f.db.blocking_call(|c| {
+                    c.query_row("SELECT state FROM runtime_permits", [], |r| r.get(0))
+                        .map_err(sasoo_backend::storage::db::db_sql_error)
+                })
+                .unwrap();
+            assert_eq!(actual, state);
+            assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn previous_worker_reservation_blocks_even_a_new_approval() {
+        for state in ["reserved", "remote_unknown"] {
+            let f = fixture();
+            let (mut gateway, transport) = gateway(&f, vec![]);
+            gateway.live_budget = Some(budget(3, "6"));
+            f.db.blocking_call(move |c| {
+                c.execute("INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms) VALUES('other','openai','live_validation','1','old',?1,1)",[state]).unwrap();
+                Ok(())
+            }).unwrap();
+            assert!(matches!(
+                gateway.call(request(true)).await,
+                Err(SasooError::BudgetBlocked(_))
+            ));
+            assert_eq!(transport.calls.load(Ordering::SeqCst), 0);
+            assert!(requests(&f.db).is_empty());
+        }
+    }
+
     #[test]
     fn concurrent_live_admission_grants_exactly_one_permit() {
+        for policy in [budget(1, "2"), budget(3, "6")] {
+            race_live_admission(policy);
+        }
+    }
+
+    fn race_live_admission(budget: LiveBudget) {
         let f = fixture();
         let (gateway, _) = gateway(&f, vec![]);
-        let budget = budget(1, "2");
         let barrier = Arc::new(std::sync::Barrier::new(3));
         let mut threads = vec![];
         for _ in 0..2 {
-            let ledger = gateway.ledger.clone();
+            let ledger =
+                Ledger::open(f.db.owner_peer().unwrap(), f.ledger.spool_root().to_owned()).unwrap();
             let scope = gateway.scope.clone();
             let owner = gateway.owner_id.clone();
             let instance = gateway.worker_instance_id;

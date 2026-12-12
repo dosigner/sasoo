@@ -142,13 +142,20 @@ async fn openai_handler(
 
 async fn gemini_handler(
     State(seen): State<Arc<Seen>>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> (StatusCode, Json<serde_json::Value>) {
     let value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(value["model"], "gemini-fixture");
-    assert_eq!(value["input"][0]["content"][0]["uri"], "files/abc");
+    assert_eq!(value["model"], gemini::HYDROGEN);
+    assert_eq!(headers.get("api-revision").unwrap(), "2026-05-20");
+    assert!(headers.contains_key("x-goog-api-key"));
+    assert_eq!(value["generation_config"]["max_output_tokens"], 100);
     let index = seen.gemini.fetch_add(1, Ordering::SeqCst);
-    if index == 1 {
+    if index == 0 {
+        assert_eq!(value["input"][0]["content"][0]["uri"], "files/abc");
+        assert_eq!(value["input"][0]["content"][1]["text"], "read PDF");
+    } else {
+        assert_eq!(value["input"], "follow up");
         assert_eq!(value["previous_interaction_id"], "interaction_1");
     }
     (
@@ -260,8 +267,11 @@ async fn openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback() {
     .unwrap();
     let first = spec(
         ProviderId::Gemini,
-        "gemini-fixture",
-        vec![InputPart::Pdf(PdfPart::File(file))],
+        gemini::HYDROGEN,
+        vec![
+            InputPart::Pdf(PdfPart::File(file)),
+            InputPart::Text("read PDF".into()),
+        ],
         None,
     );
     let response = transport
@@ -273,6 +283,7 @@ async fn openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback() {
     assert!(matches!(outcome.usage, UsageState::Known(_)));
     let mut second = first.clone();
     second.previous_id = outcome.remote_id;
+    second.input.parts = vec![InputPart::Text("follow up".into())];
     let response = transport
         .send(gemini::build_request(&second, key).unwrap())
         .await

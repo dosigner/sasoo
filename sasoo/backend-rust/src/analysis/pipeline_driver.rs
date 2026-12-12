@@ -1,7 +1,7 @@
 //! Isolated execution adapter for existing stage executors and publication.
 use crate::{
     analysis::{
-        agents::persona_prompt,
+        agents::{DEVELOPMENT_POLICY, overrides, persona_prompt},
         calculator,
         citation::CitationExecutor,
         completion::validate_stage,
@@ -123,7 +123,7 @@ pub struct RealDriver {
     synthetic_pdf: Option<(std::path::PathBuf, Hash256)>,
     validation_pdf: Option<ChainSource>,
 }
-fn phase_name(phase: AnalysisPhase) -> &'static str {
+pub(crate) fn phase_name(phase: AnalysisPhase) -> &'static str {
     use AnalysisPhase::*;
     match phase {
         Screening => "screening",
@@ -155,7 +155,8 @@ impl RealDriver {
                 "Gateway belongs to another execution".into(),
             ));
         }
-        validate_chain_providers(&ctx.snapshot.snapshot().provider_roles)?;
+        let config = ctx.snapshot.snapshot();
+        validate_chain_providers(&config.provider_roles, mixed_allowed(config))?;
         let doc = build_document_context_from_text(&full_text, None, "synthetic-text");
         let text_hash = Sha256::digest(full_text.as_bytes()).into();
         Ok(Self {
@@ -199,6 +200,25 @@ impl RealDriver {
         self.synthetic_pdf = Some((path, visual_hash));
         Ok(self)
     }
+    /// Defer any remote upload until a stage actually needs the main PDF.
+    pub fn with_validation_source(
+        mut self,
+        target: Option<AnalysisPhase>,
+        load_pdf: impl FnOnce() -> Result<ChainSource>,
+    ) -> Result<Self> {
+        use AnalysisPhase::*;
+        let text_only = match target {
+            Some(Screening | Citation) => true,
+            Some(DeepDive | ReviewMap) => !self.source_same(),
+            _ => false,
+        };
+        if !text_only {
+            return self.with_validation_pdf(load_pdf()?);
+        }
+        self.validation_pdf = None;
+        self.bind_verified_text()
+    }
+
     pub fn with_validation_pdf(mut self, source: ChainSource) -> Result<Self> {
         let expected = self.ctx.document.source_sha256;
         let provider = self.ctx.snapshot.snapshot().provider_roles.get("visual");
@@ -219,6 +239,16 @@ impl RealDriver {
                 ));
             }
         }
+        self.validation_pdf = Some(source);
+        self.bind_verified_text()
+    }
+    fn bind_verified_text(mut self) -> Result<Self> {
+        let expected = self.ctx.document.source_sha256;
+        if expected != self.ctx.snapshot.snapshot().pdf_identity.source_sha256 {
+            return Err(SasooError::InvalidInput(
+                "Document differs from frozen PDF".into(),
+            ));
+        }
         let pdf = &self.ctx.snapshot.snapshot().pdf_identity;
         let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         self.doc = build_document_context_from_text(
@@ -228,7 +258,6 @@ impl RealDriver {
             ),
             &format!("{}@{}", pdf.engine, pdf.engine_revision),
         );
-        self.validation_pdf = Some(source);
         Ok(self)
     }
     pub fn finish_partial(&self, versions: &[crate::types::VersionId]) -> Result<()> {
@@ -251,19 +280,30 @@ impl RealDriver {
             .unwrap_or("")
             .to_owned()
     }
-    fn instruction(&self, phase: AnalysisPhase, prior: &[PriorStage]) -> String {
+    pub(crate) fn instruction(
+        snapshot: &crate::analysis::config::ConfigInput,
+        phase: AnalysisPhase,
+        prior: &[PriorStage],
+    ) -> String {
         let screening = prior
             .iter()
             .find(|p| p.phase == AnalysisPhase::Screening)
             .and_then(|p| p.payload.get("result"))
             .and_then(Json::as_str)
             .unwrap_or("");
-        let snapshot = self.ctx.snapshot.snapshot();
         let domain = screening_domain(screening, None);
-        let agent = agent_for_domain(&snapshot.frozen_agent_catalog, &domain);
+        let mut agent = agent_for_domain(&snapshot.frozen_agent_catalog, &domain);
+        for (key, text) in overrides(&snapshot.profile, &agent.agent_name) {
+            agent.prompts.insert(key.into(), text.into());
+        }
         let persona = match phase {
             AnalysisPhase::Visual => persona_prompt(&agent, Some("visual")),
             AnalysisPhase::Recipe => persona_prompt(&agent, Some("recipe")),
+            AnalysisPhase::DeepDive | AnalysisPhase::ReviewMap
+                if snapshot.agent_selection_policy_version == DEVELOPMENT_POLICY =>
+            {
+                persona_prompt(&agent, Some("deep_dive"))
+            }
             AnalysisPhase::DeepDive | AnalysisPhase::ReviewMap => String::new(),
             _ => persona_prompt(&agent, None),
         };
@@ -300,6 +340,9 @@ impl RealDriver {
         )
     }
     fn source(&self, chained: bool) -> StageSource {
+        if !chained {
+            return StageSource::independent_text(&self.full_text);
+        }
         let source = if let Some(source) = &self.validation_pdf {
             source.clone()
         } else if let Some((path, _)) = &self.synthetic_pdf {
@@ -336,9 +379,10 @@ impl RealDriver {
         visual: Option<&VisualSnapshot>,
     ) -> Result<Arc<dyn PhaseExecutor>> {
         use AnalysisPhase::*;
-        let instruction = self.instruction(phase, prior);
+        let instruction = Self::instruction(self.ctx.snapshot.snapshot(), phase, prior);
         let source = self.source(true);
-        let dd_source = self.source(self.source_same());
+        // Restart synthesis with the independent result in its saved text context.
+        let deep_in_chain = self.source_same();
         let exec: Arc<dyn PhaseExecutor> = match phase {
             Screening => Arc::new(ScreeningExecutor {
                 screening_input: self.input("screening"),
@@ -371,14 +415,14 @@ impl RealDriver {
             }),
             DeepDive => Arc::new(DeepDiveExecutor {
                 deep_dive_input: self.input("deep_dive"),
-                source: dd_source,
+                source: self.source(deep_in_chain),
                 system_instruction: instruction,
                 single_attempt: self.single_attempt,
                 max_output_tokens: None,
             }),
             ReviewMap => Arc::new(ReviewMapExecutor {
                 deep_dive_input: self.input("deep_dive"),
-                source: dd_source,
+                source: self.source(deep_in_chain),
                 system_instruction: instruction,
                 single_attempt: self.single_attempt,
             }),
@@ -396,7 +440,10 @@ impl RealDriver {
                     })
                     .collect(),
                 body_text: self.full_text.clone(),
-                source,
+                source: StageSource {
+                    chained: deep_in_chain,
+                    ..source
+                },
                 system_instruction: instruction,
                 single_attempt: self.single_attempt,
             }),
@@ -508,12 +555,28 @@ impl RealDriver {
         })
     }
 }
-fn validate_chain_providers(
+pub(super) fn mixed_allowed(config: &super::config::ConfigInput) -> bool {
+    config
+        .prompt_schema_hashes
+        .contains_key("development_analysis_approval")
+        && config.limits.get("synthetic_pdf_input") != Some(&1)
+}
+
+pub(super) fn validate_chain_providers(
     roles: &std::collections::BTreeMap<String, crate::types::ProviderId>,
+    allow_mixed: bool,
 ) -> Result<()> {
     let visual = roles
         .get("visual")
         .ok_or_else(|| SasooError::InvalidInput("Missing visual provider".into()))?;
+    if roles.iter().any(|(role, provider)| {
+        provider != visual
+            && !(allow_mixed && matches!(role.as_str(), "screening" | "citation" | "deep_dive"))
+    }) {
+        return Err(SasooError::InvalidInput(
+            "Unapproved provider change".into(),
+        ));
+    }
     if ["recipe", "synthesis"]
         .iter()
         .any(|role| roles.get(*role) != Some(visual))
@@ -668,6 +731,11 @@ impl PipelineDriver for RealDriver {
                         }
                         _ => StageFailure::Other(e),
                     })?;
+            crate::analysis::completion::verify_source_evidence(
+                phase,
+                &mut output,
+                &self.full_text,
+            )?;
             if failed_http.load(Ordering::SeqCst)
                 && output.payload.get("model_used").and_then(Json::as_str) == Some("system")
             {
@@ -737,8 +805,12 @@ mod tests {
         ]
         .into_iter()
         .collect();
-        assert!(validate_chain_providers(&roles).is_ok());
+        assert!(validate_chain_providers(&roles, false).is_err());
+        assert!(validate_chain_providers(&roles, true).is_ok());
+        roles.insert("screening".into(), Gemini);
+        roles.insert("citation".into(), Gemini);
+        assert!(validate_chain_providers(&roles, true).is_ok());
         roles.insert("recipe".into(), Gemini);
-        assert!(validate_chain_providers(&roles).is_err());
+        assert!(validate_chain_providers(&roles, true).is_err());
     }
 }

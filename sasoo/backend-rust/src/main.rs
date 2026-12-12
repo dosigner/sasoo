@@ -3,7 +3,67 @@ use sasoo_backend::{
     error::{Result, SasooError},
     http::{ApiState, build_analysis_router, build_router},
 };
-use std::{env, ffi::OsString, path::PathBuf, sync::Arc};
+use std::{env, ffi::OsString, future::IntoFuture, path::PathBuf, sync::Arc, time::Duration};
+use tokio::sync::watch;
+
+fn watch_shutdown(tx: watch::Sender<bool>, electron: bool) -> Result<()> {
+    if electron {
+        let parent = tx.clone();
+        std::thread::Builder::new()
+            .name("electron-parent".into())
+            .spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                let _ = parent.send(true);
+            })?;
+    }
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    tokio::spawn(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = tokio::signal::ctrl_c() => {},
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+        let _ = tx.send(true);
+    });
+    Ok(())
+}
+
+async fn serve(
+    listener: tokio::net::TcpListener,
+    app: axum::Router,
+    mut shutdown: watch::Receiver<bool>,
+    analysis: Option<Arc<sasoo_backend::http::analysis::AnalysisService>>,
+    cleanup_timeout: Duration,
+) -> Result<()> {
+    let mut drain = shutdown.clone();
+    let server = axum::serve(listener, app)
+        .with_graceful_shutdown(async move {
+            let _ = shutdown.wait_for(|stop| *stop).await;
+        })
+        .into_future();
+    tokio::pin!(server);
+    let drained = tokio::select! {
+        result = &mut server => result.map_err(SasooError::Io),
+        _ = drain.wait_for(|stop| *stop) => {
+            // A client may leave a request body or event stream open forever.
+            match tokio::time::timeout(Duration::from_secs(3), server).await {
+                Ok(result) => result.map_err(SasooError::Io),
+                Err(_) => Err(SasooError::Incomplete("HTTP shutdown timed out".into())),
+            }
+        }
+    };
+    if let Some(analysis) = analysis {
+        tokio::time::timeout(cleanup_timeout, analysis.wait_shutdown())
+            .await
+            .map_err(|_| {
+                SasooError::Incomplete("Worker shutdown timed out, recovery required".into())
+            })??;
+    }
+    drained
+}
 
 fn main() {
     if env::args_os().skip(1).collect::<Vec<_>>() == [OsString::from("--analysis-worker")] {
@@ -21,9 +81,10 @@ fn main() {
         }
         return;
     }
-    tokio::runtime::Runtime::new()
-        .unwrap()
-        .block_on(async_main());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async_main());
+    // Native tasks may outlive an HTTP request. Do not hold the Electron exit indefinitely.
+    runtime.shutdown_timeout(Duration::from_secs(1));
 }
 
 async fn async_main() {
@@ -35,6 +96,7 @@ async fn async_main() {
 async fn run() -> Result<()> {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     match parse_cli(&args)? {
+        Mode::PreparePythonRollback => sasoo_backend::storage::rollback::prepare_python_from_env(),
         Mode::Worker { .. } => Err(SasooError::Unsupported(
             "Worker execution is not connected before the runtime acceptance gate".into(),
         )),
@@ -61,8 +123,26 @@ async fn run() -> Result<()> {
             } else {
                 sasoo_backend::http::papers::validate_isolated_root(&root)?
             };
-            let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+            let cleanup_timeout = match env::var("SASOO_RUST_SHUTDOWN_TIMEOUT_MS") {
+                Err(env::VarError::NotPresent) => Duration::from_secs(6),
+                value => Duration::from_millis(
+                    value
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .filter(|ms| (1..=60_000).contains(ms))
+                        .ok_or_else(|| {
+                            SasooError::InvalidInput(
+                                "Expected a shutdown timeout of 1 to 60000 ms".into(),
+                            )
+                        })?,
+                ),
+            };
+            let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let development = env::var("SASOO_RUST_DEV_RUNTIME").as_deref() == Ok("1");
+            watch_shutdown(
+                shutdown_tx.clone(),
+                development && env::var("SASOO_ELECTRON_PARENT").as_deref() == Ok("1"),
+            )?;
             if development {
                 if saved_results
                     || env::var("SASOO_ENV").as_deref() == Ok("production")
@@ -102,12 +182,14 @@ async fn run() -> Result<()> {
                         paper_service: None,
                         pdf_candidate: Some(pdf),
                     };
-                    axum::serve(listener, build_analysis_router(state, analysis.clone()))
-                        .with_graceful_shutdown(async move {
-                            let _ = shutdown_rx.changed().await;
-                        })
-                        .await?;
-                    return analysis.wait_shutdown().await;
+                    return serve(
+                        listener,
+                        build_analysis_router(state, analysis.clone()),
+                        shutdown_rx,
+                        Some(analysis),
+                        cleanup_timeout,
+                    )
+                    .await;
                 }
             }
             #[cfg(feature = "pdf-xberg-native")]
@@ -174,6 +256,7 @@ async fn run() -> Result<()> {
             } else {
                 None
             };
+            let listener = tokio::net::TcpListener::bind((host, port)).await?;
             let analysis = if synthetic {
                 Some(sasoo_backend::runtime::synthetic_server::open(
                     &root,
@@ -215,17 +298,14 @@ async fn run() -> Result<()> {
                 Some(analysis) => build_analysis_router(state, analysis),
                 None => build_router(state),
             };
-            let listener = tokio::net::TcpListener::bind((host, port)).await?;
-            axum::serve(listener, app)
-                .with_graceful_shutdown(async move {
-                    let _ = shutdown_rx.changed().await;
-                })
-                .await
-                .map_err(SasooError::Io)?;
-            if let Some(analysis) = analysis_shutdown {
-                analysis.wait_shutdown().await?;
-            }
-            Ok(())
+            serve(
+                listener,
+                app,
+                shutdown_rx,
+                analysis_shutdown,
+                cleanup_timeout,
+            )
+            .await
         }
     }
 }

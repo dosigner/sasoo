@@ -80,6 +80,47 @@ fn policy() -> QueuePolicy {
         boot_id: "synthetic".into(),
     }
 }
+fn test_publisher(
+    prep_db: &Db,
+    prep_paths: &RuntimePaths,
+    prep_dir: &TempDir,
+) -> AnalysisPublisher {
+    let owner: String = prep_db
+        .blocking_call(|c| {
+            Ok(c.query_row(
+                "SELECT owner_id FROM runtime_server_state WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap())
+        })
+        .unwrap();
+    let worker_id = Uuid::new_v4();
+    let identity =
+        json!({"owner_id":owner,"pid":std::process::id(),"instance_id":worker_id}).to_string();
+    prep_db
+        .blocking_call(move |c| {
+            c.execute(
+                "UPDATE runtime_attempts SET state='running',worker_identity_json=?1",
+                [identity],
+            )
+            .unwrap();
+            c.execute("UPDATE runtime_executions SET state='running'", [])
+                .unwrap();
+            c.execute("UPDATE analysis_runs SET pid=?1", [std::process::id()])
+                .unwrap();
+            Ok(())
+        })
+        .unwrap();
+    AnalysisPublisher::open(
+        open_db(prep_paths, DbAccess::Worker).unwrap(),
+        prep_dir.path().join("analysis-artifacts"),
+        owner,
+        worker_id,
+    )
+    .unwrap()
+}
+
 struct Capture {
     scope: CommitScope,
     entries: Mutex<Vec<Value>>,
@@ -96,6 +137,22 @@ impl ProviderGateway for Capture {
         spec: NewRequestSpec,
     ) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
         Box::pin(async move {
+            if spec.provider == sasoo_backend::types::ProviderId::Gemini {
+                use sasoo_backend::providers::{gemini, types::InputPart};
+                assert!(spec.previous_id.is_none());
+                assert!(
+                    matches!(spec.input.parts.as_slice(),[InputPart::Text(text)] if text.contains(synthetic::TEXT) && text.contains("위 논문 추출 텍스트"))
+                );
+                let body = &self.response[self.entries.lock().unwrap().len()];
+                self.entries
+                    .lock()
+                    .unwrap()
+                    .push(json!({"independent":true}));
+                return Ok((
+                    LocalRequestId(Uuid::new_v4()),
+                    gemini::parse_response(&spec.model, 200, body.as_bytes(), 1),
+                ));
+            }
             let req = openai::build_request(&spec, "synthetic")?;
             let request_json: Value = serde_json::from_slice(&req.body).unwrap();
             if let Some(data) = request_json["input"][0]["content"]
@@ -217,40 +274,7 @@ async fn article_pdf_fixture_runs_all_analysis_core_stages_in_child() {
         figures: visual_value["figures"].as_array().unwrap().clone(),
         tables: vec![],
     };
-    let owner: String = prep_db
-        .blocking_call(|c| {
-            Ok(c.query_row(
-                "SELECT owner_id FROM runtime_server_state WHERE singleton=1",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap())
-        })
-        .unwrap();
-    let worker_id = Uuid::new_v4();
-    let identity =
-        json!({"owner_id":owner,"pid":std::process::id(),"instance_id":worker_id}).to_string();
-    prep_db
-        .blocking_call(move |c| {
-            c.execute(
-                "UPDATE runtime_attempts SET state='running',worker_identity_json=?1",
-                [identity],
-            )
-            .unwrap();
-            c.execute("UPDATE runtime_executions SET state='running'", [])
-                .unwrap();
-            c.execute("UPDATE analysis_runs SET pid=?1", [std::process::id()])
-                .unwrap();
-            Ok(())
-        })
-        .unwrap();
-    let publisher = AnalysisPublisher::open(
-        open_db(&prep_paths, DbAccess::Worker).unwrap(),
-        prep_dir.path().join("analysis-artifacts"),
-        owner,
-        worker_id,
-    )
-    .unwrap();
+    let publisher = test_publisher(&prep_db, &prep_paths, &prep_dir);
     let fixture: Value =
         serde_json::from_slice(include_bytes!("fixtures/stage/stages-v1.json")).unwrap();
     let synth: Value =
@@ -476,40 +500,7 @@ async fn exercise_replay(review: bool) {
         .await
         .unwrap()
         .unwrap();
-    let owner: String = prep_db
-        .blocking_call(|c| {
-            Ok(c.query_row(
-                "SELECT owner_id FROM runtime_server_state WHERE singleton=1",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap())
-        })
-        .unwrap();
-    let worker_id = Uuid::new_v4();
-    let identity =
-        json!({"owner_id":owner,"pid":std::process::id(),"instance_id":worker_id}).to_string();
-    prep_db
-        .blocking_call(move |c| {
-            c.execute(
-                "UPDATE runtime_attempts SET state='running',worker_identity_json=?1",
-                [identity],
-            )
-            .unwrap();
-            c.execute("UPDATE runtime_executions SET state='running'", [])
-                .unwrap();
-            c.execute("UPDATE analysis_runs SET pid=?1", [std::process::id()])
-                .unwrap();
-            Ok(())
-        })
-        .unwrap();
-    let publisher = AnalysisPublisher::open(
-        open_db(&prep_paths, DbAccess::Worker).unwrap(),
-        prep_dir.path().join("analysis-artifacts"),
-        owner,
-        worker_id,
-    )
-    .unwrap();
+    let publisher = test_publisher(&prep_db, &prep_paths, &prep_dir);
     let doc_path = target_dir
         .path()
         .join("synthetic")
@@ -541,7 +532,8 @@ async fn exercise_replay(review: bool) {
         )
         .unwrap();
         payload["paper_type"] = json!("review");
-        payload["recipe_applicable"] = json!(false);
+        // A contradictory applicability flag must not schedule a recipe for a review.
+        payload["recipe_applicable"] = json!(true);
         screening["output"][0]["content"][0]["text"] = json!(payload.to_string());
         response = vec![
             screening.to_string(),
@@ -659,6 +651,17 @@ async fn exercise_replay(review: bool) {
    Ok((state,versions,ledger))
  }).unwrap();
     assert_eq!(state, "partial");
+    if !review {
+        let path: String = target_db.blocking_call(|c| {
+            Ok(c.query_row("SELECT relative_path FROM runtime_artifact_versions WHERE resource_key='analysis/recipe'", [], |r| r.get(0)).unwrap())
+        }).unwrap();
+        let row: Value = serde_json::from_slice(
+            &std::fs::read(target_dir.path().join("analysis-artifacts").join(path)).unwrap(),
+        )
+        .unwrap();
+        let recipe: Value = serde_json::from_str(row["result"].as_str().unwrap()).unwrap();
+        assert_eq!(recipe["parameters"][0]["evidence_status"], "unverified");
+    }
     if review {
         let persisted: Vec<(String, String)> = target_db.blocking_call(|c| {
             let mut q = c.prepare("SELECT resource_key,relative_path FROM runtime_artifact_versions ORDER BY rowid").unwrap();
@@ -746,4 +749,197 @@ async fn exercise_replay(review: bool) {
             .len(),
         if review { 2 } else { 4 }
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mixed_deep_dive_and_review_use_text_and_reconstruct_provenance() {
+    use sasoo_backend::{
+        analysis::{
+            config::resolve_config, core_inputs::verify_core_inputs, graph::AnalysisPhase,
+            stage::ChainSource,
+        },
+        types::{KeyEpoch, ProviderId, SecretRef},
+    };
+    let pdf = include_bytes!("fixtures/stage/synthetic-figure.pdf");
+    let mut cfg = synthetic::config().snapshot().clone();
+    cfg.pdf_identity.source_sha256 = Sha256::digest(pdf).into();
+    cfg.provider_roles
+        .insert("deep_dive".into(), ProviderId::Gemini);
+    cfg.models
+        .insert("deep_dive".into(), "gemini-3.8-flash".into());
+    cfg.secret_refs.push(SecretRef {
+        provider: ProviderId::Gemini,
+        epoch: KeyEpoch(1),
+    });
+    cfg.prompt_schema_hashes
+        .insert("development_analysis_approval".into(), [4; 32]);
+    cfg.limits.insert("single_attempt".into(), 1);
+    let config = resolve_config(&cfg).unwrap();
+    let fixture: Value =
+        serde_json::from_slice(include_bytes!("fixtures/stage/stages-v1.json")).unwrap();
+    let synth: Value =
+        serde_json::from_slice(include_bytes!("fixtures/stage/synthesis-v1.json")).unwrap();
+    for review in [false, true] {
+        let (dir, db, paths) = setup_with_config(config.clone());
+        let prep = claim_next(&db, 1000, &policy()).await.unwrap().unwrap();
+        synthetic::prepare_with_source(dir.path(), prep.scope.clone(), config.clone(), pdf).await;
+        let input_dir = dir
+            .path()
+            .join("synthetic")
+            .join(prep.scope.execution_id.0.to_string());
+        let document: DocumentArtifact =
+            serde_json::from_slice(&std::fs::read(input_dir.join("document.json")).unwrap())
+                .unwrap();
+        let publisher = test_publisher(&db, &paths, &dir);
+        let mut response = vec![
+            fixture_response(&fixture, "screening", "screening_openai_ok", "screen-1"),
+            fixture_response(
+                &fixture,
+                "visual",
+                "visual_openai_pdf_chain_start",
+                "visual-1",
+            ),
+        ];
+        if review {
+            let mut screening: Value = serde_json::from_str(&response[0]).unwrap();
+            let content = &mut screening["output"][0]["content"][0]["text"];
+            let mut data: Value = serde_json::from_str(content.as_str().unwrap()).unwrap();
+            data["paper_type"] = json!("review");
+            *content = json!(data.to_string());
+            response[0] = screening.to_string();
+            response.push(fixture_response(
+                &fixture,
+                "deep_dive",
+                "deep_gemini_review_map_ok",
+                "review-1",
+            ));
+        } else {
+            response.extend([
+                fixture_response(
+                    &fixture,
+                    "recipe",
+                    "recipe_openai_chain_continue",
+                    "recipe-1",
+                ),
+                fixture_response(&fixture, "deep_dive", "deep_gemini_ok_restart", "deep-1"),
+                fixture_response(&synth, "synthesis", "synth_openai_restart", "synthesis-1"),
+            ]);
+        }
+        let phase = if review {
+            AnalysisPhase::ReviewMap
+        } else {
+            AnalysisPhase::DeepDive
+        };
+        response.push(response[if review { 2 } else { 3 }].clone());
+        let capture = Arc::new(Capture {
+            scope: prep.scope.clone(),
+            entries: Mutex::new(vec![]),
+            response,
+            previous: Mutex::new(vec![]),
+            pdfs: Mutex::new(vec![]),
+        });
+        let cancel = CancellationToken::new();
+        let ctx = RunContext {
+            scope: prep.scope,
+            snapshot: config.clone(),
+            document: Arc::new(document),
+            cancel: cancel.clone(),
+        };
+        let visual = VisualSnapshot {
+            contract: json!({"visual_state":"unavailable"}),
+            figures: vec![],
+            tables: vec![],
+        };
+        let source = ChainSource::OpenAiPdf {
+            path: input_dir.join("source.pdf"),
+            sha256: cfg.pdf_identity.source_sha256,
+        };
+        let driver = RealDriver::new(
+            ctx,
+            capture.clone(),
+            publisher,
+            synthetic::TEXT.into(),
+            visual.clone(),
+            true,
+        )
+        .unwrap()
+        .with_validation_pdf(source)
+        .unwrap();
+        let mut result = run_pipeline(&driver, &cancel, true, false).await.unwrap();
+        assert_eq!(
+            capture.pdfs.lock().unwrap().len(),
+            if review { 1 } else { 2 }
+        );
+        assert!(
+            capture
+                .previous
+                .lock()
+                .unwrap()
+                .iter()
+                .flatten()
+                .all(|id| id == "visual-1")
+        );
+        let mut stages = std::collections::HashMap::new();
+        for stage in &result.stages {
+            let version = stage.version_id.0.to_string();
+            let hash: String = db.blocking_call(move |c| {
+                Ok(c.query_row(
+                    "SELECT json_extract(metadata_json,'$.input_sha256') FROM runtime_artifact_versions WHERE version_id=?1",
+                    [version], |r| r.get(0),
+                ).unwrap())
+            }).unwrap();
+            stages.insert(stage.phase, (stage.version_id, stage.payload.clone(), hash));
+        }
+        let source_hash = format!("{:x}", Sha256::digest(pdf));
+        verify_core_inputs(
+            synthetic::TEXT,
+            &config,
+            &visual,
+            None,
+            &source_hash,
+            &stages,
+        )
+        .unwrap();
+        // A live rerun restarts from saved rows with no remote references.
+        let end = result.stages.iter().position(|s| s.phase == phase).unwrap();
+        let prior = &mut result.stages[..end];
+        for stage in prior.iter_mut() {
+            stage.remote_id = None;
+            stage.in_chain = false;
+        }
+        let mut driver = driver;
+        for target in [AnalysisPhase::Screening, AnalysisPhase::Citation, phase] {
+            driver = driver
+                .with_validation_source(Some(target), || {
+                    panic!("unexpected PDF load for {target:?}")
+                })
+                .unwrap();
+        }
+        let rerun =
+            sasoo_backend::analysis::pipeline::run_stage_only(&driver, &cancel, phase, prior)
+                .await
+                .unwrap();
+        assert_eq!(rerun.stages.len(), 1);
+        assert_eq!(rerun.stages[0].phase, phase);
+        assert_eq!(
+            capture.entries.lock().unwrap().len(),
+            capture.response.len()
+        );
+        let row = &mut stages.get_mut(&phase).unwrap().1;
+        let mut data: Value = serde_json::from_str(row["result"].as_str().unwrap()).unwrap();
+        assert_eq!(data["_input_coverage"]["status"], "provided_text");
+        data["_input_coverage"]["text_sha256"] = json!("wrong");
+        row["result"] = json!(data.to_string());
+        assert!(
+            verify_core_inputs(
+                synthetic::TEXT,
+                &config,
+                &visual,
+                None,
+                &source_hash,
+                &stages
+            )
+            .is_err()
+        );
+    }
 }

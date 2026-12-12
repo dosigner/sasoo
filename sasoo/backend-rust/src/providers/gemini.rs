@@ -30,6 +30,29 @@ pub const FILES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/fi
 /// Python caches an upload for 47 h; the server keeps files for 48 h.
 pub const FILE_TTL_MS: i64 = 47 * 3600 * 1000;
 
+pub(crate) fn is_upload_url(url: &str) -> bool {
+    url == UPLOAD_URL
+        || url
+            .strip_prefix(UPLOAD_URL)
+            .and_then(|rest| rest.strip_prefix('?'))
+            .is_some_and(|query| {
+                !query.is_empty() && !query.contains('#') && !query.contains(char::is_whitespace)
+            })
+}
+
+fn valid_file_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub(crate) fn is_poll_url(url: &str) -> bool {
+    url.strip_prefix(FILES_URL)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(valid_file_id)
+}
+
 pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest> {
     check_chain(spec)?;
     if spec.model == IMAGE_MODEL {
@@ -158,7 +181,7 @@ pub fn parse_response(
     let output = usage.get("total_output_tokens").and_then(Json::as_u64);
     let thought = field(&usage, "total_thought_tokens");
     let tokens_out = match (output, thought.as_u64()) {
-        (Some(o), Some(t)) => json!(o + t),
+        (Some(o), Some(t)) => json!(o.checked_add(t)),
         _ => Json::Null,
     };
     let usage_complete = !tokens_in.is_null() && !tokens_out.is_null();
@@ -310,7 +333,7 @@ pub async fn upload_pdf(
         .ok_or_else(|| {
             SasooError::Incomplete(format!("Gemini upload start failed: HTTP {}", start.status))
         })?;
-    if !upload_url.starts_with(UPLOAD_URL) {
+    if !is_upload_url(&upload_url) || upload_url == UPLOAD_URL {
         return Err(SasooError::Forbidden(
             "Gemini upload URL leaves the upload endpoint".into(),
         ));
@@ -332,6 +355,11 @@ pub async fn upload_pdf(
         .ok_or_else(|| {
             SasooError::Incomplete(format!("Gemini upload failed: HTTP {}", finish.status))
         })?;
+    if !is_poll_url(&uri) && !uri.strip_prefix("files/").is_some_and(valid_file_id) {
+        return Err(SasooError::Incomplete(
+            "Gemini returned an invalid file URI".into(),
+        ));
+    }
     Ok(ProviderFileRef {
         provider: ProviderId::Gemini,
         uri,
@@ -352,12 +380,7 @@ pub async fn poll_pdf_ready(
     let id = name
         .strip_prefix("files/")
         .ok_or_else(|| SasooError::InvalidInput("Gemini file name is invalid".into()))?;
-    if id.is_empty()
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        || max_polls == 0
-    {
+    if !valid_file_id(id) || max_polls == 0 {
         return Err(SasooError::InvalidInput(
             "Gemini file poll name or limit is invalid".into(),
         ));
