@@ -2,7 +2,7 @@
 use crate::{
     analysis::{
         config::ConfigSnapshot, document_context::build_document_context_from_text,
-        graph::AnalysisPhase, visual::VisualSnapshot,
+        graph::AnalysisPhase, pipeline_driver::phase_name, visual::VisualSnapshot,
     },
     error::{Result, SasooError},
     types::{Hash256, Json, ProviderId, VersionId},
@@ -10,20 +10,6 @@ use crate::{
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
-
-fn phase_name(phase: AnalysisPhase) -> &'static str {
-    use AnalysisPhase::*;
-    match phase {
-        Screening => "screening",
-        Citation => "citation",
-        Visual => "visual",
-        Recipe => "recipe",
-        DeepDive => "deep_dive",
-        ReviewMap => "review_map",
-        Synthesis => "synthesis",
-        Visualization => "visualization",
-    }
-}
 
 /// `stages` are the already validated stored rows and their input hashes.
 /// Replay and live PDF runs share the sequential stage ordering.
@@ -38,16 +24,24 @@ pub fn verify_core_inputs(
     use AnalysisPhase::*;
     let invalid = || SasooError::Incomplete("Stage input identity differs".into());
     let frozen = config.snapshot();
+    let independent = frozen.provider_roles.get("visual") != frozen.provider_roles.get("deep_dive");
+    let expected_provider =
+        if visual_sha256.is_none() && visual.contract["validation_pdf_input"] == true {
+            ProviderId::Gemini
+        } else {
+            ProviderId::OpenAi
+        };
     if full_text.trim().is_empty()
         || (visual_sha256.is_some() != (frozen.limits.get("synthetic_pdf_input") == Some(&1)))
-        || frozen.provider_roles.is_empty()
-        || frozen
-            .provider_roles
-            .values()
-            .any(|p| *p != ProviderId::OpenAi)
-        || frozen.provider_roles.get("visual").is_none()
-        || frozen.provider_roles.get("deep_dive").is_none()
-        || (visual_sha256.is_some() && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
+        || frozen.provider_roles.get("visual") != Some(&expected_provider)
+        || super::pipeline_driver::validate_chain_providers(
+            &frozen.provider_roles,
+            super::pipeline_driver::mixed_allowed(frozen),
+        )
+        .is_err()
+        || !frozen.provider_roles.contains_key("deep_dive")
+        || (visual_sha256.is_some()
+            && visual.contract.get("visual_state").and_then(Json::as_str) != Some("ready"))
     {
         return Err(invalid());
     }
@@ -64,7 +58,30 @@ pub fn verify_core_inputs(
         (false, true) => ReviewMap,
         _ => return Err(invalid()),
     };
-    let phases = [Screening, Citation, Visual, Recipe, DeepDive, end];
+    let mut phases = vec![Screening, Citation, Visual, Recipe, DeepDive, end];
+    if end == Synthesis && crate::analysis::visualization::enabled(config) {
+        let (_, row, _) = stages.get(&Visualization).ok_or_else(invalid)?;
+        let (_, recipe, _) = stages.get(&Recipe).ok_or_else(invalid)?;
+        let (_, deep, _) = stages.get(&DeepDive).ok_or_else(invalid)?;
+        let mut expected = crate::analysis::visualization::plan(
+            recipe,
+            deep,
+            crate::analysis::visualization::html_enabled(config),
+        )?;
+        let actual = row["result"]
+            .as_str()
+            .and_then(|text| serde_json::from_str::<Json>(text).ok())
+            .ok_or_else(invalid)?;
+        if !crate::analysis::visualization::matches_execution(
+            config,
+            &mut expected,
+            &actual,
+            full_text,
+        )? {
+            return Err(invalid());
+        }
+        phases.push(Visualization);
+    }
     if stages.len() != phases.len() {
         return Err(invalid());
     }
@@ -72,12 +89,40 @@ pub fn verify_core_inputs(
         build_document_context_from_text(full_text, None, "synthetic-text")
     } else {
         let pdf = &frozen.pdf_identity;
-        let options: String = pdf.options_hash.iter().map(|b| format!("{b:02x}")).collect();
-        build_document_context_from_text(full_text, Some(json!({"pdf_sha256":source_hash,"text_sha256":format!("{:x}",Sha256::digest(full_text.as_bytes())),"options_sha256":options})), &format!("{}@{}",pdf.engine,pdf.engine_revision))
+        let options: String = pdf
+            .options_hash
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        build_document_context_from_text(
+            full_text,
+            Some(
+                json!({"pdf_sha256":source_hash,"text_sha256":format!("{:x}",Sha256::digest(full_text.as_bytes())),"options_sha256":options}),
+            ),
+            &format!("{}@{}", pdf.engine, pdf.engine_revision),
+        )
     };
     let mut prior: Vec<Json> = Vec::new();
     for phase in phases {
         let (version_id, payload, recorded_hash) = stages.get(&phase).ok_or_else(invalid)?;
+        if independent && matches!(phase, DeepDive | ReviewMap) {
+            let result = payload["result"]
+                .as_str()
+                .and_then(|raw| serde_json::from_str::<Json>(raw).ok())
+                .ok_or_else(invalid)?;
+            if result["skipped"] != true {
+                let coverage = &result["_input_coverage"];
+                if coverage["mode"] != "text"
+                    || coverage["status"] != "provided_text"
+                    || coverage["text_sha256"]
+                        != format!("{:x}", Sha256::digest(full_text.as_bytes()))
+                    || !coverage["pdf_sha256"].is_null()
+                    || full_text.chars().count() >= super::stage::OPENAI_DOC_TEXT_CHAR_LIMIT
+                {
+                    return Err(invalid());
+                }
+            }
+        }
         let visual_input = (phase == Visual).then(|| {
             json!({
                 "contract": visual.contract,
@@ -85,9 +130,15 @@ pub fn verify_core_inputs(
                 "tables": visual.tables,
             })
         });
+        // Visualization and synthesis consume the same pre-synthesis results.
+        let inputs = if phase == Visualization {
+            &prior[..prior.len() - 1]
+        } else {
+            &prior
+        };
         let input = json!({
             "phase": phase_name(phase), "doc": doc,
-            "config_sha256": config.sha256(), "prior": prior,
+            "config_sha256": config.sha256(), "prior": inputs,
             "visual": visual_input, "visual_fixture_sha256": visual_sha256,
             "single_attempt": single_attempt,
         });
@@ -102,7 +153,7 @@ pub fn verify_core_inputs(
         prior.push(json!({
             "phase": phase_name(phase), "version_id": version_id, "payload": payload,
             "remote_id": payload.get("interaction_id").and_then(Json::as_str),
-            "in_chain": matches!(phase, Visual | Recipe | DeepDive),
+            "in_chain": matches!(phase, Visual | Recipe) || (phase == DeepDive && !independent),
         }));
     }
     Ok(())

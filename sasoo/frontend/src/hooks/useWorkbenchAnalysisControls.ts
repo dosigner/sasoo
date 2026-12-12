@@ -78,6 +78,8 @@ export function useWorkbenchAnalysisControls({
     if (
       paper &&
       !paper.read_only &&
+      // The native upload flow already applied the user's auto-analysis setting.
+      paper.backend_mode !== 'rust-development' &&
       paper.status === 'pending' &&
       !isRunning &&
       !status &&

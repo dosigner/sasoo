@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { S } from '@/lib/strings';
 import {
   type AnalysisStatus,
+  type StageCompletion,
+  retryAnalysisStage,
   type AnalysisResults,
   type FigureListResponse,
   type TableListResponse,
@@ -17,6 +19,7 @@ import {
   getTables,
   getRecipe,
   getVisualizations,
+  getMermaid,
   getSynthesis,
   ApiError,
 } from '@/lib/api';
@@ -52,6 +55,7 @@ interface UseAnalysisReturn {
   error: string | null;
   /** Start analysis for the given paper */
   startAnalysis: () => Promise<boolean>;
+  retryStage: (stage: StageCompletion['stage']) => Promise<boolean>;
   /** Manually refresh status & results */
   refresh: () => Promise<void>;
   /** Re-fetch synthesis only (e.g. after runSynthesis regenerates it) */
@@ -66,6 +70,9 @@ const VISUAL_REFRESH_RETRY_MS = 1500;
 function resultsKey(status: AnalysisStatus): string {
   return JSON.stringify([
     status.runtime_state,
+    status.execution_id,
+    status.visualization_execution_id,
+    status.interactive_supported,
     status.overall_status === 'completed',
     status.completion_checks?.map((check) => [check.stage, check.status, check.result_id]),
     status.phases.filter((phase) => phase.status === 'completed')
@@ -83,6 +90,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
   const [figures, setFigures] = useState<FigureListResponse | null>(null);
   const [tables, setTables] = useState<TableListResponse | null>(null);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
+  const [mermaid, setMermaid] = useState<MermaidDiagram | null>(null);
   const [visualizations, setVisualizations] = useState<VisualizationPlan | null>(null);
   const [synthesis, setSynthesis] = useState<SynthesisResult | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -124,6 +132,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     setTables(null);
     setRecipe(null);
     setVisualizations(null);
+    setMermaid(null);
     setSynthesis(null);
     setIsRunning(false);
     setIsPolling(false);
@@ -223,6 +232,30 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
                 ...current.synthesis, paper_id: res.paper_id,
                 model_used: null, cost_usd: null, created_at: null,
               } : null);
+              const diagram = current?.visualization;
+              const token = res.status.visualization_execution_id ?? (
+                res.status.analysis_core_status === 'completed' ? res.status.execution_id : null
+              );
+              let plan: VisualizationPlan | null = token && diagram?.items.length ? {
+                ...diagram, paper_id: res.paper_id, run_token: token,
+                model_used: 'system', planned_at: null,
+              } : null;
+              let fallback: MermaidDiagram | null = null;
+              if (token && phaseStatus.interactive_supported && !analysisIsActive(phaseStatus)) {
+                // Interactive edits are saved separately from the analysis snapshot.
+                const saved = await getVisualizations(targetPaperId).catch(() => null);
+                if (!isSessionActive(sessionId)) return;
+                if (saved?.paper_id === res.paper_id && saved.run_token === token) {
+                  plan = saved;
+                }
+                if (!plan?.items.length) {
+                  const diagram = await getMermaid(targetPaperId).catch(() => null);
+                  if (!isSessionActive(sessionId)) return;
+                  if (diagram?.run_token === token) fallback = diagram;
+                }
+              }
+              setVisualizations(plan);
+              setMermaid(fallback?.paper_id === res.paper_id ? fallback : null);
             }
             fetchedResultsKey.current = key;
           } catch (err) {
@@ -230,7 +263,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
           }
         }
 
-        // The isolated Rust API serves inline results; sub-resource routes are not connected yet.
+        // Rust snapshots carry the results for this exact execution.
         if (phaseStatus.runtime_state !== undefined) return;
 
         // Fetch figures after visual phase completes
@@ -425,6 +458,27 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     }
   }, [paperId, status, beginNewSession, isSessionActive, pollStatus, startPolling]);
 
+  const retryStage = useCallback(async (stage: StageCompletion['stage']) => {
+    if (!paperId || !status?.runtime_state || !status.execution_id || status.retryable_stage !== stage
+        || isRunning || analysisIsActive(status) || analysisNeedsReconciliation(status)) return false;
+    const session = analysisSessionRef.current;
+    setIsRunning(true);
+    try {
+      await retryAnalysisStage(paperId, stage, status.execution_id);
+      if (isSessionActive(session)) {
+        startPolling(paperId, session);
+        await pollStatus(paperId, session);
+      }
+      return true;
+    } catch (err) {
+      if (isSessionActive(session)) {
+        setIsRunning(false);
+        setError(err instanceof ApiError ? err.message : S.error.startAnalysisFailed);
+      }
+      return false;
+    }
+  }, [paperId, status, isRunning, isSessionActive, startPolling, pollStatus]);
+
   const refresh = useCallback(async () => {
     const sessionId = analysisSessionRef.current;
     await resourceLoadRef.current;
@@ -518,13 +572,14 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     figures,
     tables,
     recipe,
-    mermaid: null,
+    mermaid,
     visualizations,
     synthesis,
     isRunning,
     isPolling,
     error,
     startAnalysis,
+    retryStage,
     refresh,
     refreshSynthesis,
     reset,

@@ -2,7 +2,10 @@
 //! `services/llm/gemini_client.py` (google-genai SDK) as recorded in
 //! tests/fixtures/provider/wire-v1.json.
 use crate::{
-    analysis::prompts::system_instruction,
+    analysis::{
+        prompts::system_instruction,
+        visualization::{IMAGE_MODEL, MAX_IMAGE_BASE64},
+    },
     error::{Result, SasooError},
     providers::{
         transport::{HttpRequest, Transport},
@@ -20,14 +23,59 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::time::Duration;
 
+pub const HYDROGEN: &str = "gemini-4-hydrogen";
 pub const INTERACTIONS_URL: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
 pub const UPLOAD_URL: &str = "https://generativelanguage.googleapis.com/upload/v1beta/files";
 pub const FILES_URL: &str = "https://generativelanguage.googleapis.com/v1beta/files";
 /// Python caches an upload for 47 h; the server keeps files for 48 h.
 pub const FILE_TTL_MS: i64 = 47 * 3600 * 1000;
 
+pub(crate) fn is_upload_url(url: &str) -> bool {
+    url == UPLOAD_URL
+        || url
+            .strip_prefix(UPLOAD_URL)
+            .and_then(|rest| rest.strip_prefix('?'))
+            .is_some_and(|query| {
+                !query.is_empty() && !query.contains('#') && !query.contains(char::is_whitespace)
+            })
+}
+
+fn valid_file_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub(crate) fn is_poll_url(url: &str) -> bool {
+    url.strip_prefix(FILES_URL)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(valid_file_id)
+}
+
 pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest> {
     check_chain(spec)?;
+    if spec.model == IMAGE_MODEL {
+        let text = single_text(&spec.input)
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| {
+                SasooError::InvalidInput("Gemini image generation requires a text prompt".into())
+            })?;
+        return Ok(HttpRequest {
+            method: "POST".into(),
+            url: INTERACTIONS_URL.into(),
+            headers: vec![
+                ("content-type".into(), "application/json".into()),
+                ("x-goog-api-key".into(), api_key.into()),
+                ("api-revision".into(), "2026-05-20".into()),
+            ],
+            body: serde_json::to_vec(&json!({
+                "model":spec.model,"input":[{"type":"text","text":text}],"store":false,
+                "response_format":{"type":"image","mime_type":"image/png","image_size":"1K"}
+            }))
+            .expect("image request is serializable"),
+        });
+    }
     let mut body = Map::new();
     body.insert("model".into(), json!(spec.model));
     body.insert("input".into(), input(spec)?);
@@ -37,7 +85,17 @@ pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest
     );
     body.insert("store".into(), json!(spec.store));
     let mut generation = Map::new();
-    if let Some(effort) = spec.effort.as_deref().filter(|e| !e.is_empty()) {
+    let effort = spec.effort.as_deref().filter(|e| !e.is_empty());
+    let effort = if spec.model == HYDROGEN {
+        Some(match effort {
+            Some("minimal") => "low",
+            Some(level) => level,
+            None => "medium",
+        })
+    } else {
+        effort
+    };
+    if let Some(effort) = effort {
         generation.insert("thinking_level".into(), json!(effort));
     }
     if let Some(max) = spec.max_output_tokens {
@@ -59,13 +117,17 @@ pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest
             json!({"type": "text", "mime_type": "application/json", "schema": schema}),
         );
     }
+    let mut headers = vec![
+        ("content-type".into(), "application/json".into()),
+        ("x-goog-api-key".into(), api_key.into()),
+    ];
+    if spec.model == HYDROGEN {
+        headers.push(("api-revision".into(), "2026-05-20".into()));
+    }
     Ok(HttpRequest {
         method: "POST".into(),
         url: INTERACTIONS_URL.into(),
-        headers: vec![
-            ("content-type".into(), "application/json".into()),
-            ("x-goog-api-key".into(), api_key.into()),
-        ],
+        headers,
         body: serde_json::to_vec(&Json::Object(body))
             .map_err(|_| SasooError::InvalidInput("Gemini request cannot be encoded".into()))?,
     })
@@ -85,7 +147,9 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
                         "A provider file reference cannot cross providers".into(),
                     ));
                 }
-                content.push(json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}));
+                content.push(
+                    json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}),
+                );
             }
             InputPart::Pdf(PdfPart::Inline { .. }) => {
                 return Err(SasooError::InvalidInput(
@@ -99,7 +163,12 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
 }
 
 /// Port of `_response_metadata` (call path, completed=False) plus the SDK `output_text`.
-pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMillis) -> ProviderOutcome {
+pub fn parse_response(
+    model: &str,
+    status: u16,
+    body: &[u8],
+    received_at: UtcMillis,
+) -> ProviderOutcome {
     if !(200..300).contains(&status) {
         return http_error_outcome(status, body, received_at);
     }
@@ -112,7 +181,7 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
     let output = usage.get("total_output_tokens").and_then(Json::as_u64);
     let thought = field(&usage, "total_thought_tokens");
     let tokens_out = match (output, thought.as_u64()) {
-        (Some(o), Some(t)) => json!(o + t),
+        (Some(o), Some(t)) => json!(o.checked_add(t)),
         _ => Json::Null,
     };
     let usage_complete = !tokens_in.is_null() && !tokens_out.is_null();
@@ -121,8 +190,11 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
         _ => Json::Null,
     };
     let incomplete = !usage_complete
-        || matches!(status_value.as_str(), Some("incomplete" | "failed" | "cancelled"));
-    let result = json!({
+        || matches!(
+            status_value.as_str(),
+            Some("incomplete" | "failed" | "cancelled")
+        );
+    let mut result = json!({
         "text": output_text(&interaction),
         "model": model,
         "response_status": status_value,
@@ -134,6 +206,29 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
         "interaction_id": field(&interaction, "id"),
         "usage_complete": usage_complete,
     });
+    if model == HYDROGEN {
+        result["tokens_cached"] = field(&usage, "total_cached_tokens");
+    }
+    if model == IMAGE_MODEL && status_value == "completed" {
+        let image = interaction["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .take_while(|step| step["type"] != "user_input")
+            .filter(|step| step["type"] == "model_output")
+            .flat_map(|step| step["content"].as_array().into_iter().flatten())
+            .find_map(|item| {
+                (item["type"] == "image" && item["mime_type"] == "image/png")
+                    .then(|| item["data"].as_str())
+                    .flatten()
+                    .filter(|encoded| !encoded.is_empty() && encoded.len() <= MAX_IMAGE_BASE64)
+            });
+        // The ledger retains the original response and nullable usage.
+        if let Some(image) = image {
+            result["image_base64"] = json!(image);
+        }
+    }
     outcome_from_result(result, body, received_at)
 }
 
@@ -196,7 +291,9 @@ pub async fn upload_pdf(
 ) -> Result<ProviderFileRef> {
     let data = std::fs::read(path)?;
     if Sha256::digest(&data).as_slice() != source_sha256.as_slice() {
-        return Err(SasooError::Conflict("PDF bytes differ from the source identity".into()));
+        return Err(SasooError::Conflict(
+            "PDF bytes differ from the source identity".into(),
+        ));
     }
     let name = path
         .file_name()
@@ -208,8 +305,14 @@ pub async fn upload_pdf(
             ("content-type".to_owned(), "application/json".to_owned()),
             ("x-goog-upload-protocol".to_owned(), "resumable".to_owned()),
             ("x-goog-upload-command".to_owned(), command.to_owned()),
-            ("x-goog-upload-header-content-length".to_owned(), size.clone()),
-            ("x-goog-upload-header-content-type".to_owned(), "application/pdf".to_owned()),
+            (
+                "x-goog-upload-header-content-length".to_owned(),
+                size.clone(),
+            ),
+            (
+                "x-goog-upload-header-content-type".to_owned(),
+                "application/pdf".to_owned(),
+            ),
         ]
     };
     let mut start_headers = common("start");
@@ -227,9 +330,13 @@ pub async fn upload_pdf(
         .await?;
     let upload_url = header(&start.headers, "x-goog-upload-url")
         .filter(|_| (200..300).contains(&start.status))
-        .ok_or_else(|| SasooError::Incomplete(format!("Gemini upload start failed: HTTP {}", start.status)))?;
-    if !upload_url.starts_with(UPLOAD_URL) {
-        return Err(SasooError::Forbidden("Gemini upload URL leaves the upload endpoint".into()));
+        .ok_or_else(|| {
+            SasooError::Incomplete(format!("Gemini upload start failed: HTTP {}", start.status))
+        })?;
+    if !is_upload_url(&upload_url) || upload_url == UPLOAD_URL {
+        return Err(SasooError::Forbidden(
+            "Gemini upload URL leaves the upload endpoint".into(),
+        ));
     }
     let mut finish_headers = common("upload, finalize");
     finish_headers.push(("x-goog-upload-offset".into(), "0".into()));
@@ -245,7 +352,14 @@ pub async fn upload_pdf(
         .ok()
         .filter(|_| (200..300).contains(&finish.status))
         .and_then(|v| v.get("file")?.get("uri")?.as_str().map(str::to_owned))
-        .ok_or_else(|| SasooError::Incomplete(format!("Gemini upload failed: HTTP {}", finish.status)))?;
+        .ok_or_else(|| {
+            SasooError::Incomplete(format!("Gemini upload failed: HTTP {}", finish.status))
+        })?;
+    if !is_poll_url(&uri) && !uri.strip_prefix("files/").is_some_and(valid_file_id) {
+        return Err(SasooError::Incomplete(
+            "Gemini returned an invalid file URI".into(),
+        ));
+    }
     Ok(ProviderFileRef {
         provider: ProviderId::Gemini,
         uri,
@@ -257,29 +371,55 @@ pub async fn upload_pdf(
 /// Check file readiness with a caller-frozen poll limit. Each GET is an
 /// external request and must be counted in the approved validation manifest.
 pub async fn poll_pdf_ready(
-    name: &str, max_polls: u32, interval: Duration,
-    transport: &dyn Transport, api_key: &SecretString,
+    name: &str,
+    max_polls: u32,
+    interval: Duration,
+    transport: &dyn Transport,
+    api_key: &SecretString,
 ) -> Result<()> {
-    let id = name.strip_prefix("files/").ok_or_else(|| SasooError::InvalidInput("Gemini file name is invalid".into()))?;
-    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') || max_polls == 0 {
-        return Err(SasooError::InvalidInput("Gemini file poll name or limit is invalid".into()));
+    let id = name
+        .strip_prefix("files/")
+        .ok_or_else(|| SasooError::InvalidInput("Gemini file name is invalid".into()))?;
+    if !valid_file_id(id) || max_polls == 0 {
+        return Err(SasooError::InvalidInput(
+            "Gemini file poll name or limit is invalid".into(),
+        ));
     }
     for poll in 0..max_polls {
-        let response = transport.send(HttpRequest {
-            method: "GET".into(), url: format!("{FILES_URL}/{id}"),
-            headers: vec![("x-goog-api-key".into(), api_key.expose_secret().to_owned())], body: vec![],
-        }).await?;
+        let response = transport
+            .send(HttpRequest {
+                method: "GET".into(),
+                url: format!("{FILES_URL}/{id}"),
+                headers: vec![("x-goog-api-key".into(), api_key.expose_secret().to_owned())],
+                body: vec![],
+            })
+            .await?;
         if !(200..300).contains(&response.status) {
-            return Err(SasooError::Incomplete(format!("Gemini file status failed: HTTP {}", response.status)));
+            return Err(SasooError::Incomplete(format!(
+                "Gemini file status failed: HTTP {}",
+                response.status
+            )));
         }
         let body: Json = serde_json::from_slice(&response.body)
             .map_err(|_| SasooError::Incomplete("Gemini file status is invalid".into()))?;
         match body.get("state").and_then(Json::as_str) {
             Some("ACTIVE") => return Ok(()),
             Some("PROCESSING") if poll + 1 < max_polls => tokio::time::sleep(interval).await,
-            Some("PROCESSING") => return Err(SasooError::Incomplete("Gemini file poll limit reached".into())),
-            Some("FAILED") => return Err(SasooError::Incomplete("Gemini file processing failed".into())),
-            _ => return Err(SasooError::Incomplete("Gemini file state is unknown".into())),
+            Some("PROCESSING") => {
+                return Err(SasooError::Incomplete(
+                    "Gemini file poll limit reached".into(),
+                ));
+            }
+            Some("FAILED") => {
+                return Err(SasooError::Incomplete(
+                    "Gemini file processing failed".into(),
+                ));
+            }
+            _ => {
+                return Err(SasooError::Incomplete(
+                    "Gemini file state is unknown".into(),
+                ));
+            }
         }
     }
     unreachable!()

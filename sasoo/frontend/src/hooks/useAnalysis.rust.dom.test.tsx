@@ -27,11 +27,14 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'recovery_pending', 'nee
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       requests.push(url);
       if (!['/api/analysis/1/status', '/api/analysis/1/results'].includes(url)) throw new Error(`Unexpected API: ${url}`);
-      const payload = url.endsWith('/status') ? status(state) : {
-        paper_id: 1, status: status(state), screening: { summary: 'old top-level result' },
+      const snapshot = { ...status(state), execution_id: 'fixture-run',
+        analysis_core_status: state === 'completed' ? 'completed' : 'incomplete' };
+      const payload = url.endsWith('/status') ? snapshot : {
+        paper_id: 1, status: snapshot, screening: { summary: 'old top-level result' },
         current_results: {
           screening: { summary: 'current checkpoint' }, recipe: { title: 'current recipe' },
           deep_dive: null, citation: null, visual: null,
+          visualization: { total_count: 1, items: [{ id: 1, tool: 'mermaid', title: 'current flowchart' }] },
           synthesis: { problem_sentence: 'current synthesis', method_sentence: 'method', key_metrics: [],
             equations: [], result_figures: [], key_parameters: [], equation_count: 0, dropped: {} },
         },
@@ -49,9 +52,16 @@ it.each(['completed', 'partial', 'failed', 'cancelled', 'recovery_pending', 'nee
     expect(observed?.recipe?.recipe.title).toBe('current recipe');
     expect(observed?.synthesis?.problem_sentence).toBe('current synthesis');
     expect(observed?.synthesis?.cost_usd).toBeNull();
+    expect(observed?.visualizations).toBeNull();
     state = terminal;
     await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
     expect(observed?.isRunning).toBe(false);
+    if (terminal === 'completed') {
+      expect(observed?.visualizations?.run_token).toBe('fixture-run');
+      expect(observed?.visualizations?.items[0].title).toBe('current flowchart');
+    } else {
+      expect(observed?.visualizations).toBeNull();
+    }
     expect(observed?.isPolling).toBe(false);
     const count = requests.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
@@ -141,4 +151,55 @@ it('does not return to Cancelling when the HTTP response arrives after terminal 
     await cancel;
   });
   expect(controls?.cancelPending).toBe(false);
+});
+
+it('retries only the selected failed stage and keeps the original diagram token', async () => {
+  const requests: RequestInit[] = [];
+  const observedId = '8920e243-103d-4d66-96e2-98012aae20b5';
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    const snapshot = { ...status('partial'), execution_id: requests.length ? 'retry-run' : observedId,
+      retryable_stage: requests.length ? null : 'recipe', visualization_execution_id: 'saved-diagram-run' };
+    if (url.endsWith('/run')) requests.push(init);
+    const payload = url.endsWith('/results') ? {
+      paper_id: 1, status: snapshot, current_results: {
+        visualization: { total_count: 1, items: [{ id: 1, tool: 'mermaid', title: 'preserved' }] },
+      },
+    } : snapshot;
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let analysis!: ReturnType<typeof useAnalysis>;
+  function Probe() { analysis = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(await analysis.retryStage('screening')).toBe(false);
+  await act(async () => { expect(await analysis.retryStage('recipe')).toBe(true); });
+  expect(requests).toHaveLength(1);
+  expect(JSON.parse(requests[0].body as string)).toEqual({ stage: 'recipe', execution_id: observedId });
+  expect(analysis.visualizations?.run_token).toBe('saved-diagram-run');
+  expect(analysis.status?.execution_id).toBe('retry-run');
+});
+
+it('loads saved Rust edits only for the active visualization run and falls back to Mermaid for an empty plan', async () => {
+  const snapshot = { ...status('completed'), execution_id: 'current', interactive_supported: true,
+    analysis_core_status: 'completed', visualization_execution_id: 'source-run' };
+  const flowchart = { id: 1, tool: 'mermaid', title: 'snapshot' };
+  const saved = { paper_id: 1, run_token: 'stale', items: [{ ...flowchart, title: 'edited' }] };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const payload = url.endsWith('/status') ? snapshot
+      : url.endsWith('/visualizations') ? saved
+      : url.endsWith('/mermaid') ? { paper_id: 1, run_token: 'source-run', mermaid_code: 'flowchart TD' }
+      : { paper_id: 1, status: snapshot, current_results: { visualization: { items: [flowchart] } } };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let analysis!: ReturnType<typeof useAnalysis>;
+  function Probe() { analysis = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(analysis.visualizations?.items[0].title).toBe('snapshot');
+  saved.run_token = 'source-run';
+  await act(() => analysis.refreshSynthesis());
+  expect(analysis.visualizations?.items[0].title).toBe('edited');
+  saved.items = [];
+  await act(() => analysis.refreshSynthesis());
+  expect(analysis.mermaid?.mermaid_code).toBe('flowchart TD');
 });

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -144,8 +144,24 @@ fn credentials_current(conn: &Connection, refs: &[SecretRef]) -> Result<bool> {
     }
     Ok(true)
 }
+type FigureSnapshotRow = (
+    String,
+    String,
+    Vec<u8>,
+    String,
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    Vec<u8>,
+    i64,
+    String,
+    String,
+    String,
+);
+type FigureSourceRow = (i64, Vec<u8>, Vec<u8>, Vec<u8>, String);
+
 fn snapshot(conn: &Connection, operation: &str) -> Result<Snapshot> {
-    let row: Option<(String,String,Vec<u8>,String,Vec<u8>,Vec<u8>,Vec<u8>,Vec<u8>,i64,String,String,String)> = conn.query_row(
+    let row: Option<FigureSnapshotRow> = conn.query_row(
         "SELECT o.expected_versions_json,s.identity_json,s.identity_hash,s.owner_id,s.source_bytes,s.asset_bytes,s.config_bytes,s.config_hash,s.settings_revision,s.credential_refs_json,s.resource_version,o.kind FROM runtime_figure_snapshots s JOIN runtime_operations o USING(operation_id) WHERE s.operation_id=?1", [operation],
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?,r.get(9)?,r.get(10)?,r.get(11)?))).optional().map_err(db_sql_error)?;
     let Some((
@@ -394,7 +410,7 @@ impl FigureCore {
             if !membership(&tx,input.paper_id.0,input.figure_id)?{return Err(SasooError::NotFound("Paper/figure membership is missing or deleted".into()));}
             let revision:i64=tx.query_row("SELECT settings_revision FROM runtime_server_state WHERE singleton=1",[],|r|r.get(0)).map_err(db_sql_error)?;
             if revision!=input.settings_revision{return Err(SasooError::FenceLost("Settings changed; resolve the immutable configuration again".into()));}
-            let row:Option<(i64,Vec<u8>,Vec<u8>,Vec<u8>,String)>=tx.query_row("SELECT e.paper_epoch,e.source_sha256,r.source_sha256,r.asset_sha256,r.version_token FROM runtime_paper_epochs e JOIN runtime_figure_resources r USING(paper_id) WHERE e.paper_id=?1 AND r.figure_id=?2",params![input.paper_id.0,input.figure_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(db_sql_error)?;
+            let row:Option<FigureSourceRow>=tx.query_row("SELECT e.paper_epoch,e.source_sha256,r.source_sha256,r.asset_sha256,r.version_token FROM runtime_paper_epochs e JOIN runtime_figure_resources r USING(paper_id) WHERE e.paper_id=?1 AND r.figure_id=?2",params![input.paper_id.0,input.figure_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).optional().map_err(db_sql_error)?;
             let Some((epoch,paper_source,resource_source,resource_asset,version))=row else{return Err(SasooError::Incomplete("Owner-observed source and asset identity are required".into()));};
             if paper_source!=source||resource_source!=source||resource_asset!=asset{return Err(SasooError::FenceLost("Source or asset changed after the snapshot".into()));}
             let refs=input.config.snapshot().secret_refs.clone();if !credentials_current(&tx,&refs)?{return Err(SasooError::CredentialUnavailable("Credential reference is missing or changed".into()));}
@@ -453,8 +469,8 @@ impl FigureCore {
                     "Immutable spool bytes conflict".into(),
                 ));
             }
-            File::open(&target)?.sync_all()?;
-            File::open(parent)?.sync_all()?;
+            crate::storage::durability::sync_file(&target)?;
+            crate::storage::durability::sync_directory(parent)?;
             return Ok(target);
         }
         let pending = parent.join(format!(".pending-{}", Uuid::new_v4()));
@@ -476,9 +492,9 @@ impl FigureCore {
             }
             Err(e) => return Err(e.into()),
         }
-        File::open(parent)?.sync_all()?;
+        crate::storage::durability::sync_directory(parent)?;
         fs::remove_file(pending)?;
-        File::open(parent)?.sync_all()?;
+        crate::storage::durability::sync_directory(parent)?;
         Ok(target)
     }
     pub fn spool(&self, outcome: &FigureOutcome) -> Result<PathBuf> {
@@ -595,5 +611,129 @@ impl FigureCore {
             let changed=tx.execute("UPDATE runtime_server_state SET owner_id=?1,quiescing=0 WHERE singleton=1 AND schema_revision=2 AND owner_id=?2",params![owner,previous]).map_err(db_sql_error)?;if changed!=1{return Err(SasooError::FenceLost("Owner handoff compare-and-swap failed".into()));}
             let recovered=tx.execute("UPDATE runtime_operations SET state='recovery_unknown' WHERE kind='FigureExplain' AND state='active' AND operation_id IN (SELECT operation_id FROM runtime_figure_snapshots WHERE owner_id!=?1)",[&owner]).map_err(db_sql_error)?;
             tx.execute("UPDATE runtime_requests SET state='recovery_unknown' WHERE operation_id IN (SELECT operation_id FROM runtime_operations WHERE kind='FigureExplain' AND state='recovery_unknown') AND state IN ('prepared','dispatched')",[]).map_err(db_sql_error)?;tx.commit().map_err(db_sql_error)?;Ok(recovered)})
+    }
+}
+
+/// Development figures use the shared interactive provider ledger. Keep the
+/// figure claim active across a crash until its provider outcome is reconciled.
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) mod interactive_figure {
+    use super::*;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub(crate) struct Figure {
+        pub paper: i64,
+        pub id: i64,
+        pub number: Option<String>,
+        pub caption: Option<String>,
+        pub cached: Option<String>,
+        pub path: Option<String>,
+        pub digest: Option<String>,
+        pub version: String,
+        pub source: String,
+        pub title: String,
+        owner: String,
+        revision: i64,
+        epoch: i64,
+    }
+
+    pub(crate) fn lookup(conn: &Connection, paper: i64, id: i64) -> Result<Figure> {
+        conn.query_row("SELECT f.figure_num,f.caption,f.detailed_explanation,f.file_path,f.resolver_version,
+             v.version,v.source_sha256,p.title,s.owner_id,s.settings_revision,coalesce(e.paper_epoch,0)
+             FROM figures f JOIN papers p ON p.id=f.paper_id
+             JOIN pdf_candidate_current c ON c.paper_id=p.id
+             JOIN pdf_candidate_versions v ON v.paper_id=c.paper_id AND v.version=c.version
+             JOIN runtime_server_state s ON s.singleton=1 AND s.quiescing=0
+             LEFT JOIN runtime_paper_epochs e ON e.paper_id=p.id
+             WHERE f.paper_id=?1 AND f.id=?2 AND f.extraction_engine='xberg-embedded-image'
+             AND NOT EXISTS (SELECT 1 FROM runtime_tombstones WHERE paper_id=p.id)",
+            params![paper,id],|r|Ok(Figure{paper,id,number:r.get(0)?,caption:r.get(1)?,cached:r.get(2)?,path:r.get(3)?,digest:r.get(4)?,version:r.get(5)?,source:r.get(6)?,title:r.get(7)?,owner:r.get(8)?,revision:r.get(9)?,epoch:r.get(10)?}))
+            .optional().map_err(db_sql_error)?.ok_or_else(||SasooError::NotFound("Native figure is unavailable".into()))
+    }
+
+    impl Figure {
+        pub(crate) fn claim(&self, db: &Db) -> Result<String> {
+            let f = self.clone();
+            db.blocking_call(move|conn|{
+                let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+                if lookup(&tx,f.paper,f.id)?!=f {return Err(SasooError::FenceLost("Figure changed before dispatch".into()));}
+                let blocked:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_operations
+                    WHERE paper_id=?1 AND kind='FigureInteractive' AND state IN ('active','recovery_unknown')
+                    AND json_extract(expected_versions_json,'$.figure_id')=?2)",params![f.paper,f.id],|r|r.get(0)).map_err(db_sql_error)?;
+                if blocked {return Err(SasooError::OutcomeUnknown("Previous figure request needs reconciliation".into()));}
+                let id=Uuid::new_v4().to_string();
+                let identity=json!({"figure_id":f.id,"asset_sha256":f.digest,"version":f.version,"owner":f.owner,"settings_revision":f.revision});
+                tx.execute("INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,source_sha256,expected_versions_json,state,created_at_ms)
+                VALUES(?1,?2,?3,'FigureInteractive',?4,?5,'active',?6)",params![id,f.paper,f.epoch,f.source,identity.to_string(),now()?]).map_err(db_sql_error)?;
+                tx.commit().map_err(db_sql_error)?;
+                Ok(id)
+            })
+        }
+
+        pub(crate) async fn settle(
+            self,
+            db: &Db,
+            operation: String,
+            state: &'static str,
+            explanation: Option<String>,
+            cancel: tokio_util::sync::CancellationToken,
+        ) -> Result<()> {
+            db.call(move|conn|{
+                let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+                let cancelled=cancel.is_cancelled();
+                let state=if cancelled && state!="recovery_unknown" {"cancelled"} else {state};
+                if tx.execute("UPDATE runtime_operations SET state=?1,cancel_requested=?2 WHERE operation_id=?3
+                    AND kind='FigureInteractive' AND state='active' AND paper_id=?4",params![state,cancelled,operation,self.paper]).map_err(db_sql_error)?!=1 {
+                    return Err(SasooError::FenceLost("Figure job is no longer active".into()));
+                }
+                if !cancelled && let Some(text)=explanation {
+                    if lookup(&tx,self.paper,self.id)?!=self {return Err(SasooError::FenceLost("Figure changed while explaining".into()));}
+                    tx.execute("UPDATE figures SET detailed_explanation=?1 WHERE paper_id=?2 AND id=?3",params![text,self.paper,self.id]).map_err(db_sql_error)?;
+                }
+                tx.commit().map_err(db_sql_error)?;
+                if cancelled{return Err(SasooError::Conflict("그림 설명을 취소했어.".into()));}
+                Ok(())
+            }).await
+        }
+    }
+
+    pub(crate) fn explanation(value: &Value) -> Result<String> {
+        if reported_usage(value).is_err()
+            || !value["cost_usd"]
+                .as_f64()
+                .is_some_and(|v| v.is_finite() && v >= 0.)
+        {
+            return Err(SasooError::OutcomeUnknown(
+                "Figure usage is incomplete".into(),
+            ));
+        }
+        let raw = value["text"].as_str().unwrap_or("").trim();
+        fn flatten(v: &Value, parts: &mut Vec<String>) {
+            match v {
+                Value::String(s) if !s.trim().is_empty() => parts.push(s.trim().to_owned()),
+                Value::Object(fields) => fields.values().for_each(|s| flatten(s, parts)),
+                Value::Array(items) => items.iter().for_each(|s| flatten(s, parts)),
+                _ => {}
+            }
+        }
+        let text = if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
+            let mut parts = vec![];
+            flatten(&parsed, &mut parts);
+            parts.join("\n\n")
+        } else {
+            raw.to_owned()
+        };
+        if text.is_empty()
+            || value["incomplete"] == true
+            || matches!(
+                value["response_status"].as_str(),
+                Some("incomplete" | "failed" | "cancelled")
+            )
+        {
+            return Err(SasooError::ProviderTransport(
+                "Empty or incomplete figure explanation".into(),
+            ));
+        }
+        Ok(text)
     }
 }

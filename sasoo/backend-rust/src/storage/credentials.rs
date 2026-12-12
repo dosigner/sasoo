@@ -207,12 +207,11 @@ impl CredentialManager {
                 return decode_plain(plain).map(SecretState::Readable);
             }
         }
-        if let Some(path) = &self.legacy_key_path {
-            if let Some(key) = read_legacy_key(path)? {
-                if let Ok(plain) = parse_key(&key)?.decrypt(token) {
-                    return decode_plain(plain).map(SecretState::Readable);
-                }
-            }
+        if let Some(path) = &self.legacy_key_path
+            && let Some(key) = read_legacy_key(path)?
+            && let Ok(plain) = parse_key(&key)?.decrypt(token)
+        {
+            return decode_plain(plain).map(SecretState::Readable);
         }
         Ok(SecretState::Unreadable)
     }
@@ -317,12 +316,12 @@ impl CredentialManager {
                 "Credential root must be an absolute path.".into(),
             ));
         }
-        if let Ok(metadata) = std::fs::symlink_metadata(path) {
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return Err(SasooError::CredentialUnavailable(
-                    "Credential lock path is unsafe.".into(),
-                ));
-            }
+        if let Ok(metadata) = std::fs::symlink_metadata(path)
+            && (metadata.file_type().is_symlink() || !metadata.is_file())
+        {
+            return Err(SasooError::CredentialUnavailable(
+                "Credential lock path is unsafe.".into(),
+            ));
         }
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
@@ -415,10 +414,31 @@ impl CredentialRepository for DbCredentialRepository {
         secrets: Vec<EncryptedSecretUpdate>,
         settings: BTreeMap<String, String>,
     ) -> Result<Vec<(ProviderId, KeyEpoch)>> {
+        self.commit_checked(secrets, settings, None)
+    }
+}
+
+impl DbCredentialRepository {
+    pub(crate) fn commit_checked(
+        &self,
+        secrets: Vec<EncryptedSecretUpdate>,
+        settings: BTreeMap<String, String>,
+        expected_revision: Option<i64>,
+    ) -> Result<Vec<(ProviderId, KeyEpoch)>> {
+        let owner = self.db.owner_id()?.to_owned();
         self.authorize_write()?;
         self.db.blocking_call(move |connection| {
             use rusqlite::OptionalExtension;
             let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
+            if let Some(revision) = expected_revision {
+                let current: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND owner_id=?1 AND quiescing=0 AND settings_revision=?2)",
+                    rusqlite::params![owner,revision],|r|r.get(0)
+                ).map_err(db_sql_error)?;
+                if !current {
+                    return Err(SasooError::Conflict("Settings changed or shutdown has begun. Reload settings and try again.".into()));
+                }
+            }
             let mut epochs = Vec::new();
             let mut changed = false;
             for secret in secrets {

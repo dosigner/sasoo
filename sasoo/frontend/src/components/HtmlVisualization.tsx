@@ -118,12 +118,14 @@ export function HtmlVisualization({
     };
   }, [nonce]);
 
+  const isStepExplorer = item.diagram_type === 'steps' && item.model_used === 'system';
+  const statusText = isStepExplorer && check ? S.htmlCheck.stepExplorer[check.status](check.probed) : htmlCheckText(check);
   const tone = check?.status === 'failed' || check?.status === 'timeout' ? 'text-danger' : 'text-fg-muted';
   return (
     <div className="space-y-2">
-      <p className="text-xs text-fg-muted">{S.htmlCheck.intro}</p>
+      {!isStepExplorer && <p className="text-xs text-fg-muted">{S.htmlCheck.intro}</p>}
       <div role="status" aria-live="polite" className={`text-xs ${tone}`}>
-        <p>{htmlCheckText(check)}</p>
+        <p>{statusText}</p>
         {check?.issues.length ? (
           <ul className="mt-1 list-disc pl-4 font-mono text-2xs">
             {check.issues.map((issue, i) => <li key={i}>{issue}</li>)}

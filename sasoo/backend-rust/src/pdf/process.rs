@@ -1,5 +1,5 @@
 //! Candidate process boundary. Extraction identity is set by native_options().
-use super::{DocumentArtifact, PdfInput, PdfOptions, artifacts::*, extract_document};
+use super::{DocumentArtifact, PdfInput, PdfOptions, artifacts::*, enrichment::NativeDocument};
 use crate::error::{Result, SasooError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -64,6 +64,16 @@ pub fn extract(
     operation: Uuid,
     work_parent: &Path,
 ) -> Result<DocumentArtifact> {
+    extract_enriched(policy, input, options, cancel, operation, work_parent).map(|v| v.document)
+}
+pub(super) fn extract_enriched(
+    policy: &Policy,
+    input: &PdfInput,
+    options: &PdfOptions,
+    cancel: &CancellationToken,
+    operation: Uuid,
+    work_parent: &Path,
+) -> Result<NativeDocument> {
     if cancel.is_cancelled() {
         return Err(incomplete("PDF cancellation requested before child spawn"));
     }
@@ -160,6 +170,25 @@ pub fn extract(
         ));
     }
     if !status.success() {
+        if let Ok(bytes) = read_bounded(&work.join("failure.json"), 1024)
+            && let Ok((op, nonce, child_pid, code)) =
+                serde_json::from_slice::<(Uuid, Uuid, u32, String)>(&bytes)
+            && (op, nonce, child_pid) == (operation, request.nonce, pid)
+        {
+            match code.as_str() {
+                "encrypted" => {
+                    return Err(SasooError::InvalidInput(
+                        "Encrypted PDF. Upload an unlocked copy.".into(),
+                    ));
+                }
+                "invalid" => {
+                    return Err(SasooError::InvalidInput(
+                        "Damaged or unsupported PDF. Export a valid PDF and retry.".into(),
+                    ));
+                }
+                _ => {}
+            }
+        }
         return Err(incomplete(
             "PDF child exited abnormally and was reaped; publication rejected",
         ));
@@ -173,7 +202,7 @@ pub fn extract(
         ));
     }
     let bytes = read_bounded(&work.join("document.json"), MAX_OUTPUT)?;
-    let document: DocumentArtifact =
+    let document: NativeDocument =
         serde_json::from_slice(&bytes).map_err(|_| incomplete("Invalid PDF child document"))?;
     document.validate()?;
     if complete.operation != operation
@@ -243,14 +272,32 @@ pub fn child_main() -> Result<()> {
         std::process::exit(74);
     });
     let work = std::env::current_dir()?;
-    let document = extract_document(
+    let result = super::native::extract(
         &PdfInput {
             path: work.join("input.pdf"),
             source_sha256: request.source_sha256,
         },
         &request.options,
         &CancellationToken::new(),
-    )?;
+    );
+    let document = match result {
+        Ok(document) => document,
+        Err(error) => {
+            let code = match &error {
+                SasooError::Unsupported(message) if message.starts_with("Encrypted PDFs") => {
+                    "encrypted"
+                }
+                SasooError::InvalidInput(_) => "invalid",
+                _ => return Err(error),
+            };
+            write_new(
+                &work.join("failure.json"),
+                &serde_json::to_vec(&(request.operation, request.nonce, std::process::id(), code))
+                    .unwrap(),
+            )?;
+            return Err(error);
+        }
+    };
     let bytes =
         serde_json::to_vec(&document).map_err(|_| incomplete("Invalid PDF child document"))?;
     if bytes.len() as u64 > MAX_OUTPUT {

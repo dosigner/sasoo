@@ -181,3 +181,142 @@ fn named_tables_with_incompatible_legacy_columns_do_not_receive_migrations() {
         0
     );
 }
+
+#[test]
+fn legacy_upgrade_is_additive_and_reopens_without_another_backup() {
+    use sasoo_backend::storage::migrations::{ensure_legacy_compat, needs_legacy_compat};
+    let (_dir, paths) = fixture();
+    let conn = Connection::open(&paths.db_path).unwrap();
+    conn.execute_batch(
+        "
+        ALTER TABLE papers DROP COLUMN openalex_subfield_id;
+        ALTER TABLE figures DROP COLUMN extraction_status;
+        DROP TABLE tables;
+        DROP TABLE analysis_runs;
+        DROP TABLE discussion_messages;
+        CREATE TABLE custom_data(id INTEGER PRIMARY KEY, raw BLOB);
+        INSERT INTO custom_data VALUES (1,x'001200');",
+    )
+    .unwrap();
+    let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
+    let receipt = ensure_legacy_compat(&db).unwrap().unwrap();
+    assert!(!needs_legacy_compat(&db).unwrap());
+    assert!(ensure_legacy_compat(&db).unwrap().is_none());
+    conn.prepare("SELECT openalex_subfield_id, figures.extraction_status, context_json, config_hash, review_required, generation
+        FROM papers, figures, discussion_messages, analysis_results, tables, analysis_runs").unwrap();
+    let saved = Connection::open_with_flags(
+        receipt.destination,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert!(
+        saved
+            .prepare("SELECT openalex_subfield_id FROM papers")
+            .is_err()
+    );
+    assert_eq!(
+        conn.query_row("SELECT hex(raw) FROM custom_data", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "001200"
+    );
+}
+
+#[test]
+fn legacy_upgrade_rejects_incompatible_columns_active_jobs_and_stale_backups() {
+    use sasoo_backend::storage::migrations::{ensure_legacy_compat, migrate_legacy_compat};
+    let (dir, paths) = fixture();
+    let conn = Connection::open(&paths.db_path).unwrap();
+    let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
+    let receipt = create_backup(&db, &dir.path().join("stale.sqlite")).unwrap();
+    conn.execute("INSERT INTO analysis_runs(paper_id) VALUES (8)", [])
+        .unwrap();
+    assert!(migrate_legacy_compat(&db, &receipt).is_err());
+    assert!(ensure_legacy_compat(&db).is_err());
+    conn.execute_batch("UPDATE analysis_runs SET status='completed'; ALTER TABLE discussion_messages ADD COLUMN context_json BLOB").unwrap();
+    assert!(ensure_legacy_compat(&db).is_err());
+    assert!(
+        conn.prepare("SELECT config_hash FROM analysis_results")
+            .is_err()
+    );
+}
+
+#[test]
+fn library_snapshot_preserves_every_original_column_after_rust_migrations() {
+    use sasoo_backend::storage::migrations::{
+        ensure_legacy_compat, migrate_pdf_candidate, migrate_pdf_process,
+    };
+    let (dir, paths) = fixture();
+    // A local rehearsal may substitute a read-only library. Never write to it.
+    if let Some(path) = std::env::var_os("SASOO_TEST_LEGACY_READONLY_DB") {
+        let source =
+            Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let mut copy = Connection::open(&paths.db_path).unwrap();
+        rusqlite::backup::Backup::new(&source, &mut copy)
+            .unwrap()
+            .run_to_completion(128, std::time::Duration::from_millis(5), None)
+            .unwrap();
+    }
+    let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
+    let before = create_backup(&db, &dir.path().join("original.sqlite")).unwrap();
+    ensure_legacy_compat(&db).unwrap();
+    migrate_pdf_candidate(
+        &db,
+        &create_backup(&db, &dir.path().join("candidate.sqlite")).unwrap(),
+    )
+    .unwrap();
+    migrate_pdf_process(
+        &db,
+        &create_backup(&db, &dir.path().join("process.sqlite")).unwrap(),
+    )
+    .unwrap();
+    migrate_owned_db(
+        &db,
+        &create_backup(&db, &dir.path().join("runtime.sqlite")).unwrap(),
+    )
+    .unwrap();
+    assert!(ensure_legacy_compat(&db).unwrap().is_none());
+    let conn = Connection::open(&paths.db_path).unwrap();
+    conn.execute(
+        "ATTACH DATABASE ?1 AS original",
+        [before.destination.to_str().unwrap()],
+    )
+    .unwrap();
+    let mut tables = conn.prepare("SELECT name FROM original.sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").unwrap();
+    for name in tables.query_map([], |r| r.get::<_, String>(0)).unwrap() {
+        let name = name.unwrap();
+        let table = format!("\"{}\"", name.replace('"', "\"\""));
+        let cols: String = conn.query_row(r#"SELECT group_concat('"' || replace(name,'"','""') || '"', ',') FROM pragma_table_info(?1,'original')"#, [&name], |r|r.get(0)).unwrap();
+        let count = |schema: &str| {
+            conn.query_row(&format!("SELECT count(*) FROM {schema}.{table}"), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        assert_eq!(count("main"), count("original"));
+        for (a, b) in [("main", "original"), ("original", "main")] {
+            let query = format!(
+                "SELECT EXISTS(SELECT {cols} FROM {a}.{table} EXCEPT SELECT {cols} FROM {b}.{table})"
+            );
+            assert!(!conn.query_row(&query, [], |r| r.get::<_, bool>(0)).unwrap());
+        }
+        if matches!(
+            name.as_str(),
+            "papers" | "settings" | "analysis_results" | "analysis_runs"
+        ) {
+            eprintln!("{name}: {} unchanged", count("main"));
+        }
+    }
+    assert_eq!(
+        conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+            .unwrap(),
+        "ok"
+    );
+    assert!(
+        !conn
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}

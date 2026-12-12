@@ -59,8 +59,11 @@ fn imports_duplicate_names_without_overwriting_and_preserves_legacy_files() {
     assert_eq!(a["artifacts_ready"], false);
     assert_eq!(
         a["extraction"]["metadata_state"],
-        "filename_stub_unverified"
+        "native_metadata_unverified"
     );
+    assert_eq!(a["title"], "Synthetic optics paper");
+    assert_eq!(a["domain"], "optics");
+    assert!(a["year"].is_null() && a["authors"].is_null() && a["doi"].is_null());
     assert_eq!(a["extraction"]["analysis_state"], "not_run");
     let pdf = dir
         .path()
@@ -208,4 +211,27 @@ fn immutable_refresh_retains_history_and_rejects_stale_source_or_options() {
     .unwrap();
     assert!(s.load(id, None).is_err());
     assert_eq!(s.paper(id).unwrap()["text_ready"], false);
+}
+
+#[test]
+fn image_only_analysis_requires_a_searchable_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    seed(dir.path());
+    let service = PdfCandidate::open(dir.path()).unwrap().with_execution(
+        sasoo_backend::pdf::process::Policy::new(
+            env!("CARGO_BIN_EXE_sasoo-backend"),
+            std::time::Duration::from_secs(5),
+        ),
+    );
+    let scan = service
+        .import_pdf(
+            "scan.pdf",
+            include_bytes!("fixtures/native-image-only.pdf"),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+    let id = PaperId(scan["id"].as_i64().unwrap());
+    assert!(
+        matches!(service.analysis_source(id),Err(SasooError::InvalidInput(message)) if message.contains("OCR"))
+    );
 }

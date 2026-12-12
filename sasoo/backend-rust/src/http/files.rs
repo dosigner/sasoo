@@ -192,7 +192,7 @@ impl AssetService {
         match request {
             AssetRequest::Library { decoded_path } => {
                 let relative = Path::new(&decoded_path);
-                if relative.is_absolute()
+                if relative.has_root()
                     || decoded_path.contains(['\\', '\0'])
                     || relative
                         .components()

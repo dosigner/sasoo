@@ -37,29 +37,7 @@ impl SettingsService {
             }
             Ok(rows)
         })?;
-        let openai = self.credentials.read_secret_state(ProviderId::OpenAi)?;
-        let gemini = self.credentials.read_secret_state(ProviderId::Gemini)?;
-        let describe = |state: SecretState| -> (String, bool, bool) {
-            match state {
-                SecretState::Missing => (String::new(), false, false),
-                SecretState::Unreadable => (String::new(), true, false),
-                SecretState::Readable(secret) => (
-                    mask_api_key(secret.expose_secret()),
-                    false,
-                    !secret.expose_secret().trim().is_empty(),
-                ),
-            }
-        };
-        let (openai_masked, openai_unreadable, openai_available) = describe(openai);
-        let (gemini_masked, gemini_unreadable, gemini_available) = describe(gemini);
-        let display = SecretDisplay {
-            openai_masked,
-            openai_unreadable,
-            openai_available,
-            gemini_masked,
-            gemini_unreadable,
-            gemini_available,
-        };
+        let display = describe_secrets(&self.credentials)?;
         let library = rows
             .get(&self.library_setting_key)
             .and_then(|raw| usable_library_path(raw, &self.home, self.platform))
@@ -78,37 +56,71 @@ impl SettingsService {
         expected_epochs: &[(ProviderId, KeyEpoch)],
         validate_library: impl FnOnce(&str) -> Result<String>,
     ) -> Result<SettingsDto> {
-        let mut prepared =
-            prepare_settings_patch(patch, &self.library_setting_key, validate_library)?;
-        let mut secrets = Vec::new();
-        for (key, value) in prepared.secret_updates {
-            prepared.stored_updates.remove(&key);
-            let provider = if key == "openai_api_key" {
-                ProviderId::OpenAi
-            } else {
-                ProviderId::Gemini
-            };
-            let expected = expected_epochs
-                .iter()
-                .find_map(|(candidate, epoch)| (*candidate == provider).then_some(*epoch))
-                .ok_or_else(|| {
-                    SasooError::Conflict(
-                        "A credential epoch is required before updating an API key.".into(),
-                    )
-                })?;
-            let update = match value {
-                Some(value) => SecretUpdate::Set {
-                    provider,
-                    value: SecretString::from(value),
-                },
-                None => SecretUpdate::Clear { provider },
-            };
-            secrets.push((update, expected));
-        }
-        self.credentials
-            .apply_settings_update(secrets, prepared.stored_updates)?;
+        let prepared = prepare_settings_patch(patch, &self.library_setting_key, validate_library)?;
+        persist(&self.credentials, prepared, expected_epochs)?;
         self.get_settings()
     }
+}
+
+fn describe_secrets(credentials: &CredentialManager) -> Result<SecretDisplay> {
+    let openai = credentials.read_secret_state(ProviderId::OpenAi)?;
+    let gemini = credentials.read_secret_state(ProviderId::Gemini)?;
+    let describe = |state: SecretState| -> (String, bool, bool) {
+        match state {
+            SecretState::Missing => (String::new(), false, false),
+            SecretState::Unreadable => (String::new(), true, false),
+            SecretState::Readable(secret) => (
+                mask_api_key(secret.expose_secret()),
+                false,
+                !secret.expose_secret().trim().is_empty(),
+            ),
+        }
+    };
+    let (openai_masked, openai_unreadable, openai_available) = describe(openai);
+    let (gemini_masked, gemini_unreadable, gemini_available) = describe(gemini);
+    let display = SecretDisplay {
+        openai_masked,
+        openai_unreadable,
+        openai_available,
+        gemini_masked,
+        gemini_unreadable,
+        gemini_available,
+    };
+    Ok(display)
+}
+
+fn persist(
+    credentials: &CredentialManager,
+    mut prepared: PreparedSettingsPatch,
+    expected_epochs: &[(ProviderId, KeyEpoch)],
+) -> Result<()> {
+    let mut secrets = Vec::new();
+    for (key, value) in prepared.secret_updates {
+        prepared.stored_updates.remove(&key);
+        let provider = if key == "openai_api_key" {
+            ProviderId::OpenAi
+        } else {
+            ProviderId::Gemini
+        };
+        let expected = expected_epochs
+            .iter()
+            .find_map(|(candidate, epoch)| (*candidate == provider).then_some(*epoch))
+            .ok_or_else(|| {
+                SasooError::Conflict(
+                    "A credential epoch is required before updating an API key.".into(),
+                )
+            })?;
+        let update = match value {
+            Some(value) => SecretUpdate::Set {
+                provider,
+                value: SecretString::from(value),
+            },
+            None => SecretUpdate::Clear { provider },
+        };
+        secrets.push((update, expected));
+    }
+    credentials.apply_settings_update(secrets, prepared.stored_updates)?;
+    Ok(())
 }
 
 #[derive(Default, Deserialize)]
@@ -133,6 +145,7 @@ pub struct SettingsPatch {
     pub field_expertise: Option<String>,
     pub reading_experience: Option<String>,
     pub research_role: Option<String>,
+    pub agent_overrides: Option<BTreeMap<String, BTreeMap<String, String>>>,
 }
 
 // This value may hold secrets. Debug output contains only counts.
@@ -287,6 +300,27 @@ pub fn prepare_settings_patch(
     put!(field_expertise);
     put!(reading_experience);
     put!(research_role);
+    if let Some(overrides) = patch.agent_overrides {
+        for (agent, stages) in &overrides {
+            if agent.is_empty()
+                || !agent
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                || stages
+                    .keys()
+                    .any(|stage| !matches!(stage.as_str(), "visual" | "recipe" | "deep_dive"))
+            {
+                return Err(SasooError::InvalidInput(
+                    "Invalid agent or prompt stage.".into(),
+                ));
+            }
+        }
+        values.insert(
+            "agent_overrides".into(),
+            serde_json::to_string(&overrides)
+                .map_err(|_| SasooError::InvalidInput("Invalid agent overrides.".into()))?,
+        );
+    }
     if let Some(value) = patch.auto_analyze {
         values.insert("auto_analyze".into(), value.to_string());
     }
@@ -353,13 +387,14 @@ pub fn prepare_settings_patch(
     }
     let mut secret_updates = BTreeMap::new();
     for key in ["gemini_api_key", "openai_api_key"] {
-        if let Some(value) = values.remove(key) {
-            if !value.contains("...") {
-                secret_updates.insert(
-                    key.to_owned(),
-                    if value.is_empty() { None } else { Some(value) },
-                );
-            }
+        if let Some(value) = values.remove(key)
+            && value != "***"
+            && !value.contains("...")
+        {
+            secret_updates.insert(
+                key.to_owned(),
+                if value.is_empty() { None } else { Some(value) },
+            );
         }
     }
     for (key, value) in &secret_updates {
@@ -440,4 +475,194 @@ pub fn settings_from_rows(
         reading_experience: get("reading_experience", "regular"),
         research_role: get("research_role", "grad_student"),
     })
+}
+
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) use development::dispatch;
+
+#[cfg(feature = "pdf-xberg-native")]
+mod development {
+    use super::*;
+    use crate::{
+        http::library::LibraryReader,
+        storage::{
+            credentials::{KeyStore, OsKeyStore},
+            settings::development::Snapshot,
+        },
+    };
+    use axum::{
+        Json,
+        body::{Body, to_bytes},
+        extract::Request,
+        http::{Method, StatusCode},
+        response::{IntoResponse, Response},
+    };
+    use serde_json::{Value, json};
+    use std::path::Path;
+
+    #[derive(Default, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Epochs {
+        openai: Option<i64>,
+        gemini: Option<i64>,
+    }
+
+    #[derive(Deserialize)]
+    struct Update {
+        settings_revision: Option<i64>,
+        #[serde(default)]
+        credential_epochs: Epochs,
+        #[serde(flatten)]
+        patch: SettingsPatch,
+    }
+
+    fn settings(
+        db: &Db,
+        root: &Path,
+        update: Option<Update>,
+        keys: Arc<dyn KeyStore>,
+    ) -> Result<Value> {
+        let library = root.join("library").to_string_lossy().into_owned();
+        let mut snapshot = Arc::new(Snapshot::load(db)?);
+        if let Some(request) = update {
+            if request
+                .settings_revision
+                .is_some_and(|v| v != snapshot.revision)
+                || request
+                    .credential_epochs
+                    .openai
+                    .is_some_and(|v| v != snapshot.epochs[0].1.0)
+                || request
+                    .credential_epochs
+                    .gemini
+                    .is_some_and(|v| v != snapshot.epochs[1].1.0)
+            {
+                return Err(SasooError::Conflict(
+                    "Settings changed. Reload settings and try again.".into(),
+                ));
+            }
+            let mut patch = prepare_settings_patch(request.patch, "library_path", |raw| {
+                if raw != library {
+                    return Err(SasooError::InvalidInput(
+                        "The development library is fixed to its isolated root.".into(),
+                    ));
+                }
+                Ok(library.clone())
+            })?;
+            // The desktop form always echoes the path. It cannot redirect a running server.
+            patch.stored_updates.remove("library_path");
+            let manager = CredentialManager::new(keys.clone(), snapshot.clone(), Some(root));
+            // Fail before committing unrelated settings if a saved key cannot be accessed.
+            for (name, provider) in [
+                ("openai_api_key", ProviderId::OpenAi),
+                ("gemini_api_key", ProviderId::Gemini),
+            ] {
+                if !patch.secret_updates.contains_key(name) {
+                    manager.read_secret_state(provider)?;
+                }
+            }
+            persist(&manager, patch, &snapshot.epochs)?;
+            snapshot = Arc::new(Snapshot::load(db)?);
+        }
+        let manager = CredentialManager::new(keys, snapshot.clone(), Some(root));
+        let dto = settings_from_rows(&snapshot.rows, &library, describe_secrets(&manager)?)?;
+        let mut response = serde_json::to_value(dto)
+            .map_err(|_| SasooError::Internal("Cannot encode settings.".into()))?;
+        let overrides = snapshot
+            .rows
+            .get("agent_overrides")
+            .map(|raw| serde_json::from_str::<BTreeMap<String, BTreeMap<String, String>>>(raw))
+            .transpose()
+            .map_err(|_| SasooError::Incomplete("Stored agent overrides are invalid.".into()))?
+            .unwrap_or_default();
+        response["agent_overrides"] = json!(overrides);
+        response["settings_revision"] = json!(snapshot.revision);
+        response["credential_epochs"] =
+            json!({"openai":snapshot.epochs[0].1.0,"gemini":snapshot.epochs[1].1.0});
+        response["backend_mode"] = json!("rust-development");
+        response["credentials_access"] = json!("os_key_store");
+        response["generation_supported"] = json!(true);
+        response["interactive_supported"] = json!(true);
+        response["mutation_supported"] = json!(true);
+        response["upload_analysis_supported"] = json!(true);
+        if !snapshot.rows.contains_key("auto_analyze") {
+            response["auto_analyze"] = json!(false);
+        }
+        Ok(response)
+    }
+
+    pub(crate) async fn dispatch(
+        reader: &LibraryReader,
+        path: &str,
+        req: &mut Request,
+    ) -> Option<Response> {
+        if path != "/api/settings"
+            || !reader.supports_mutation()
+            || !matches!(*req.method(), Method::GET | Method::PUT)
+        {
+            return None;
+        }
+        let update = if req.method() == Method::PUT {
+            let body = std::mem::replace(req.body_mut(), Body::empty());
+            let Ok(bytes) = to_bytes(body, 1024 * 1024).await else {
+                return Some(StatusCode::PAYLOAD_TOO_LARGE.into_response());
+            };
+            let invalid = || {
+                (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({"detail":"Invalid settings."})),
+                )
+                    .into_response()
+            };
+            let Ok(update) = serde_json::from_slice::<Update>(&bytes) else {
+                return Some(invalid());
+            };
+            let patch = &update.patch;
+            if [&patch.ai_provider, &patch.image_provider].iter().any(|p| {
+                p.as_deref()
+                    .is_some_and(|v| !matches!(v, "openai" | "gemini"))
+            }) || patch
+                .image_quality
+                .as_deref()
+                .is_some_and(|v| !matches!(v, "low" | "medium" | "high"))
+                || patch
+                    .default_domain
+                    .as_deref()
+                    .is_some_and(|v| !matches!(v, "optics" | "bio" | "ai_ml" | "ee" | "general"))
+            {
+                return Some(invalid());
+            }
+            Some(update)
+        } else {
+            None
+        };
+        let db = reader.db.clone();
+        let root = reader.root.clone();
+        let result =
+            tokio::task::spawn_blocking(move || settings(&db, &root, update, Arc::new(OsKeyStore)))
+                .await;
+        let (status, detail) = match result {
+            Ok(Ok(value)) => return Some(Json(value).into_response()),
+            Ok(Err(SasooError::InvalidInput(message))) => (StatusCode::BAD_REQUEST, message),
+            Ok(Err(SasooError::Conflict(message) | SasooError::StorageBusy(message))) => {
+                (StatusCode::CONFLICT, message)
+            }
+            Ok(Err(SasooError::CredentialUnavailable(message))) => {
+                (StatusCode::SERVICE_UNAVAILABLE, message)
+            }
+            _ => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Settings request failed.".into(),
+            ),
+        };
+        Some((status, Json(json!({"detail":detail}))).into_response())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/settings_mutations.rs"
+        ));
+    }
 }

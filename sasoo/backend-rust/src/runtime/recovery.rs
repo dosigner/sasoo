@@ -1,11 +1,21 @@
 //! Recover local evidence after the previous server and its workers have exited.
 use crate::{
     error::{Result, SasooError},
-    runtime::ledger::Ledger,
+    runtime::{identity::WorkerIdentity, ledger::Ledger, synthetic_server::child_dir},
     storage::db::{Db, db_sql_error},
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use std::{fs, path::Path};
+
+type RecoverableRun = (
+    String,
+    i64,
+    String,
+    bool,
+    Option<String>,
+    i64,
+    Option<String>,
+);
 
 #[derive(Debug)]
 pub struct RecoveryReport {
@@ -14,22 +24,62 @@ pub struct RecoveryReport {
 }
 
 #[cfg(unix)]
-unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
+unsafe extern "C" {
+    fn kill(pid: i32, signal: i32) -> i32;
+}
 
 #[cfg(unix)]
 fn process_may_be_alive(pid: u32) -> Result<bool> {
-    let pid = i32::try_from(pid).map_err(|_| SasooError::Conflict("Previous worker PID is out of range".into()))?;
-    if pid <= 0 { return Err(SasooError::Conflict("Previous worker PID is invalid".into())); }
+    let pid = i32::try_from(pid)
+        .map_err(|_| SasooError::Conflict("Previous worker PID is out of range".into()))?;
+    if pid <= 0 {
+        return Err(SasooError::Conflict(
+            "Previous worker PID is invalid".into(),
+        ));
+    }
     // Signal zero checks process existence without changing it.
-    if unsafe { kill(pid, 0) } == 0 { return Ok(true); }
+    if unsafe { kill(pid, 0) } == 0 {
+        return Ok(true);
+    }
     let error = std::io::Error::last_os_error();
-    if error.raw_os_error() == Some(3) { return Ok(false); } // ESRCH
+    if error.raw_os_error() == Some(3) {
+        return Ok(false);
+    } // ESRCH
     Err(SasooError::Io(error))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn process_may_be_alive(pid: u32) -> Result<bool> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+    };
+    if pid == 0 {
+        return Err(SasooError::Conflict(
+            "Previous worker PID is invalid".into(),
+        ));
+    }
+    // Request wait access only. A reused PID or denied access must block ownership transfer.
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            return Ok(false);
+        }
+        return Err(SasooError::Io(error));
+    }
+    // The handle belongs to this function and stays valid until CloseHandle.
+    let result = match unsafe { WaitForSingleObject(handle, 0) } {
+        WAIT_OBJECT_0 => Ok(false),
+        WAIT_TIMEOUT => Ok(true),
+        _ => Err(SasooError::Io(std::io::Error::last_os_error())),
+    };
+    unsafe { CloseHandle(handle) };
+    result
+}
+
+#[cfg(not(any(unix, windows)))]
 fn process_may_be_alive(_pid: u32) -> Result<bool> {
-    // shortcut: prior worker recovery is blocked until this platform has a process identity check.
     Ok(true)
 }
 
@@ -37,32 +87,68 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
     let owner = db.owner_id()?.to_owned();
     let workers: Vec<String> = db.blocking_call(|conn| {
         let orphan: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM runtime_executions e WHERE e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit') AND NOT EXISTS(SELECT 1 FROM runtime_paper_epochs p WHERE p.paper_id=e.paper_id AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256)) OR EXISTS(SELECT 1 FROM runtime_requests r WHERE r.state IN ('prepared','dispatched','outcome_unknown','recovery_unknown') AND (r.execution_id IS NULL OR NOT EXISTS(SELECT 1 FROM runtime_executions e WHERE e.execution_id=r.execution_id AND e.paper_id=r.paper_id AND e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit'))))",
+            "SELECT EXISTS(
+                SELECT 1 FROM runtime_executions e
+                WHERE e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')
+                AND NOT EXISTS(SELECT 1 FROM runtime_paper_epochs p WHERE p.paper_id=e.paper_id
+                    AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256)
+            ) OR EXISTS(
+                SELECT 1 FROM runtime_requests r WHERE r.state IN ('prepared','dispatched','outcome_unknown','recovery_unknown')
+                AND NOT (r.execution_id IS NULL AND r.operation_id IS NOT NULL AND r.attempt_id IS NULL
+                    AND EXISTS(SELECT 1 FROM runtime_permits p WHERE p.request_id=r.request_id AND p.class='interactive'))
+                AND NOT EXISTS(
+                    SELECT 1 FROM runtime_executions e WHERE e.execution_id=r.execution_id AND e.paper_id=r.paper_id
+                    AND (e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')
+                        OR (e.state='deleted' AND EXISTS(SELECT 1 FROM runtime_tombstones t
+                            WHERE t.paper_id=e.paper_id AND t.paper_epoch>e.paper_epoch)))
+                )
+            ) OR EXISTS(
+                SELECT 1 FROM runtime_executions e WHERE e.current_attempt_id IS NOT NULL
+                AND e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')
+                AND NOT EXISTS(SELECT 1 FROM runtime_attempts a WHERE a.attempt_id=e.current_attempt_id
+                    AND a.execution_id=e.execution_id AND a.paper_id=e.paper_id AND a.generation=e.generation)
+            ) OR EXISTS(
+                SELECT 1 FROM runtime_attempts WHERE state IN ('spawned','running')
+                    AND worker_identity_json IS NULL
+            )",
             [], |r| r.get(0),
         ).map_err(db_sql_error)?;
-        if orphan { return Err(SasooError::Conflict("Synthetic runtime contains unresolved orphan work".into())); }
-        let mut stmt = conn.prepare("SELECT a.worker_identity_json FROM runtime_attempts a JOIN runtime_executions e ON e.execution_id=a.execution_id WHERE e.state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit') AND a.state IN ('spawning','spawned','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit') AND a.worker_identity_json IS NOT NULL").map_err(db_sql_error)?;
+        if orphan { return Err(SasooError::Conflict("Runtime contains unresolved orphan work".into())); }
+        let mut stmt = conn.prepare(
+            "SELECT a.worker_identity_json FROM runtime_attempts a
+             WHERE a.state IN ('claimed','spawning','spawned','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')
+             AND a.worker_identity_json IS NOT NULL"
+        ).map_err(db_sql_error)?;
         stmt.query_map([], |r| r.get(0)).map_err(db_sql_error)?
             .collect::<rusqlite::Result<Vec<String>>>().map_err(db_sql_error)
     })?;
     for identity in workers {
-        let value: serde_json::Value = serde_json::from_str(&identity)
+        let worker: WorkerIdentity = serde_json::from_str(&identity)
             .map_err(|_| SasooError::Conflict("Previous worker identity is invalid".into()))?;
-        let pid = value.get("pid").and_then(serde_json::Value::as_u64)
-            .and_then(|pid| u32::try_from(pid).ok())
-            .ok_or_else(|| SasooError::Conflict("Previous worker PID is invalid".into()))?;
-        if process_may_be_alive(pid)? {
-            return Err(SasooError::Conflict("Previous worker is still alive; ownership is retained".into()));
+        if process_may_be_alive(worker.pid)? {
+            return Err(SasooError::Conflict(
+                "Previous worker is still alive; ownership is retained".into(),
+            ));
         }
     }
 
-    let ledger = Ledger::open(db.clone(), spool_root.to_path_buf())?;
+    let mut spools = vec![spool_root.to_owned()];
+    if let Some(root) = db.path().parent() {
+        let interactive = root.join("interactive-spool");
+        if interactive.try_exists()? && interactive != spool_root {
+            spools.push(child_dir(root, "interactive-spool", false)?);
+        }
+    }
     let mut replayed_outcomes = 0;
-    for entry in fs::read_dir(ledger.spool_root())? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().ends_with(".json")
-            && ledger.replay_spool(&entry.path())?.inserted {
-            replayed_outcomes += 1;
+    for path in spools {
+        let ledger = Ledger::open(db.clone(), path)?;
+        for entry in fs::read_dir(ledger.spool_root())? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().ends_with(".json")
+                && ledger.replay_spool(&entry.path())?.inserted
+            {
+                replayed_outcomes += 1;
+            }
         }
     }
 
@@ -70,21 +156,45 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
         let state: Option<(String, i64)> = tx.query_row("SELECT owner_id,quiescing FROM runtime_server_state WHERE singleton=1 AND schema_revision=1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_sql_error)?;
         if state.is_none() { return Err(SasooError::Unsupported("An owned runtime schema is required".into())); }
-        let runs: Vec<(String, i64, String, bool, Option<String>, i64, Option<String>)> = {
-            let mut stmt = tx.prepare("SELECT e.execution_id,e.paper_id,e.state,e.cancel_requested,e.current_attempt_id,e.generation,a.state FROM runtime_executions e JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256 LEFT JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id WHERE e.state IN ('claimed','running','cancelling','paused_for_quit') OR (e.state IN ('queued','recovery_pending','needs_reconciliation') AND EXISTS(SELECT 1 FROM runtime_requests r WHERE r.execution_id=e.execution_id AND r.state IN ('prepared','dispatched','outcome_unknown','recovery_unknown')))").map_err(db_sql_error)?;
+        // Replay durable responses first. Never resend a request with an uncertain outcome.
+        tx.execute_batch(
+            "UPDATE runtime_requests SET state='settled',terminal='incomplete' WHERE state='prepared';
+             UPDATE runtime_requests SET state='recovery_unknown' WHERE state IN ('dispatched','outcome_unknown');
+             UPDATE runtime_permits SET state='remote_unknown' WHERE state='reserved'
+                 AND request_id IN (SELECT request_id FROM runtime_requests WHERE state='recovery_unknown');
+             UPDATE runtime_attempts SET state='cancelled'
+                 WHERE state IN ('claimed','spawning','spawned','running','cancelling','paused_for_quit')
+                 AND EXISTS(SELECT 1 FROM runtime_executions e JOIN runtime_tombstones t ON t.paper_id=e.paper_id
+                     WHERE e.execution_id=runtime_attempts.execution_id AND e.state='deleted' AND t.paper_epoch>e.paper_epoch);"
+        ).map_err(db_sql_error)?;
+        let runs: Vec<RecoverableRun> = {
+            let mut stmt = tx.prepare(
+                "SELECT e.execution_id,e.paper_id,e.state,e.cancel_requested,e.current_attempt_id,e.generation,a.state
+                 FROM runtime_executions e JOIN runtime_paper_epochs p ON p.paper_id=e.paper_id
+                     AND p.current_execution_id=e.execution_id AND p.paper_epoch=e.paper_epoch AND p.source_sha256=e.source_sha256
+                 LEFT JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id
+                 WHERE e.state IN ('claimed','running','cancelling','paused_for_quit')
+                    OR (e.state='queued' AND EXISTS(SELECT 1 FROM runtime_requests r WHERE r.execution_id=e.execution_id))
+                    OR (e.state='recovery_pending' AND EXISTS(SELECT 1 FROM runtime_requests r
+                        WHERE r.execution_id=e.execution_id AND r.state='recovery_unknown'))
+                    OR (e.state IN ('recovery_pending','needs_reconciliation') AND EXISTS(
+                        SELECT 1 FROM analysis_runs ar WHERE ar.paper_id=e.paper_id AND ar.generation=e.generation
+                        AND (ar.pid IS NOT NULL OR ar.status='running')))"
+            ).map_err(db_sql_error)?;
             stmt.query_map([], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))).map_err(db_sql_error)?
                 .collect::<rusqlite::Result<Vec<_>>>().map_err(db_sql_error)?
         };
         tx.execute("UPDATE runtime_server_state SET owner_id=?1,quiescing=0 WHERE singleton=1 AND schema_revision=1", [&owner]).map_err(db_sql_error)?;
         for (execution, paper, state, cancelled, attempt, generation, attempt_state) in &runs {
-            if state == "claimed" && attempt_state.as_deref() == Some("claimed") && !cancelled {
+            if state == "claimed" && attempt_state.as_deref() == Some("claimed") && !cancelled
+                && tx.query_row("SELECT NOT EXISTS(SELECT 1 FROM runtime_requests WHERE execution_id=?1)
+                    AND NOT EXISTS(SELECT 1 FROM runtime_attempts WHERE execution_id=?1 AND worker_identity_json IS NOT NULL)",
+                    [execution], |r| r.get::<_,bool>(0)).map_err(db_sql_error)? {
                 tx.execute("UPDATE runtime_attempts SET state='spawn_failed' WHERE attempt_id=?1 AND state='claimed'", [attempt]).map_err(db_sql_error)?;
                 tx.execute("UPDATE runtime_executions SET state='queued',current_attempt_id=NULL WHERE execution_id=?1 AND state='claimed'", [execution]).map_err(db_sql_error)?;
                 tx.execute("UPDATE analysis_runs SET status='queued',pid=NULL WHERE paper_id=?1 AND generation=?2 AND status='running'", params![paper,generation]).map_err(db_sql_error)?;
                 continue;
             }
-            tx.execute("UPDATE runtime_requests SET state='settled',terminal='incomplete' WHERE execution_id=?1 AND state='prepared'", [execution]).map_err(db_sql_error)?;
-            tx.execute("UPDATE runtime_requests SET state='recovery_unknown' WHERE execution_id=?1 AND state IN ('dispatched','outcome_unknown')", [execution]).map_err(db_sql_error)?;
             let unknown: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE execution_id=?1 AND state='recovery_unknown')", [execution], |r| r.get(0)).map_err(db_sql_error)?;
             let target = if unknown || state == "needs_reconciliation" || attempt_state.as_deref() == Some("spawning") { "needs_reconciliation" } else if *cancelled { "cancelled" } else { "recovery_pending" };
             if let Some(attempt) = attempt {
@@ -97,5 +207,8 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
         tx.commit().map_err(db_sql_error)?;
         Ok(runs.len())
     })?;
-    Ok(RecoveryReport { replayed_outcomes, recovered_runs })
+    Ok(RecoveryReport {
+        replayed_outcomes,
+        recovered_runs,
+    })
 }

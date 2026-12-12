@@ -51,7 +51,7 @@ def test_call_interaction_basic():
     assert result["tokens_thought"] == 50
     kwargs = fake_client.interactions.create.call_args.kwargs
     assert kwargs["model"] == MODEL_FLASH_HQ
-    assert set(kwargs.keys()) == {"model", "input", "system_instruction", "store"}
+    assert set(kwargs.keys()) == {"model", "input", "system_instruction", "store", "generation_config"}
 
 
 def test_call_interaction_tokens_out_sums_output_and_thought_tokens():
@@ -229,7 +229,8 @@ def test_stream_interaction_yields_tokens_then_done():
     kwargs = fake_client.interactions.create.call_args.kwargs
     assert kwargs["stream"] is True
     assert kwargs["model"] == MODEL_FLASH_HQ
-    for disallowed in ("temperature", "top_p", "top_k", "thinking_budget", "generation_config"):
+    assert kwargs["generation_config"] == {"thinking_level": "medium"}
+    for disallowed in ("temperature", "top_p", "top_k", "thinking_budget"):
         assert disallowed not in kwargs
 
 
@@ -880,14 +881,13 @@ def test_call_interaction_passes_max_output_tokens():
     assert generation_config["thinking_level"] == "medium"
 
 
-def test_call_interaction_max_output_tokens_alone_builds_generation_config():
-    """thinking_level 없이 상한만 줘도 generation_config이 만들어져야 한다."""
+def test_hydrogen_default_effort_preserves_explicit_output_cap():
     fake_client = MagicMock()
     fake_client.interactions.create.return_value = _fake_interaction()
     with patch("services.llm.gemini_client._get_client", return_value=fake_client):
         asyncio.run(call_interaction("안녕", lane="pipeline", max_output_tokens=1000))
     assert fake_client.interactions.create.call_args.kwargs["generation_config"] == {
-        "max_output_tokens": 1000
+        "thinking_level": "medium", "max_output_tokens": 1000
     }
 
 
@@ -960,3 +960,19 @@ def test_unknown_exception_is_still_retryable():
     from services.llm.gemini_client import _is_retryable
 
     assert _is_retryable(RuntimeError("connection reset")) is True
+
+
+def test_hydrogen_normalizes_legacy_minimal_and_prices_reported_cache_tokens():
+    from services.pricing import calc_result_cost
+
+    fake_client = MagicMock()
+    interaction = _fake_interaction()
+    interaction.usage.total_cached_tokens = 40
+    fake_client.interactions.create.return_value = interaction
+    with patch("services.llm.gemini_client._get_client", return_value=fake_client):
+        result = asyncio.run(call_interaction("hi", lane="pipeline", thinking_level="minimal"))
+    assert fake_client.interactions.create.call_args.kwargs["generation_config"] == {"thinking_level": "low"}
+    assert result["tokens_cached"] == 40
+    assert calc_result_cost(result) == pytest.approx(
+        (60 * 1.50 + 40 * 0.075 + result["tokens_out"] * 7.50) / 1_000_000
+    )

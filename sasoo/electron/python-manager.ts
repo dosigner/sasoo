@@ -9,7 +9,8 @@ export interface PythonManagerConfig {
   backendPath: string;
   port: number;
   isDev: boolean;
-  backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  backendMode?: 'python' | 'rust' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  internalMode?: boolean;
   rustRoot?: string;
   rustBinary?: string;
   pythonPath?: string;
@@ -43,6 +44,7 @@ export class PythonManager {
     this.config = {
       pythonPath: '',
       backendMode: 'python',
+      internalMode: false,
       rustRoot: '',
       rustBinary: '',
       maxRestartAttempts: 5,
@@ -154,7 +156,7 @@ export class PythonManager {
     launchReady = true;
     this.startHealthChecks();
 
-    console.log('[PythonManager] FastAPI server is ready');
+    console.log('[PythonManager] Backend server is ready');
   }
 
   /**

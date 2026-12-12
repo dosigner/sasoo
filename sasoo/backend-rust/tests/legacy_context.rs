@@ -94,7 +94,9 @@ fn legacy_manifest_can_supply_full_text_without_rewriting_an_old_context() {
     let mut changed = fs::read(&pdf).unwrap();
     changed[0] = b'!';
     fs::write(&pdf, changed).unwrap();
-    fs::File::open(&pdf)
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&pdf)
         .unwrap()
         .set_modified(old.modified().unwrap())
         .unwrap();

@@ -58,6 +58,13 @@ fn join(base: &Path, part: &str, platform: Platform) -> PathBuf {
             base.to_string_lossy().trim_end_matches(['\\', '/']),
             part.replace('/', "\\")
         ))
+    } else if cfg!(windows) {
+        // Preserve POSIX separators when evaluating a POSIX path on Windows.
+        PathBuf::from(format!(
+            "{}/{}",
+            base.to_string_lossy().trim_end_matches('/'),
+            part
+        ))
     } else {
         base.join(part)
     }
@@ -129,17 +136,17 @@ fn normalize_absolute(text: &str, platform: Platform) -> PathBuf {
         }
         PathBuf::from(format!("{prefix}{}", parts.join("\\")))
     } else {
-        let mut normalized = PathBuf::new();
-        for component in Path::new(text).components() {
-            match component {
-                Component::ParentDir => {
-                    normalized.pop();
+        let mut parts = Vec::new();
+        for part in text.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    parts.pop();
                 }
-                Component::CurDir => {}
-                other => normalized.push(other.as_os_str()),
+                other => parts.push(other),
             }
         }
-        normalized
+        PathBuf::from(format!("/{}", parts.join("/")))
     }
 }
 

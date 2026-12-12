@@ -141,7 +141,8 @@ Rust에 HTTP handler가 연결되어야 합니다(구현 계획 A04-A06). 분석
 | 사용량 미확인 | `gemini_client.py`, `openai_client.py`, `api.ts` | 사용량 부재는 `None`, `usage_complete`, `incomplete_reason`. 0으로 채우지 않음 |
 | 빈 그림 설명 | `figure_service.py` | JSON 추출 뒤 빈 설명은 502와 `_usage` |
 | pipeline 세마포어 | `gemini_client.py` | 실제 작업이 끝날 때 반납 |
-| 이미지 렌더러 | `services/models.py`, `services/pricing.py` | 새 생성과 재생성은 GPT Image 2.6 Flare/Sunburst를 사용한다. 2.5 저장 항목은 같은 계열로 재생성하며 과거 호출과 비용은 원래 모델로 유지한다. Gemini 이미지 경로는 Nano Banana 2.1을 사용한다. |
+| Gemini 텍스트 모델 | `services/model_registry.py`, `services/llm/gemini_client.py` | 신규 Gemini 텍스트 요청은 `gemini-4-hydrogen`. 추출과 분류는 low, 채팅과 계획 및 종합은 medium, 심층 분석과 설명 및 Mermaid는 high. Hydrogen에 minimal은 low로 보정한다. 과거 모델 단가와 시각화 렌더러 ID를 보존한다. |
+| 이미지 렌더러 | `services/models.py`, `services/pricing.py` | 새 생성과 재생성은 GPT Image 2.6 Flare/Sunburst를 사용한다. 2.5 저장 항목은 같은 계열로 재생성하며 과거 호출과 비용은 원래 모델로 유지한다. 배포된 Python의 Gemini 이미지 경로는 Nano Banana 2.1을 사용한다. Rust의 새 Gemini 시각화는 Nano Banana 3를 사용한다(2026-12-09 사용자 결정). |
 | Review recipe 생략 문구 | `analysis_execution.py` `_run_recipe` | Review이고 이유가 `not_applicable_recipe`면 문구 "Review 논문이라 재현 레시피를 만들지 않았습니다.". 이유 코드는 그대로 (PR #140) |
 
 ### Phase 13-17 동작 계약 보충

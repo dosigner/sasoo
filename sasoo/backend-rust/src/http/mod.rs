@@ -1,13 +1,27 @@
-pub mod auth;
+#[cfg(feature = "pdf-xberg-native")]
+mod agents;
 pub mod analysis;
+pub mod auth;
+#[cfg(feature = "pdf-xberg-native")]
+mod chat;
+#[cfg(feature = "pdf-xberg-native")]
+mod cost;
 pub mod dto;
+#[cfg(feature = "pdf-xberg-native")]
+mod experiment_plan;
+#[cfg(feature = "pdf-xberg-native")]
+mod figures;
 pub mod files;
 pub mod library;
 mod paper_files;
 pub mod papers;
 #[cfg(feature = "pdf-xberg-native")]
 pub mod pdf_candidate;
+#[cfg(feature = "pdf-xberg-native")]
+mod report;
 pub mod settings;
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) mod visuals;
 
 use axum::{
     Json, Router,
@@ -54,7 +68,13 @@ const ALLOWED_ORIGINS: &[&str] = &[
 const METHODS: &str = "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT";
 
 #[cfg(feature = "pdf-xberg-native")]
-pub type UploadedPaperRun = Arc<dyn Fn(crate::types::PaperId) -> crate::providers::transport::BoxFuture<'static, crate::error::Result<Value>> + Send + Sync>;
+pub type UploadedPaperRun = Arc<
+    dyn Fn(
+            crate::types::PaperId,
+        ) -> crate::providers::transport::BoxFuture<'static, crate::error::Result<Value>>
+        + Send
+        + Sync,
+>;
 
 pub fn build_router(state: ApiState) -> Router {
     let mut router = Router::new();
@@ -105,6 +125,10 @@ pub fn declared_routes() -> &'static BTreeMap<String, Vec<String>> {
         );
         #[cfg(feature = "pdf-xberg-native")]
         for (path, methods) in [
+            (
+                "/api/analysis/{paper_id}/figures/{figure_id}/explain/cancel",
+                vec!["POST".into()],
+            ),
             ("/api/pdf-operations/{operation_id}", vec!["GET".into()]),
             (
                 "/api/papers/{paper_id}/extraction",
@@ -307,36 +331,98 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             .insert("allow", HeaderValue::from_str(&methods.join(", ")).unwrap());
         return response;
     }
-    if let Some(service) = req.extensions().get::<Arc<analysis::AnalysisService>>().cloned() {
-        if let Some(response) = analysis::dispatch(service, &path, &mut req).await {
+    #[cfg(feature = "pdf-xberg-native")]
+    if let Some(reader) = &state.library
+        && reader.supports_mutation()
+        && let Some(service) = reader.runtime.as_ref()
+    {
+        if let Some(response) = agents::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = settings::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = cost::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = visuals::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = report::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = chat::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = figures::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = papers::mutate_http(reader.clone(), &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = experiment_plan::dispatch(service, &path, &mut req).await {
             return response;
         }
     }
+    if let Some(service) = req
+        .extensions()
+        .get::<Arc<analysis::AnalysisService>>()
+        .cloned()
+        && let Some(response) = analysis::dispatch(service, &path, &mut req).await
+    {
+        return response;
+    }
     #[cfg(feature = "pdf-xberg-native")]
     if let Some(candidate) = &state.pdf_candidate {
-        if let Some(run) = req.extensions().get::<UploadedPaperRun>().cloned() {
-            if req.method() == Method::POST && path == "/api/papers/upload" {
-                return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
+        let run = req.extensions().get::<UploadedPaperRun>().cloned();
+        let integrated = req
+            .extensions()
+            .get::<Arc<analysis::AnalysisService>>()
+            .is_some();
+        let upload_route = req.method() == Method::POST
+            && (path == "/api/papers/upload"
+                || (path.starts_with("/api/papers/upload/") && path.ends_with("/cancel")));
+        let operation_route =
+            req.method() == Method::GET && path.starts_with("/api/pdf-operations/");
+        let document_route = integrated
+            && path.starts_with("/api/papers/")
+            && matches!(
+                path.rsplit('/').next(),
+                Some("extraction" | "selection-context" | "search")
+            );
+        if document_route || (integrated || run.is_some()) && (upload_route || operation_route) {
+            let mut response = pdf_candidate::dispatch(candidate.clone(), &path, req).await;
+            if integrated && path == "/api/papers/upload" && response.status() == StatusCode::OK {
+                *response.status_mut() = StatusCode::CREATED;
             }
-            if req.method() == Method::POST {
-                if let Some(id) = path.strip_prefix("/api/analysis/").and_then(|s| s.strip_suffix("/run")).and_then(|s| s.parse::<i64>().ok()).filter(|id| *id > 0) {
-                    return match run(crate::types::PaperId(id)).await {
-                        Ok(value) => (StatusCode::ACCEPTED, Json(value)).into_response(),
-                        Err(error) => analysis::error_response(error),
-                    };
-                }
+            return response;
+        }
+        if let Some(run) = run {
+            if req.method() == Method::POST
+                && let Some(id) = path
+                    .strip_prefix("/api/analysis/")
+                    .and_then(|s| s.strip_suffix("/run"))
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .filter(|id| *id > 0)
+            {
+                return match run(crate::types::PaperId(id)).await {
+                    Ok(value) => (StatusCode::ACCEPTED, Json(value)).into_response(),
+                    Err(error) => analysis::error_response(error),
+                };
             }
-        } else if path.starts_with("/api/") || path.starts_with("/static/library/") {
+        } else if !integrated && (path.starts_with("/api/") || path.starts_with("/static/library/"))
+        {
             return pdf_candidate::dispatch(candidate.clone(), &path, req).await;
         }
     }
-    if req.method() == Method::GET && path == "/api/papers" {
-        if let Some(service) = &state.paper_service {
-            return papers::list_http(service.clone(), req.uri().query().unwrap_or("")).await;
-        }
+    if req.method() == Method::GET
+        && path == "/api/papers"
+        && let Some(service) = &state.paper_service
+    {
+        return papers::list_http(service.clone(), req.uri().query().unwrap_or("")).await;
     }
-    if let Some(reader) = &state.library {
-        if let Some(response) = library::dispatch(
+    if let Some(reader) = &state.library
+        && let Some(response) = library::dispatch(
             reader.clone(),
             &path,
             req.method(),
@@ -344,9 +430,8 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             req.headers(),
         )
         .await
-        {
-            return response;
-        }
+    {
+        return response;
     }
     let mut response=match path.as_str(){
         "/"=>Json(json!({"service":"sasoo","status":"running","version":"1.3.0","library_path":state.library_path})).into_response(),

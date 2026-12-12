@@ -38,7 +38,10 @@ pub fn clean_llm_json(text: &str) -> String {
         return cleaned.to_owned();
     }
     let mut lines: Vec<&str> = cleaned.split('\n').collect();
-    if lines.first().is_some_and(|l| py_strip(l).starts_with("```")) {
+    if lines
+        .first()
+        .is_some_and(|l| py_strip(l).starts_with("```"))
+    {
         lines.remove(0);
     }
     if lines.last().is_some_and(|l| py_strip(l) == "```") {
@@ -90,7 +93,9 @@ pub fn zlib_says_degenerate(raw: &[u8]) -> bool {
         return false;
     }
     let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
-    encoder.write_all(raw).and_then(|()| encoder.finish())
+    encoder
+        .write_all(raw)
+        .and_then(|()| encoder.finish())
         .is_ok_and(|compressed| (compressed.len() as f64) / (raw.len() as f64) < 0.05)
 }
 
@@ -146,7 +151,10 @@ fn schema_get<'a>(schema: &'a Json, key: &str) -> Option<&'a Json> {
 
 fn required_keys(schema: &Json) -> Vec<String> {
     match schema_get(schema, "required") {
-        Some(Value::Array(keys)) => keys.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect(),
+        Some(Value::Array(keys)) => keys
+            .iter()
+            .filter_map(|k| k.as_str().map(str::to_owned))
+            .collect(),
         _ => Vec::new(),
     }
 }
@@ -162,21 +170,28 @@ fn prune_incomplete_items(value: Json, schema: &Json) -> Json {
     let kind = schema_get(schema, "type").and_then(Json::as_str);
     match (kind, value) {
         (Some("array"), Value::Array(items)) => {
-            let item_schema = schema_get(schema, "items").filter(|s| truthy(s)).cloned().unwrap_or_else(empty_object);
+            let item_schema = schema_get(schema, "items")
+                .filter(|s| truthy(s))
+                .cloned()
+                .unwrap_or_else(empty_object);
             let required = required_keys(&item_schema);
             Value::Array(
                 items
                     .into_iter()
                     .filter(|item| {
                         required.is_empty()
-                            || item.as_object().is_some_and(|o| required.iter().all(|k| o.contains_key(k)))
+                            || item
+                                .as_object()
+                                .is_some_and(|o| required.iter().all(|k| o.contains_key(k)))
                     })
                     .map(|item| prune_incomplete_items(item, &item_schema))
                     .collect(),
             )
         }
         (Some("object"), Value::Object(map)) => {
-            let props = schema_get(schema, "properties").cloned().unwrap_or_else(empty_object);
+            let props = schema_get(schema, "properties")
+                .cloned()
+                .unwrap_or_else(empty_object);
             Value::Object(
                 map.into_iter()
                     .map(|(k, v)| {
@@ -194,11 +209,21 @@ fn prune_degenerate(value: &Json, schema: &Json) -> Option<Json> {
     match value {
         Value::String(s) => (!is_degenerate_string(s)).then(|| value.clone()),
         Value::Array(items) => {
-            let item_schema = schema_get(schema, "items").filter(|s| truthy(s)).cloned().unwrap_or_else(empty_object);
-            Some(Value::Array(items.iter().filter_map(|i| prune_degenerate(i, &item_schema)).collect()))
+            let item_schema = schema_get(schema, "items")
+                .filter(|s| truthy(s))
+                .cloned()
+                .unwrap_or_else(empty_object);
+            Some(Value::Array(
+                items
+                    .iter()
+                    .filter_map(|i| prune_degenerate(i, &item_schema))
+                    .collect(),
+            ))
         }
         Value::Object(map) => {
-            let props = schema_get(schema, "properties").cloned().unwrap_or_else(empty_object);
+            let props = schema_get(schema, "properties")
+                .cloned()
+                .unwrap_or_else(empty_object);
             let required = required_keys(schema);
             let mut out = Map::new();
             for (key, item) in map {
@@ -208,7 +233,8 @@ fn prune_degenerate(value: &Json, schema: &Json) -> Option<Json> {
                     None => continue,
                     Some(pruned) => {
                         let empty_required_array = required.contains(key)
-                            && schema_get(&item_schema, "type").and_then(Json::as_str) == Some("array")
+                            && schema_get(&item_schema, "type").and_then(Json::as_str)
+                                == Some("array")
                             && pruned.as_array().is_some_and(Vec::is_empty);
                         if empty_required_array {
                             return None;
@@ -243,13 +269,24 @@ pub fn salvage_truncated_json(text: &str, schema: &Json) -> Option<String> {
     let chars: Vec<char> = cleaned.chars().collect();
     let (index, stack) = last_complete_value_cut(&chars)?;
     let mut candidate: String = chars[..index].iter().collect();
-    candidate.extend(stack.iter().rev().map(|c| if *c == '{' { '}' } else { ']' }));
+    candidate.extend(
+        stack
+            .iter()
+            .rev()
+            .map(|c| if *c == '{' { '}' } else { ']' }),
+    );
     let parsed = python_loads(&candidate).filter(Json::is_object)?;
     let parsed = prune_incomplete_items(parsed, schema);
-    let props = schema_get(schema, "properties").cloned().unwrap_or_else(empty_object);
+    let props = schema_get(schema, "properties")
+        .cloned()
+        .unwrap_or_else(empty_object);
     for key in required_keys(schema) {
         let value = parsed.get(&key)?;
-        let is_array = props.get(&key).and_then(|p| schema_get(p, "type")).and_then(Json::as_str) == Some("array");
+        let is_array = props
+            .get(&key)
+            .and_then(|p| schema_get(p, "type"))
+            .and_then(Json::as_str)
+            == Some("array");
         if is_array && !truthy(value) {
             return None;
         }
@@ -289,24 +326,45 @@ pub fn paper_type(screening: &Json) -> &'static str {
     }
 }
 
+/// Apply the Review workflow before the legacy relevance gate.
+pub fn workflow_gate(screening: Option<&str>, phase: &str) -> (bool, String) {
+    if screening
+        .and_then(|text| python_loads(&clean_llm_json(text)))
+        .is_some_and(|payload| paper_type(&payload) == "review")
+    {
+        match phase {
+            "recipe" => return (true, "not_applicable_recipe".into()),
+            "deep_dive" => return (true, REVIEW_SKIP_REASON.into()),
+            _ => {}
+        }
+    }
+    screening_gate_decision(screening, phase)
+}
+
 /// `_screening_gate_decision`: (skip, reason) for recipe or deep_dive.
 pub fn screening_gate_decision(screening_text: Option<&str>, phase: &str) -> (bool, String) {
     let none = (false, String::new());
-    let Some(text) = screening_text.filter(|t| !t.is_empty()) else { return none };
-    let Some(payload) = python_loads(&clean_llm_json(text)).filter(Json::is_object) else { return none };
+    let Some(text) = screening_text.filter(|t| !t.is_empty()) else {
+        return none;
+    };
+    let Some(payload) = python_loads(&clean_llm_json(text)).filter(Json::is_object) else {
+        return none;
+    };
     match payload.get("relevance_score") {
         None | Some(Value::Null) => return none,
         Some(Value::String(s)) if s.is_empty() => return none,
         _ => {}
     }
-    let Some(relevance) = py_float(payload.get("relevance_score")) else { return none };
+    let Some(relevance) = py_float(payload.get("relevance_score")) else {
+        return none;
+    };
     if relevance < 0.35 {
         return (true, "low_relevance_screening".into());
     }
     if phase == "deep_dive" && paper_type(&payload) == "review" {
         return (true, REVIEW_SKIP_REASON.into());
     }
-    match payload.get(&format!("{phase}_applicable")) {
+    match payload.get(format!("{phase}_applicable")) {
         Some(Value::Bool(false)) => {
             let confidence = py_float(payload.get("confidence")).unwrap_or(1.0);
             if confidence < GATE_CONFIDENCE_FLOOR {
@@ -325,14 +383,20 @@ pub fn screening_gate_decision(screening_text: Option<&str>, phase: &str) -> (bo
             other => other.to_string().to_lowercase(),
         })
         .unwrap_or_default();
-    let topics = payload.get("key_topics").filter(|t| truthy(t)).map_or(0, |t| match t {
-        Value::Array(a) => a.len(),
-        Value::String(s) => s.chars().count(),
-        Value::Object(o) => o.len(),
-        _ => 0,
-    });
+    let topics = payload
+        .get("key_topics")
+        .filter(|t| truthy(t))
+        .map_or(0, |t| match t {
+            Value::Array(a) => a.len(),
+            Value::String(s) => s.chars().count(),
+            Value::Object(o) => o.len(),
+            _ => 0,
+        });
     let experimental = payload.get("is_experimental").is_none_or(truthy);
-    if relevance < 0.5 && (domain == "general" || domain == "unknown") && (!experimental || topics < 2) {
+    if relevance < 0.5
+        && (domain == "general" || domain == "unknown")
+        && (!experimental || topics < 2)
+    {
         return (true, "low_confidence_screening".into());
     }
     none
@@ -352,10 +416,15 @@ pub fn chain_restart_context(previous: &[String], per_stage_limit: usize) -> Str
 pub fn skipped_result_text(reason: &str, title: &str, message: Option<&str>) -> String {
     let message = match message {
         Some(m) if !m.is_empty() => m.to_owned(),
-        _ if reason == REVIEW_SKIP_REASON => format!("Review 논문이라 {title} 대신 리뷰 지도를 만들었습니다."),
+        _ if reason == REVIEW_SKIP_REASON => {
+            format!("Review 논문이라 {title} 대신 리뷰 지도를 만들었습니다.")
+        }
         _ => format!("{title} 단계는 스크리닝 신호가 약해 자동 실행을 건너뛰었습니다."),
     };
-    python_dumps(&json!({"skipped": true, "reason": reason, "message": message}), false)
+    python_dumps(
+        &json!({"skipped": true, "reason": reason, "message": message}),
+        false,
+    )
 }
 
 /// `_skip_reason`: the reason of a skip row, "" otherwise.
@@ -433,11 +502,18 @@ pub fn choice(ctx: &RunContext, role: &str) -> SasooResult<ModelChoice> {
 
 /// `calc_result_cost`; `at` fixes the pinned rate day.
 pub fn result_cost(result: &Json, at: i64) -> SasooResult<f64> {
-    if let Some(prior) = result.get("cost_usd_prior_attempts").filter(|v| !v.is_null()) {
+    if let Some(prior) = result
+        .get("cost_usd_prior_attempts")
+        .filter(|v| !v.is_null())
+    {
         return prior
             .as_f64()
             .filter(|p| p.is_finite() && *p >= 0.0 && !prior.is_boolean())
-            .ok_or_else(|| SasooError::InvalidInput("Prior-attempt total must be a finite non-negative cost".into()));
+            .ok_or_else(|| {
+                SasooError::InvalidInput(
+                    "Prior-attempt total must be a finite non-negative cost".into(),
+                )
+            });
     }
     let model = result
         .get("model")
@@ -458,7 +534,10 @@ pub fn combine_retry_usage(first: &Json, retry: &mut Json, at: i64) {
         _ => retry["usage_complete"] = json!(false),
     }
     for key in ["tokens_in", "tokens_out"] {
-        let sum = match (first.get(key).and_then(Json::as_u64), retry.get(key).and_then(Json::as_u64)) {
+        let sum = match (
+            first.get(key).and_then(Json::as_u64),
+            retry.get(key).and_then(Json::as_u64),
+        ) {
             (Some(a), Some(b)) => json!(a + b),
             _ => Json::Null,
         };
@@ -471,11 +550,26 @@ pub fn result_cost_or_mark(result: &mut Json, at: i64) -> Option<f64> {
     match result_cost(result, at) {
         Ok(cost) => Some(cost),
         Err(error) => {
-            let raw = result.get("raw_text").or_else(|| result.get("text")).cloned().unwrap_or(json!(""));
-            let usage: Map<String, Json> = ["tokens_in", "tokens_out", "tokens_cached", "tokens_cache_write", "usage_complete"]
-                .iter()
-                .map(|k| ((*k).to_owned(), result.get(*k).cloned().unwrap_or(Json::Null)))
-                .collect();
+            let raw = result
+                .get("raw_text")
+                .or_else(|| result.get("text"))
+                .cloned()
+                .unwrap_or(json!(""));
+            let usage: Map<String, Json> = [
+                "tokens_in",
+                "tokens_out",
+                "tokens_cached",
+                "tokens_cache_write",
+                "usage_complete",
+            ]
+            .iter()
+            .map(|k| {
+                (
+                    (*k).to_owned(),
+                    result.get(*k).cloned().unwrap_or(Json::Null),
+                )
+            })
+            .collect();
             result["text"] = json!(python_dumps(
                 &json!({"_raw": raw, "_parse_error": error.to_string(), "_usage": usage}),
                 false
@@ -519,7 +613,8 @@ pub async fn call(
     if outcome.terminal == crate::providers::types::RequestOutcome::Failed {
         return Err(SasooError::ProviderTransport(format!(
             "Provider returned HTTP {}",
-            crate::providers::types::http_status(&outcome).map_or_else(|| "unknown".into(), |status| status.to_string())
+            crate::providers::types::http_status(&outcome)
+                .map_or_else(|| "unknown".into(), |status| status.to_string())
         )));
     }
     let result = outcome
@@ -534,11 +629,24 @@ pub fn is_unfinished(result: &Json) -> bool {
         || result.get("tokens_in").is_none_or(Json::is_null)
         || result.get("tokens_out").is_none_or(Json::is_null)
         || result.get("incomplete").is_some_and(truthy)
-        || matches!(result.get("response_status").and_then(Json::as_str), Some("incomplete" | "failed" | "cancelled"))
+        || matches!(
+            result.get("response_status").and_then(Json::as_str),
+            Some("incomplete" | "failed" | "cancelled")
+        )
 }
 
-pub fn stage_output(row: Json, request_ids: Vec<LocalRequestId>, skip_reason: Option<String>) -> StageOutput {
-    StageOutput { payload: row, request_ids, coverage: InputCoverage::Full, artifact_refs: Vec::new(), skip_reason }
+pub fn stage_output(
+    row: Json,
+    request_ids: Vec<LocalRequestId>,
+    skip_reason: Option<String>,
+) -> StageOutput {
+    StageOutput {
+        payload: row,
+        request_ids,
+        coverage: InputCoverage::Full,
+        artifact_refs: Vec::new(),
+        skip_reason,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -570,7 +678,7 @@ pub fn thousands(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -579,7 +687,10 @@ pub fn thousands(n: usize) -> String {
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `document_context.source_signature`.
@@ -597,7 +708,10 @@ pub fn input_coverage(text: &str, pdf_sha256: Option<&str>, text_limit: Option<u
 pub enum ChainSource {
     None,
     GeminiFile(ProviderFileRef),
-    OpenAiPdf { path: std::path::PathBuf, sha256: crate::types::Hash256 },
+    OpenAiPdf {
+        path: std::path::PathBuf,
+        sha256: crate::types::Hash256,
+    },
     DocText(String),
 }
 
@@ -625,7 +739,9 @@ pub fn stage_max_output_tokens(phase: &str) -> Option<u32> {
 }
 
 fn chain_spec(call: &ChainCall) -> NewRequestSpec {
-    let output_cap = call.max_output_tokens.or_else(|| stage_max_output_tokens(call.phase));
+    let output_cap = call
+        .max_output_tokens
+        .or_else(|| stage_max_output_tokens(call.phase));
     let mut parts = Vec::new();
     let has_source = !matches!(call.source, ChainSource::None);
     let store = has_source;
@@ -633,11 +749,17 @@ fn chain_spec(call: &ChainCall) -> NewRequestSpec {
     if has_source && call.previous_id.is_none() {
         let mut chain_text = call.prompt_chain.clone();
         if !call.restart_context.is_empty() {
-            chain_text = format!("{}\n\n이전 분석 단계 결과(체인 재시작으로 복원):\n{}", call.prompt_chain, call.restart_context);
+            chain_text = format!(
+                "{}\n\n이전 분석 단계 결과(체인 재시작으로 복원):\n{}",
+                call.prompt_chain, call.restart_context
+            );
         }
         match &call.source {
             ChainSource::OpenAiPdf { path, sha256 } => {
-                parts.push(InputPart::Pdf(PdfPart::Inline { source_sha256: *sha256, path: path.clone() }));
+                parts.push(InputPart::Pdf(PdfPart::Inline {
+                    source_sha256: *sha256,
+                    path: path.clone(),
+                }));
                 parts.push(InputPart::Text(chain_text));
             }
             ChainSource::GeminiFile(file) => {
@@ -646,11 +768,16 @@ fn chain_spec(call: &ChainCall) -> NewRequestSpec {
             }
             ChainSource::DocText(doc_text) => {
                 let label = if doc_text.chars().count() >= OPENAI_DOC_TEXT_CHAR_LIMIT {
-                    format!("[논문 본문({}자 절단)]", thousands(OPENAI_DOC_TEXT_CHAR_LIMIT))
+                    format!(
+                        "[논문 본문({}자 절단)]",
+                        thousands(OPENAI_DOC_TEXT_CHAR_LIMIT)
+                    )
                 } else {
                     "[논문 전문]".to_owned()
                 };
-                parts.push(InputPart::Text(format!("{label}\n{doc_text}\n\n{chain_text}")));
+                parts.push(InputPart::Text(format!(
+                    "{label}\n{doc_text}\n\n{chain_text}"
+                )));
             }
             ChainSource::None => {}
         }
@@ -679,7 +806,10 @@ fn chain_spec(call: &ChainCall) -> NewRequestSpec {
 
 fn status_unfinished(result: &Json) -> bool {
     result.get("incomplete").is_some_and(truthy)
-        || matches!(result.get("response_status").and_then(Json::as_str), Some("incomplete" | "failed" | "cancelled"))
+        || matches!(
+            result.get("response_status").and_then(Json::as_str),
+            Some("incomplete" | "failed" | "cancelled")
+        )
 }
 
 /// `_run_chain_stage`: one call, then salvage, one retry, or degenerate-field pruning.
@@ -696,12 +826,18 @@ pub async fn run_chain_stage(
         result["text"] = json!(parse_error_text(&text, UNFINISHED));
         return Ok((result, at));
     }
-    let Some(defect) = stage_result_defect(&text) else { return Ok((result, at)) };
+    let Some(defect) = stage_result_defect(&text) else {
+        return Ok((result, at));
+    };
     if call_spec.single_attempt {
         result["text"] = json!(parse_error_text(&text, defect));
         return Ok((result, at));
     }
-    let salvaged = if call_spec.phase == "deep_dive" { None } else { salvage_truncated_json(&text, &call_spec.schema) };
+    let salvaged = if call_spec.phase == "deep_dive" {
+        None
+    } else {
+        salvage_truncated_json(&text, &call_spec.schema)
+    };
     if let Some(salvaged) = salvaged {
         let mut payload = python_loads(&salvaged).unwrap_or(Json::Null);
         payload["_partial"] = json!(SALVAGED_NOTE);
@@ -716,12 +852,12 @@ pub async fn run_chain_stage(
         retry["text"] = json!(parse_error_text(&raw, UNFINISHED));
         return Ok((retry, retry_at));
     }
-    if stage_result_defect(&raw) == Some("degenerate repetition detected") {
-        if let Some(pruned) = drop_degenerate_fields(&raw, &call_spec.schema) {
-            let mut payload = python_loads(&pruned).unwrap_or(Json::Null);
-            payload["_partial"] = json!(PRUNED_NOTE);
-            retry["text"] = json!(python_dumps(&payload, false));
-        }
+    if stage_result_defect(&raw) == Some("degenerate repetition detected")
+        && let Some(pruned) = drop_degenerate_fields(&raw, &call_spec.schema)
+    {
+        let mut payload = python_loads(&pruned).unwrap_or(Json::Null);
+        payload["_partial"] = json!(PRUNED_NOTE);
+        retry["text"] = json!(python_dumps(&payload, false));
     }
     Ok((retry, retry_at))
 }
@@ -748,7 +884,10 @@ pub fn chain_previous_id(input: &crate::analysis::graph::StageInput) -> Option<S
         .and_then(|p| p.remote_id.clone())
 }
 
-pub fn prior_result(input: &crate::analysis::graph::StageInput, phase: crate::analysis::graph::AnalysisPhase) -> String {
+pub fn prior_result(
+    input: &crate::analysis::graph::StageInput,
+    phase: crate::analysis::graph::AnalysisPhase,
+) -> String {
     input
         .prior
         .iter()
@@ -761,7 +900,11 @@ pub fn prior_result(input: &crate::analysis::graph::StageInput, phase: crate::an
 /// Row of `_store_skipped_phase_result` (model "system", no provider identity).
 pub fn skipped_row(phase: &str, reason: &str, title: &str, message: Option<&str>) -> Json {
     let input_text = String::from_utf8(
-        crate::analysis::prompts::python_json_bytes(&json!({"phase": phase, "skip_reason": reason}), false).unwrap_or_default(),
+        crate::analysis::prompts::python_json_bytes(
+            &json!({"phase": phase, "skip_reason": reason}),
+            false,
+        )
+        .unwrap_or_default(),
     )
     .unwrap_or_default();
     json!({
@@ -784,7 +927,11 @@ pub fn skipped_row(phase: &str, reason: &str, title: &str, message: Option<&str>
 /// Python `repr(str)`. shortcut: escapes only ASCII control chars; Python also escapes
 /// non-printable Unicode (e.g. U+200B), which model JSON rarely contains.
 pub fn python_repr_str(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let quote = if s.contains('\'') && !s.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
     let mut out = String::from(quote);
     for c in s.chars() {
         match c {
@@ -796,7 +943,9 @@ pub fn python_repr_str(s: &str) -> String {
                 out.push('\\');
                 out.push(c);
             }
-            c if (c as u32) < 0x20 || c as u32 == 0x7f => out.push_str(&format!("\\x{:02x}", c as u32)),
+            c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+                out.push_str(&format!("\\x{:02x}", c as u32))
+            }
             c => out.push(c),
         }
     }
@@ -808,10 +957,16 @@ pub fn python_repr_str(s: &str) -> String {
 pub fn python_repr(value: &Json) -> String {
     match value {
         Value::String(s) => python_repr_str(s),
-        Value::Array(items) => format!("[{}]", items.iter().map(python_repr).collect::<Vec<_>>().join(", ")),
+        Value::Array(items) => format!(
+            "[{}]",
+            items.iter().map(python_repr).collect::<Vec<_>>().join(", ")
+        ),
         Value::Object(map) => format!(
             "{{{}}}",
-            map.iter().map(|(k, v)| format!("{}: {}", python_repr_str(k), python_repr(v))).collect::<Vec<_>>().join(", ")
+            map.iter()
+                .map(|(k, v)| format!("{}: {}", python_repr_str(k), python_repr(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         other => python_str(other),
     }
@@ -826,14 +981,30 @@ pub fn loads_unique(text: &str) -> std::result::Result<Json, String> {
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
             f.write_str("JSON")
         }
-        fn visit_bool<E>(self, v: bool) -> std::result::Result<Json, E> { Ok(Value::Bool(v)) }
-        fn visit_i64<E>(self, v: i64) -> std::result::Result<Json, E> { Ok(json!(v)) }
-        fn visit_u64<E>(self, v: u64) -> std::result::Result<Json, E> { Ok(json!(v)) }
-        fn visit_f64<E>(self, v: f64) -> std::result::Result<Json, E> { Ok(json!(v)) }
-        fn visit_str<E>(self, v: &str) -> std::result::Result<Json, E> { Ok(json!(v)) }
-        fn visit_string<E>(self, v: String) -> std::result::Result<Json, E> { Ok(Value::String(v)) }
-        fn visit_unit<E>(self) -> std::result::Result<Json, E> { Ok(Value::Null) }
-        fn visit_none<E>(self) -> std::result::Result<Json, E> { Ok(Value::Null) }
+        fn visit_bool<E>(self, v: bool) -> std::result::Result<Json, E> {
+            Ok(Value::Bool(v))
+        }
+        fn visit_i64<E>(self, v: i64) -> std::result::Result<Json, E> {
+            Ok(json!(v))
+        }
+        fn visit_u64<E>(self, v: u64) -> std::result::Result<Json, E> {
+            Ok(json!(v))
+        }
+        fn visit_f64<E>(self, v: f64) -> std::result::Result<Json, E> {
+            Ok(json!(v))
+        }
+        fn visit_str<E>(self, v: &str) -> std::result::Result<Json, E> {
+            Ok(json!(v))
+        }
+        fn visit_string<E>(self, v: String) -> std::result::Result<Json, E> {
+            Ok(Value::String(v))
+        }
+        fn visit_unit<E>(self) -> std::result::Result<Json, E> {
+            Ok(Value::Null)
+        }
+        fn visit_none<E>(self) -> std::result::Result<Json, E> {
+            Ok(Value::Null)
+        }
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Json, A::Error> {
             let mut items = Vec::new();
             while let Some(item) = seq.next_element_seed(UniqueSeed)? {
@@ -845,7 +1016,9 @@ pub fn loads_unique(text: &str) -> std::result::Result<Json, String> {
             let mut out = Map::new();
             while let Some(key) = map.next_key::<String>()? {
                 if out.contains_key(&key) {
-                    return Err(de::Error::custom(format!("심층 분석 응답에 중복된 키가 있습니다: {key}")));
+                    return Err(de::Error::custom(format!(
+                        "심층 분석 응답에 중복된 키가 있습니다: {key}"
+                    )));
                 }
                 let value = map.next_value_seed(UniqueSeed)?;
                 out.insert(key, value);
@@ -861,7 +1034,9 @@ pub fn loads_unique(text: &str) -> std::result::Result<Json, String> {
         }
     }
     let mut de = serde_json::Deserializer::from_str(text);
-    let parsed = de.deserialize_any(Unique).and_then(|v| de.end().map(|()| v));
+    let parsed = de
+        .deserialize_any(Unique)
+        .and_then(|v| de.end().map(|()| v));
     parsed.map_err(|e| {
         let msg = e.to_string();
         if msg.starts_with("심층 분석 응답에 중복된 키가 있습니다") {
@@ -881,7 +1056,10 @@ pub fn parse_summary_json(text: &str) -> std::result::Result<Json, String> {
     }
     let mut pending: Vec<&Json> = vec![&payload];
     let mut keys: Vec<&str> = Vec::new();
-    let bad = |s: &str| s.chars().any(|c| (c as u32) < 32 && !matches!(c, '\t' | '\n' | '\r'));
+    let bad = |s: &str| {
+        s.chars()
+            .any(|c| (c as u32) < 32 && !matches!(c, '\t' | '\n' | '\r'))
+    };
     while let Some(value) = pending.pop() {
         match value {
             Value::Object(map) => {
@@ -889,7 +1067,9 @@ pub fn parse_summary_json(text: &str) -> std::result::Result<Json, String> {
                 pending.extend(map.values());
             }
             Value::Array(items) => pending.extend(items),
-            Value::String(s) if bad(s) => return Err("심층 분석 응답에 표시할 수 없는 제어 문자가 있습니다".into()),
+            Value::String(s) if bad(s) => {
+                return Err("심층 분석 응답에 표시할 수 없는 제어 문자가 있습니다".into());
+            }
             _ => {}
         }
     }
@@ -901,7 +1081,9 @@ pub fn parse_summary_json(text: &str) -> std::result::Result<Json, String> {
 
 /// `validate_summary_extensions(data, require=True)`.
 pub fn validate_summary_extensions(data: &Json) -> std::result::Result<(), String> {
-    let obj = data.as_object().ok_or("심층 분석 응답 형식을 확인하지 못했어요")?;
+    let obj = data
+        .as_object()
+        .ok_or("심층 분석 응답 형식을 확인하지 못했어요")?;
     if obj.contains_key("_parse_error") || obj.contains_key("error") {
         return Err("심층 분석 응답 형식을 확인하지 못했어요".into());
     }
@@ -909,21 +1091,44 @@ pub fn validate_summary_extensions(data: &Json) -> std::result::Result<(), Strin
         return Err("요약 확장 필드가 누락됐습니다".into());
     }
     let rules: [(&str, usize, &[&str]); 2] = [
-        ("section_answers", 12, &["section_title", "question", "answer", "explanation"]),
-        ("transfer_checks", 8, &["item", "paper_condition", "check_before_transfer"]),
+        (
+            "section_answers",
+            12,
+            &["section_title", "question", "answer", "explanation"],
+        ),
+        (
+            "transfer_checks",
+            8,
+            &["item", "paper_condition", "check_before_transfer"],
+        ),
     ];
     for (name, maximum, fields) in rules {
-        let entries = obj[name].as_array().filter(|e| e.len() <= maximum).ok_or(format!("{name} 배열 형식 또는 항목 수가 잘못됐습니다"))?;
+        let entries = obj[name]
+            .as_array()
+            .filter(|e| e.len() <= maximum)
+            .ok_or(format!("{name} 배열 형식 또는 항목 수가 잘못됐습니다"))?;
         for entry in entries {
-            let entry = entry.as_object().ok_or(format!("{name} 항목이 객체가 아닙니다"))?;
+            let entry = entry
+                .as_object()
+                .ok_or(format!("{name} 항목이 객체가 아닙니다"))?;
             for field in fields {
-                let ok = entry.get(*field).and_then(Json::as_str).is_some_and(|v| *field == "explanation" || !py_strip(v).is_empty());
+                let ok = entry
+                    .get(*field)
+                    .and_then(Json::as_str)
+                    .is_some_and(|v| *field == "explanation" || !py_strip(v).is_empty());
                 if !ok {
                     return Err(format!("{name}.{field} 문자열이 잘못됐습니다"));
                 }
             }
-            let refs = entry.get("source_refs").and_then(Json::as_array).filter(|r| r.len() <= 4).ok_or(format!("{name}.source_refs 배열이 잘못됐습니다"))?;
-            if !refs.iter().all(|r| r.as_str().is_some_and(|s| !py_strip(s).is_empty())) {
+            let refs = entry
+                .get("source_refs")
+                .and_then(Json::as_array)
+                .filter(|r| r.len() <= 4)
+                .ok_or(format!("{name}.source_refs 배열이 잘못됐습니다"))?;
+            if !refs
+                .iter()
+                .all(|r| r.as_str().is_some_and(|s| !py_strip(s).is_empty()))
+            {
                 return Err(format!("{name}.source_refs 출처가 잘못됐습니다"));
             }
             if name == "section_answers" {
@@ -950,11 +1155,14 @@ mod stage_schemas;
 /// Stage response schema in Python dict order (`legacy_schema` holds the same content
 /// with sorted keys, which changes OpenAI strict `required` order).
 pub fn stage_schema(stage: &str) -> SasooResult<Json> {
-    let text = stage_schemas::stage_schema(stage).ok_or_else(|| SasooError::NotFound(format!("Unknown stage schema {stage}")))?;
+    let text = stage_schemas::stage_schema(stage)
+        .ok_or_else(|| SasooError::NotFound(format!("Unknown stage schema {stage}")))?;
     serde_json::from_str(text).map_err(|_| SasooError::Internal("Stage schema is invalid".into()))
 }
 
 /// `str(json.JSONDecodeError)` for invalid JSON, as Python stores it in `_parse_error`.
 pub fn json_error_message(text: &str) -> String {
-    crate::analysis::citation::py_json_loads(text).err().unwrap_or_else(|| "JSON parse failed".into())
+    crate::analysis::citation::py_json_loads(text)
+        .err()
+        .unwrap_or_else(|| "JSON parse failed".into())
 }

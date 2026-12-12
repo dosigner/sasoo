@@ -1,0 +1,3337 @@
+{
+  "counts": {
+    "operations": 39,
+    "paired_cases": 94,
+    "auth_checks": 39,
+    "both_success": 39,
+    "same_status": 39,
+    "same_shape": 14
+  },
+  "sha256": {
+    "rust_binary": "636a544e74c88b6d08bd69db464ed2bd8067f0fb56787e13d0694a882a768522",
+    "driver": "542d6ea20c589a2a4c70feee6844b1c4bf3177f54715d0b9df416f362af8e6ce",
+    "python_server": "545c9fae13ca3a83670164c2246de6ecbeace1ca8b7fb06689967f02c6d6bc20",
+    "pdf": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+    "chart": "56839d772677bdb858bbbd6911e1a8e8adc935188504aba7a829bebae6513221",
+    "inventory": "ba902f1dd1c7e49437eaac34ad63ba6a5459f51d39e4643c2f23ff925d554d67",
+    "offline_responses": "c6f17dd4b931cc1087b0a2d2720abddba7a83e6dc1471c4558fb2e2153ea1cfb"
+  },
+  "clean_shutdown": true,
+  "cases": [
+    {
+      "case": "root",
+      "operation": "GET /",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          "sasoo",
+          "running",
+          "1.3.0"
+        ],
+        [
+          "sasoo",
+          "running",
+          "1.3.0"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "health",
+      "operation": "GET /health",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        "ok",
+        "ok"
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "auth_GET_/",
+      "operation": "GET /",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/health",
+      "operation": "GET /health",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/static/library/{requested_path:path}",
+      "operation": "GET /static/library/{requested_path:path}",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/shutdown",
+      "operation": "POST /shutdown",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/papers/upload",
+      "operation": "POST /api/papers/upload",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/papers",
+      "operation": "GET /api/papers",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/papers/{paper_id}",
+      "operation": "GET /api/papers/{paper_id}",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/papers/{paper_id}/pdf",
+      "operation": "GET /api/papers/{paper_id}/pdf",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_PATCH_/api/papers/{paper_id}",
+      "operation": "PATCH /api/papers/{paper_id}",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_DELETE_/api/papers/{paper_id}",
+      "operation": "DELETE /api/papers/{paper_id}",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/run",
+      "operation": "POST /api/analysis/{paper_id}/run",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/cancel",
+      "operation": "POST /api/analysis/{paper_id}/cancel",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/status",
+      "operation": "GET /api/analysis/{paper_id}/status",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/results",
+      "operation": "GET /api/analysis/{paper_id}/results",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/figures",
+      "operation": "GET /api/analysis/{paper_id}/figures",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/tables",
+      "operation": "GET /api/analysis/{paper_id}/tables",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/recipe",
+      "operation": "GET /api/analysis/{paper_id}/recipe",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/mermaid",
+      "operation": "GET /api/analysis/{paper_id}/mermaid",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/visualizations",
+      "operation": "GET /api/analysis/{paper_id}/visualizations",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/mermaid/repair",
+      "operation": "POST /api/analysis/{paper_id}/mermaid/repair",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/visualizations/{viz_id}/regenerate",
+      "operation": "POST /api/analysis/{paper_id}/visualizations/{viz_id}/regenerate",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/visualizations/{viz_id}/html-check",
+      "operation": "POST /api/analysis/{paper_id}/visualizations/{viz_id}/html-check",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/synthesis",
+      "operation": "GET /api/analysis/{paper_id}/synthesis",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/synthesis",
+      "operation": "POST /api/analysis/{paper_id}/synthesis",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/report",
+      "operation": "GET /api/analysis/{paper_id}/report",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/figures/{figure_id}/explain",
+      "operation": "POST /api/analysis/{paper_id}/figures/{figure_id}/explain",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/figures/{figure_id}/explain/stream",
+      "operation": "POST /api/analysis/{paper_id}/figures/{figure_id}/explain/stream",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/paperbanana",
+      "operation": "POST /api/analysis/{paper_id}/paperbanana",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/experiment-plan",
+      "operation": "POST /api/analysis/{paper_id}/experiment-plan",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/experiment-plan",
+      "operation": "GET /api/analysis/{paper_id}/experiment-plan",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/chat",
+      "operation": "POST /api/analysis/{paper_id}/chat",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/analysis/{paper_id}/discussion",
+      "operation": "GET /api/analysis/{paper_id}/discussion",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_POST_/api/analysis/{paper_id}/discussion/reset",
+      "operation": "POST /api/analysis/{paper_id}/discussion/reset",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_DELETE_/api/analysis/{paper_id}/discussion",
+      "operation": "DELETE /api/analysis/{paper_id}/discussion",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/settings",
+      "operation": "GET /api/settings",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_PUT_/api/settings",
+      "operation": "PUT /api/settings",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/settings/cost",
+      "operation": "GET /api/settings/cost",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/agents",
+      "operation": "GET /api/agents",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "auth_GET_/api/agents/{name}",
+      "operation": "GET /api/agents/{name}",
+      "python": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 401,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "bad_pdf",
+      "operation": "POST /api/papers/upload",
+      "python": {
+        "status": 400,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 400,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "effects": {
+        "papers": [
+          0,
+          0
+        ]
+      },
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "upload",
+      "operation": "POST /api/papers/upload",
+      "python": {
+        "status": 201,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 201,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".extraction.analysis_state",
+        ".extraction.document_sha256",
+        ".extraction.metadata_state",
+        ".extraction.options.engine.name",
+        ".extraction.options.engine.resource_manifest_sha256",
+        ".extraction.options.engine.revision",
+        ".extraction.options.engine.version",
+        ".extraction.options.options_hash",
+        ".extraction.options.options_hash[]",
+        ".extraction.options.profile",
+        ".extraction.page_evidence",
+        ".extraction.pages_with_text",
+        ".extraction.physical_pages",
+        ".extraction.settings_bytes",
+        ".extraction.source_sha256",
+        ".extraction.text_state",
+        ".extraction.version",
+        ".extraction.visual_ready",
+        ".pdf_candidate",
+        ".read_only"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          1,
+          "Synthetic Study",
+          true
+        ],
+        [
+          1,
+          "Synthetic Study",
+          true
+        ]
+      ],
+      "effects": {
+        "papers": [
+          1,
+          1
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "asset",
+      "operation": "GET /static/library/{requested_path:path}",
+      "python": {
+        "status": 200,
+        "mime": "application/pdf",
+        "sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/pdf",
+        "sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+        "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+      ],
+      "effects": {
+        "source": [
+          "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+          "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "pdf",
+      "operation": "GET /api/papers/{paper_id}/pdf",
+      "python": {
+        "status": 200,
+        "mime": "application/pdf",
+        "sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/pdf",
+        "sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+        "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+      ],
+      "effects": {
+        "source": [
+          "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+          "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "upload_chart",
+      "operation": "POST /api/papers/upload",
+      "python": {
+        "status": 201,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 201,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".extraction.analysis_state",
+        ".extraction.document_sha256",
+        ".extraction.metadata_state",
+        ".extraction.options.engine.name",
+        ".extraction.options.engine.resource_manifest_sha256",
+        ".extraction.options.engine.revision",
+        ".extraction.options.engine.version",
+        ".extraction.options.options_hash",
+        ".extraction.options.options_hash[]",
+        ".extraction.options.profile",
+        ".extraction.page_evidence",
+        ".extraction.pages_with_text",
+        ".extraction.physical_pages",
+        ".extraction.settings_bytes",
+        ".extraction.source_sha256",
+        ".extraction.text_state",
+        ".extraction.version",
+        ".extraction.visual_ready",
+        ".pdf_candidate",
+        ".read_only"
+      ],
+      "changed_types": {},
+      "values": [
+        2,
+        2
+      ],
+      "primary": false,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "list",
+      "operation": "GET /api/papers",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".papers[].backend_mode",
+        ".papers[].generation_supported",
+        ".papers[].interactive_supported",
+        ".papers[].mutation_supported",
+        ".papers[].read_only",
+        ".papers[].runtime_state"
+      ],
+      "changed_types": {
+        ".papers[].visual_error": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        [
+          2,
+          [
+            1,
+            2
+          ]
+        ],
+        [
+          2,
+          [
+            1,
+            2
+          ]
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "detail",
+      "operation": "GET /api/papers/{paper_id}",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".backend_mode",
+        ".chat_model",
+        ".extraction.analysis_state",
+        ".extraction.document_sha256",
+        ".extraction.metadata_state",
+        ".extraction.options.engine.name",
+        ".extraction.options.engine.resource_manifest_sha256",
+        ".extraction.options.engine.revision",
+        ".extraction.options.engine.version",
+        ".extraction.options.options_hash",
+        ".extraction.options.options_hash[]",
+        ".extraction.options.profile",
+        ".extraction.page_evidence",
+        ".extraction.pages_with_text",
+        ".extraction.physical_pages",
+        ".extraction.settings_bytes",
+        ".extraction.source_sha256",
+        ".extraction.text_state",
+        ".extraction.version",
+        ".extraction.visual_ready",
+        ".figure_model",
+        ".generation_supported",
+        ".interactive_supported",
+        ".mutation_supported",
+        ".read_only",
+        ".runtime_state"
+      ],
+      "changed_types": {
+        ".visual_error": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        [
+          1,
+          "Synthetic Study",
+          "pending"
+        ],
+        [
+          1,
+          "Synthetic Study",
+          "pending"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "patch",
+      "operation": "PATCH /api/papers/{paper_id}",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".backend_mode",
+        ".chat_model",
+        ".extraction.analysis_state",
+        ".extraction.document_sha256",
+        ".extraction.metadata_state",
+        ".extraction.options.engine.name",
+        ".extraction.options.engine.resource_manifest_sha256",
+        ".extraction.options.engine.revision",
+        ".extraction.options.engine.version",
+        ".extraction.options.options_hash",
+        ".extraction.options.options_hash[]",
+        ".extraction.options.profile",
+        ".extraction.page_evidence",
+        ".extraction.pages_with_text",
+        ".extraction.physical_pages",
+        ".extraction.settings_bytes",
+        ".extraction.source_sha256",
+        ".extraction.text_state",
+        ".extraction.version",
+        ".extraction.visual_ready",
+        ".figure_model",
+        ".generation_supported",
+        ".interactive_supported",
+        ".mutation_supported",
+        ".read_only",
+        ".runtime_state"
+      ],
+      "changed_types": {
+        ".visual_error": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        "parity-note",
+        "parity-note"
+      ],
+      "effects": {
+        "notes": [
+          "parity-note",
+          "parity-note"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "not_found",
+      "operation": "GET /api/papers/{paper_id}",
+      "python": {
+        "status": 404,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 404,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "invalid_page",
+      "operation": "GET /api/papers",
+      "python": {
+        "status": 422,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 422,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".detail[].ctx.ge",
+        ".detail[].input",
+        ".detail[].loc",
+        ".detail[].loc[]",
+        ".detail[].msg",
+        ".detail[].type"
+      ],
+      "added": [],
+      "changed_types": {
+        ".detail": [
+          "array",
+          "str"
+        ]
+      },
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false
+    },
+    {
+      "case": "settings",
+      "operation": "GET /api/settings",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".agent_overrides",
+        ".backend_mode",
+        ".credential_epochs.gemini",
+        ".credential_epochs.openai",
+        ".credentials_access",
+        ".generation_supported",
+        ".interactive_supported",
+        ".mutation_supported",
+        ".settings_revision",
+        ".upload_analysis_supported"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          "light",
+          "ko",
+          true
+        ],
+        [
+          "light",
+          "ko",
+          false
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": false
+    },
+    {
+      "case": "update_settings",
+      "operation": "PUT /api/settings",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".agent_overrides",
+        ".backend_mode",
+        ".credential_epochs.gemini",
+        ".credential_epochs.openai",
+        ".credentials_access",
+        ".generation_supported",
+        ".interactive_supported",
+        ".mutation_supported",
+        ".settings_revision",
+        ".upload_analysis_supported"
+      ],
+      "changed_types": {},
+      "values": [
+        "dark",
+        "dark"
+      ],
+      "effects": {
+        "read_back": [
+          "dark",
+          "dark"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "agents",
+      "operation": "GET /api/agents",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          "cell",
+          "circuit",
+          "general",
+          "neural",
+          "photon"
+        ],
+        [
+          "cell",
+          "circuit",
+          "general",
+          "neural",
+          "photon"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "agent",
+      "operation": "GET /api/agents/{name}",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          "photon",
+          "f8d51bf39ffbc64fe32196600ddfb2dc97248ec7908dce2c9bf9c7608e25ed70"
+        ],
+        [
+          "photon",
+          "f8d51bf39ffbc64fe32196600ddfb2dc97248ec7908dce2c9bf9c7608e25ed70"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "agent_missing",
+      "operation": "GET /api/agents/{name}",
+      "python": {
+        "status": 404,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 404,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "unconfigured",
+      "operation": "POST /api/analysis/{paper_id}/run",
+      "python": {
+        "status": 400,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 402,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": false,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "cancel_without_id",
+      "operation": "POST /api/analysis/{paper_id}/cancel",
+      "python": {
+        "status": 404,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 404,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "run",
+      "operation": "POST /api/analysis/{paper_id}/run",
+      "python": {
+        "status": 202,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 202,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".execution_id"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          1,
+          "started"
+        ],
+        [
+          1,
+          "started"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "inline_image_transfer",
+      "operation": "GET /api/analysis/{paper_id}/status",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".analysis_core_status",
+        ".completion_scope",
+        ".execution_id",
+        ".interactive_supported",
+        ".local_experiment_plan",
+        ".retry_stage",
+        ".retryable_stage",
+        ".runtime_state",
+        ".saved_visuals_supported",
+        ".synthesis_supported",
+        ".usage_unknown",
+        ".validation_state",
+        ".visualization_execution_id"
+      ],
+      "changed_types": {
+        ".completion_checks[].result_id": [
+          "NoneType|number",
+          "NoneType"
+        ],
+        ".phases[].completed_at": [
+          "str",
+          "NoneType"
+        ],
+        ".phases[].cost_usd": [
+          "NoneType",
+          "number"
+        ],
+        ".phases[].model_used": [
+          "NoneType",
+          "str"
+        ],
+        ".phases[].tokens_in": [
+          "NoneType",
+          "number"
+        ],
+        ".phases[].tokens_out": [
+          "NoneType",
+          "number"
+        ],
+        ".total_cost_usd": [
+          "number",
+          "NoneType"
+        ],
+        ".total_tokens_in": [
+          "number",
+          "NoneType"
+        ],
+        ".total_tokens_out": [
+          "number",
+          "NoneType"
+        ]
+      },
+      "values": [
+        [
+          "error",
+          87.5
+        ],
+        [
+          "completed",
+          100.0
+        ]
+      ],
+      "primary": false,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": false
+    },
+    {
+      "case": "status",
+      "operation": "GET /api/analysis/{paper_id}/status",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".analysis_core_status",
+        ".completion_scope",
+        ".execution_id",
+        ".interactive_supported",
+        ".local_experiment_plan",
+        ".retry_stage",
+        ".retryable_stage",
+        ".runtime_state",
+        ".saved_visuals_supported",
+        ".synthesis_supported",
+        ".usage_unknown",
+        ".validation_state",
+        ".visualization_execution_id"
+      ],
+      "changed_types": {
+        ".completion_checks[].result_id": [
+          "NoneType|number",
+          "NoneType"
+        ],
+        ".phases[].completed_at": [
+          "str",
+          "NoneType"
+        ],
+        ".phases[].cost_usd": [
+          "NoneType",
+          "number"
+        ],
+        ".phases[].model_used": [
+          "NoneType",
+          "str"
+        ],
+        ".phases[].tokens_in": [
+          "NoneType",
+          "number"
+        ],
+        ".phases[].tokens_out": [
+          "NoneType",
+          "number"
+        ],
+        ".total_cost_usd": [
+          "number",
+          "NoneType"
+        ],
+        ".total_tokens_in": [
+          "number",
+          "NoneType"
+        ],
+        ".total_tokens_out": [
+          "number",
+          "NoneType"
+        ]
+      },
+      "values": [
+        [
+          "completed",
+          100.0
+        ],
+        [
+          "completed",
+          100.0
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "results",
+      "operation": "GET /api/analysis/{paper_id}/results",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".current_results.citation.citation_distribution",
+        ".current_results.citation.citation_style",
+        ".current_results.citation.interpretation_status",
+        ".current_results.citation.self_citation_count",
+        ".current_results.citation.self_citation_ratio",
+        ".current_results.citation.summary",
+        ".current_results.citation.top_cited",
+        ".current_results.citation.total_references",
+        ".current_results.deep_dive._input_coverage.missing",
+        ".current_results.deep_dive._input_coverage.mode",
+        ".current_results.deep_dive._input_coverage.pdf_sha256",
+        ".current_results.deep_dive._input_coverage.status",
+        ".current_results.deep_dive.comparison_scope",
+        ".current_results.deep_dive.comparison_to_prior_work",
+        ".current_results.deep_dive.follow_up_questions",
+        ".current_results.deep_dive.follow_up_questions[]",
+        ".current_results.deep_dive.key_results",
+        ".current_results.deep_dive.method_summary",
+        ".current_results.deep_dive.novelty_assessment",
+        ".current_results.deep_dive.practical_applications",
+        ".current_results.deep_dive.practical_applications[]",
+        ".current_results.deep_dive.problem_definition",
+        ".current_results.deep_dive.section_answers",
+        ".current_results.deep_dive.section_answers[].answer",
+        ".current_results.deep_dive.section_answers[].explanation",
+        ".current_results.deep_dive.section_answers[].question",
+        ".current_results.deep_dive.section_answers[].section_title",
+        ".current_results.deep_dive.section_answers[].source_refs",
+        ".current_results.deep_dive.section_answers[].source_refs[]",
+        ".current_results.deep_dive.solution",
+        ".current_results.deep_dive.strengths",
+        ".current_results.deep_dive.strengths[]",
+        ".current_results.deep_dive.suggested_improvements",
+        ".current_results.deep_dive.suggested_improvements[]",
+        ".current_results.deep_dive.transfer_checks",
+        ".current_results.deep_dive.transfer_checks[].check_before_transfer",
+        ".current_results.deep_dive.transfer_checks[].condition_basis",
+        ".current_results.deep_dive.transfer_checks[].item",
+        ".current_results.deep_dive.transfer_checks[].paper_condition",
+        ".current_results.deep_dive.transfer_checks[].source_refs",
+        ".current_results.deep_dive.transfer_checks[].source_refs[]",
+        ".current_results.deep_dive.weaknesses",
+        ".current_results.deep_dive.weaknesses[]",
+        ".current_results.recipe._input_coverage.missing",
+        ".current_results.recipe._input_coverage.mode",
+        ".current_results.recipe._input_coverage.pdf_sha256",
+        ".current_results.recipe._input_coverage.status",
+        ".current_results.recipe.confidence",
+        ".current_results.recipe.critical_notes",
+        ".current_results.recipe.equipment",
+        ".current_results.recipe.expected_results",
+        ".current_results.recipe.materials",
+        ".current_results.recipe.missing_info",
+        ".current_results.recipe.objective",
+        ".current_results.recipe.parameters",
+        ".current_results.recipe.parameters[].evidence_page",
+        ".current_results.recipe.parameters[].evidence_quote",
+        ".current_results.recipe.parameters[].evidence_status",
+        ".current_results.recipe.parameters[].name",
+        ".current_results.recipe.parameters[].notes",
+        ".current_results.recipe.parameters[].source_tag",
+        ".current_results.recipe.parameters[].unit",
+        ".current_results.recipe.parameters[].value",
+        ".current_results.recipe.reproducibility_score",
+        ".current_results.recipe.safety_notes",
+        ".current_results.recipe.steps",
+        ".current_results.recipe.steps[]",
+        ".current_results.recipe.title",
+        ".current_results.review_map",
+        ".current_results.screening.agent_recommended",
+        ".current_results.screening.applicability_reason",
+        ".current_results.screening.confidence",
+        ".current_results.screening.deep_dive_applicable",
+        ".current_results.screening.domain",
+        ".current_results.screening.estimated_complexity",
+        ".current_results.screening.has_figures",
+        ".current_results.screening.is_experimental",
+        ".current_results.screening.key_topics",
+        ".current_results.screening.key_topics[]",
+        ".current_results.screening.methodology_type",
+        ".current_results.screening.paper_type",
+        ".current_results.screening.recipe_applicable",
+        ".current_results.screening.relevance_score",
+        ".current_results.screening.summary",
+        ".current_results.synthesis.dropped.key_metrics",
+        ".current_results.synthesis.dropped.key_parameters",
+        ".current_results.synthesis.dropped.result_figures",
+        ".current_results.synthesis.equation_count",
+        ".current_results.synthesis.equations",
+        ".current_results.synthesis.equations[].latex",
+        ".current_results.synthesis.equations[].meaning",
+        ".current_results.synthesis.equations[].paper_number",
+        ".current_results.synthesis.equations[].symbols",
+        ".current_results.synthesis.equations[].symbols[].meaning",
+        ".current_results.synthesis.equations[].symbols[].symbol",
+        ".current_results.synthesis.key_metrics",
+        ".current_results.synthesis.key_parameters",
+        ".current_results.synthesis.key_parameters[].name",
+        ".current_results.synthesis.method_sentence",
+        ".current_results.synthesis.problem_sentence",
+        ".current_results.synthesis.result_figures",
+        ".current_results.synthesis.result_figures[].figure_num",
+        ".current_results.synthesis.result_figures[].interpretation",
+        ".current_results.visual._input_coverage.missing",
+        ".current_results.visual._input_coverage.mode",
+        ".current_results.visual._input_coverage.pdf_sha256",
+        ".current_results.visual._input_coverage.status",
+        ".current_results.visual.diagram_types",
+        ".current_results.visual.diagram_types[]",
+        ".current_results.visual.equations_found",
+        ".current_results.visual.extracted_figure_count",
+        ".current_results.visual.extracted_table_count",
+        ".current_results.visual.figure_count",
+        ".current_results.visual.key_findings_from_visuals",
+        ".current_results.visual.key_findings_from_visuals[]",
+        ".current_results.visual.quality_summary",
+        ".current_results.visual.reported_figure_count",
+        ".current_results.visual.reported_table_count",
+        ".current_results.visual.source_total_counts_status",
+        ".current_results.visual.tables_found",
+        ".current_results.visual.visual_snapshot_origin",
+        ".current_results.visual.visual_snapshot_sha256",
+        ".current_results.visual.visual_source_sha256",
+        ".current_results.visual.visual_state",
+        ".current_results.visualization.items",
+        ".current_results.visualization.items[].block",
+        ".current_results.visualization.items[].calculator_spec.equation",
+        ".current_results.visualization.items[].calculator_spec.initial",
+        ".current_results.visualization.items[].calculator_spec.max",
+        ".current_results.visualization.items[].calculator_spec.min",
+        ".current_results.visualization.items[].category",
+        ".current_results.visualization.items[].description",
+        ".current_results.visualization.items[].diagram_type",
+        ".current_results.visualization.items[].html_code",
+        ".current_results.visualization.items[].id",
+        ".current_results.visualization.items[].image_model",
+        ".current_results.visualization.items[].image_quality",
+        ".current_results.visualization.items[].image_url",
+        ".current_results.visualization.items[].mermaid_code",
+        ".current_results.visualization.items[].model_used",
+        ".current_results.visualization.items[].provider",
+        ".current_results.visualization.items[].scientific_validation",
+        ".current_results.visualization.items[].status",
+        ".current_results.visualization.items[].title",
+        ".current_results.visualization.items[].tool",
+        ".current_results.visualization.total_count",
+        ".previous_results.citation",
+        ".previous_results.deep_dive",
+        ".previous_results.recipe",
+        ".previous_results.review_map",
+        ".previous_results.screening",
+        ".previous_results.synthesis",
+        ".previous_results.visual",
+        ".previous_results.visualization",
+        ".status.analysis_core_status",
+        ".status.completion_scope",
+        ".status.execution_id",
+        ".status.interactive_supported",
+        ".status.local_experiment_plan",
+        ".status.retry_stage",
+        ".status.retryable_stage",
+        ".status.runtime_state",
+        ".status.saved_visuals_supported",
+        ".status.synthesis_supported",
+        ".status.usage_unknown",
+        ".status.validation_state",
+        ".status.visualization_execution_id",
+        ".synthesis.dropped.key_metrics",
+        ".synthesis.dropped.key_parameters",
+        ".synthesis.dropped.result_figures",
+        ".synthesis.equation_count",
+        ".synthesis.equations",
+        ".synthesis.equations[].latex",
+        ".synthesis.equations[].meaning",
+        ".synthesis.equations[].paper_number",
+        ".synthesis.equations[].symbols",
+        ".synthesis.equations[].symbols[].meaning",
+        ".synthesis.equations[].symbols[].symbol",
+        ".synthesis.key_metrics",
+        ".synthesis.key_parameters",
+        ".synthesis.key_parameters[].name",
+        ".synthesis.method_sentence",
+        ".synthesis.problem_sentence",
+        ".synthesis.result_figures",
+        ".synthesis.result_figures[].figure_num",
+        ".synthesis.result_figures[].interpretation",
+        ".visualization.items",
+        ".visualization.items[].block",
+        ".visualization.items[].calculator_spec.equation",
+        ".visualization.items[].calculator_spec.initial",
+        ".visualization.items[].calculator_spec.max",
+        ".visualization.items[].calculator_spec.min",
+        ".visualization.items[].category",
+        ".visualization.items[].description",
+        ".visualization.items[].diagram_type",
+        ".visualization.items[].html_code",
+        ".visualization.items[].id",
+        ".visualization.items[].image_model",
+        ".visualization.items[].image_quality",
+        ".visualization.items[].image_url",
+        ".visualization.items[].mermaid_code",
+        ".visualization.items[].model_used",
+        ".visualization.items[].provider",
+        ".visualization.items[].scientific_validation",
+        ".visualization.items[].status",
+        ".visualization.items[].title",
+        ".visualization.items[].tool",
+        ".visualization.total_count"
+      ],
+      "changed_types": {
+        ".status.completion_checks[].result_id": [
+          "NoneType|number",
+          "NoneType"
+        ],
+        ".status.phases[].completed_at": [
+          "str",
+          "NoneType"
+        ],
+        ".status.phases[].cost_usd": [
+          "NoneType",
+          "number"
+        ],
+        ".status.phases[].model_used": [
+          "NoneType",
+          "str"
+        ],
+        ".status.phases[].tokens_in": [
+          "NoneType",
+          "number"
+        ],
+        ".status.phases[].tokens_out": [
+          "NoneType",
+          "number"
+        ],
+        ".status.total_cost_usd": [
+          "number",
+          "NoneType"
+        ],
+        ".status.total_tokens_in": [
+          "number",
+          "NoneType"
+        ],
+        ".status.total_tokens_out": [
+          "number",
+          "NoneType"
+        ]
+      },
+      "values": [
+        [
+          "screening",
+          "citation",
+          "visual",
+          "recipe",
+          "deep_dive"
+        ],
+        [
+          "screening",
+          "citation",
+          "visual",
+          "recipe",
+          "deep_dive"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "figures",
+      "operation": "GET /api/analysis/{paper_id}/figures",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".figures[].resolver_version"
+      ],
+      "added": [
+        ".figures[].bbox[]"
+      ],
+      "changed_types": {
+        ".figures[].bbox": [
+          "NoneType",
+          "array"
+        ],
+        ".figures[].extraction_engine": [
+          "NoneType",
+          "str"
+        ],
+        ".figures[].extraction_status": [
+          "NoneType",
+          "str"
+        ],
+        ".figures[].file_path": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        [
+          1,
+          "Figure 1: Observations."
+        ],
+        [
+          1,
+          "Figure 1: Observations."
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "tables",
+      "operation": "GET /api/analysis/{paper_id}/tables",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          1,
+          [
+            "Example"
+          ]
+        ],
+        [
+          1,
+          [
+            "Example"
+          ]
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "recipe",
+      "operation": "GET /api/analysis/{paper_id}/recipe",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".evidence"
+      ],
+      "added": [
+        ".evidence.anchors",
+        ".evidence.anchors[].bbox",
+        ".evidence.anchors[].claimed_page",
+        ".evidence.anchors[].claimed_quote",
+        ".evidence.anchors[].corpus",
+        ".evidence.anchors[].display_status",
+        ".evidence.anchors[].failure_detail",
+        ".evidence.anchors[].match_method",
+        ".evidence.anchors[].match_ratio",
+        ".evidence.anchors[].matched_page",
+        ".evidence.anchors[].matched_quote",
+        ".evidence.anchors[].normalizer_version",
+        ".evidence.anchors[].page_status",
+        ".evidence.anchors[].quote_status",
+        ".evidence.anchors[].source_tag",
+        ".evidence.anchors[].target_index",
+        ".evidence.anchors[].target_key",
+        ".evidence.anchors[].target_label",
+        ".evidence.anchors[].value_status",
+        ".evidence.anchors[].verifier_version",
+        ".evidence.normalizer_version",
+        ".evidence.summary.by_display_status.UNVERIFIED_NOT_FOUND",
+        ".evidence.summary.total",
+        ".evidence.summary.verified",
+        ".evidence.verifier_version"
+      ],
+      "changed_types": {
+        ".created_at": [
+          "str",
+          "NoneType"
+        ]
+      },
+      "values": [
+        true,
+        true
+      ],
+      "reproduction": [
+        {
+          "status": "unverified",
+          "items": 5
+        },
+        {
+          "status": "unverified",
+          "items": 5
+        }
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "mermaid",
+      "operation": "GET /api/analysis/{paper_id}/mermaid",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".block",
+        ".category",
+        ".id",
+        ".run_token",
+        ".status",
+        ".title",
+        ".tool"
+      ],
+      "changed_types": {},
+      "values": [
+        true,
+        true
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "visualizations",
+      "operation": "GET /api/analysis/{paper_id}/visualizations",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".items[].cost_usd",
+        ".items[].difficulty",
+        ".items[].duration_s",
+        ".items[].error_message",
+        ".items[].execution_check",
+        ".items[].image_path",
+        ".items[].importance",
+        ".run_id"
+      ],
+      "added": [
+        ".can_edit_html",
+        ".can_generate_image",
+        ".can_regenerate",
+        ".image_model",
+        ".items[].calculator_spec.equation",
+        ".items[].calculator_spec.initial",
+        ".items[].calculator_spec.max",
+        ".items[].calculator_spec.min",
+        ".items[].scientific_validation"
+      ],
+      "changed_types": {
+        ".items[].html_code": [
+          "NoneType|str",
+          "str"
+        ],
+        ".items[].image_model": [
+          "NoneType|str",
+          "str"
+        ],
+        ".items[].image_quality": [
+          "NoneType|str",
+          "str"
+        ],
+        ".items[].image_url": [
+          "NoneType|str",
+          "str"
+        ],
+        ".items[].mermaid_code": [
+          "NoneType|str",
+          "str"
+        ],
+        ".items[].model_used": [
+          "NoneType|str",
+          "str"
+        ],
+        ".items[].provider": [
+          "NoneType|str",
+          "str"
+        ]
+      },
+      "values": [
+        [
+          "mermaid",
+          "paperbanana",
+          "html",
+          "html"
+        ],
+        [
+          "mermaid",
+          "paperbanana",
+          "html",
+          "html"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "html_check",
+      "operation": "POST /api/analysis/{paper_id}/visualizations/{viz_id}/html-check",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".cost_usd",
+        ".difficulty",
+        ".duration_s",
+        ".error_message",
+        ".image_model",
+        ".image_path",
+        ".image_quality",
+        ".image_url",
+        ".importance",
+        ".mermaid_code",
+        ".provider"
+      ],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        "failed",
+        "failed"
+      ],
+      "effects": {
+        "read_back": [
+          "failed",
+          "failed"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "stale_html",
+      "operation": "POST /api/analysis/{paper_id}/visualizations/{viz_id}/html-check",
+      "python": {
+        "status": 409,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 409,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "regenerate",
+      "operation": "POST /api/analysis/{paper_id}/visualizations/{viz_id}/regenerate",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".cost_usd",
+        ".difficulty",
+        ".duration_s",
+        ".error_message",
+        ".execution_check.checked_at",
+        ".execution_check.issues",
+        ".execution_check.issues[]",
+        ".execution_check.status",
+        ".image_model",
+        ".image_path",
+        ".image_quality",
+        ".image_url",
+        ".importance",
+        ".mermaid_code",
+        ".provider"
+      ],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          3,
+          "completed"
+        ],
+        [
+          3,
+          "completed"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "repair_no_credentials",
+      "operation": "POST /api/analysis/{paper_id}/mermaid/repair",
+      "python": {
+        "status": 502,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 402,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": false,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "repair_mock_only",
+      "operation": "POST /api/analysis/{paper_id}/mermaid/repair",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 402,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".description",
+        ".diagram_type",
+        ".mermaid_code",
+        ".paper_id"
+      ],
+      "added": [
+        ".detail"
+      ],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": false,
+      "same_mime": true,
+      "same_shape": false
+    },
+    {
+      "case": "repair",
+      "operation": "POST /api/analysis/{paper_id}/mermaid/repair",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".block",
+        ".category",
+        ".cost_usd",
+        ".error_message",
+        ".id",
+        ".model_used",
+        ".request_id",
+        ".scientific_validation",
+        ".status",
+        ".title",
+        ".tool"
+      ],
+      "changed_types": {
+        ".description": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        "flowchart TD\n  s0[\"Input\"]\n  s1[\"Output\"]\n  s0 --> s1",
+        "flowchart TD\n  s0[\"Input\"]\n  s1[\"Output\"]\n  s0 --> s1"
+      ],
+      "effects": {
+        "stored_diagram": [
+          "flowchart TD\n  s0[\"Input\"]\n  s1[\"Output\"]\n  s0 --> s1",
+          "flowchart TD\n  s0[\"Input\"]\n  s1[\"Output\"]\n  s0 --> s1"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "synthesis",
+      "operation": "GET /api/analysis/{paper_id}/synthesis",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {
+        ".cost_usd": [
+          "NoneType",
+          "number"
+        ],
+        ".created_at": [
+          "str",
+          "NoneType"
+        ],
+        ".model_used": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        true,
+        true
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "resynthesize",
+      "operation": "POST /api/analysis/{paper_id}/synthesis",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {
+        ".cost_usd": [
+          "NoneType",
+          "number"
+        ],
+        ".created_at": [
+          "str",
+          "NoneType"
+        ],
+        ".model_used": [
+          "NoneType",
+          "str"
+        ]
+      },
+      "values": [
+        true,
+        true
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "report",
+      "operation": "GET /api/analysis/{paper_id}/report",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          "markdown"
+        ],
+        [
+          "markdown"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "explain",
+      "operation": "POST /api/analysis/{paper_id}/figures/{figure_id}/explain",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          "cached fixture",
+          "cached"
+        ],
+        [
+          "cached fixture",
+          "cached"
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "explain_sse",
+      "operation": "POST /api/analysis/{paper_id}/figures/{figure_id}/explain/stream",
+      "python": {
+        "status": 200,
+        "mime": "text/event-stream",
+        "events": [
+          "done"
+        ],
+        "terminal": "done"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "text/event-stream",
+        "events": [
+          "done"
+        ],
+        "terminal": "done"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        "cached fixture",
+        "cached fixture"
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "missing_figure_sse",
+      "operation": "POST /api/analysis/{paper_id}/figures/{figure_id}/explain/stream",
+      "python": {
+        "status": 200,
+        "mime": "text/event-stream",
+        "events": [
+          "error"
+        ],
+        "terminal": "error"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "text/event-stream",
+        "events": [
+          "error"
+        ],
+        "terminal": "error"
+      },
+      "missing": [
+        "[].usage"
+      ],
+      "added": [
+        "[].usage.cost_usd",
+        "[].usage.usage_complete"
+      ],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false
+    },
+    {
+      "case": "approved_image_without_permission",
+      "operation": "POST /api/analysis/{paper_id}/paperbanana",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 402,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".height",
+        ".image_path",
+        ".image_url",
+        ".paper_id",
+        ".width"
+      ],
+      "added": [
+        ".detail"
+      ],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": false,
+      "same_mime": true,
+      "same_shape": false
+    },
+    {
+      "case": "paperbanana",
+      "operation": "POST /api/analysis/{paper_id}/paperbanana",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        [
+          1,
+          1200,
+          1600
+        ],
+        [
+          1,
+          1200,
+          1600
+        ]
+      ],
+      "png_dimensions": [
+        [
+          1200,
+          1600
+        ],
+        [
+          1200,
+          1600
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    },
+    {
+      "case": "make_plan",
+      "operation": "POST /api/analysis/{paper_id}/experiment-plan",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".content.equipment_checklist",
+        ".content.materials_checklist",
+        ".content.mentor_comments",
+        ".content.mentor_comments[]",
+        ".content.objective",
+        ".content.procedure_steps[].critical_params",
+        ".content.procedure_steps[].description",
+        ".content.procedure_steps[].step",
+        ".content.procedure_steps[].title",
+        ".content.provenance.generator",
+        ".content.provenance.recipe_sha256",
+        ".content.provenance.source.execution_id",
+        ".content.title",
+        ".content.warnings",
+        ".content.warnings[].message",
+        ".content.warnings[].severity",
+        ".content.warnings[].type"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          1,
+          [
+            "procedure_steps"
+          ]
+        ],
+        [
+          1,
+          [
+            "equipment_checklist",
+            "materials_checklist",
+            "mentor_comments",
+            "objective",
+            "procedure_steps",
+            "provenance",
+            "title",
+            "warnings"
+          ]
+        ]
+      ],
+      "effects": {
+        "plans": [
+          1,
+          1
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": false
+    },
+    {
+      "case": "plan",
+      "operation": "GET /api/analysis/{paper_id}/experiment-plan",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".content.equipment_checklist",
+        ".content.materials_checklist",
+        ".content.mentor_comments",
+        ".content.mentor_comments[]",
+        ".content.objective",
+        ".content.procedure_steps[].critical_params",
+        ".content.procedure_steps[].description",
+        ".content.procedure_steps[].step",
+        ".content.procedure_steps[].title",
+        ".content.provenance.generator",
+        ".content.provenance.recipe_sha256",
+        ".content.provenance.source.execution_id",
+        ".content.title",
+        ".content.warnings",
+        ".content.warnings[].message",
+        ".content.warnings[].severity",
+        ".content.warnings[].type"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          1,
+          [
+            "procedure_steps"
+          ]
+        ],
+        [
+          1,
+          [
+            "equipment_checklist",
+            "materials_checklist",
+            "mentor_comments",
+            "objective",
+            "procedure_steps",
+            "provenance",
+            "title",
+            "warnings"
+          ]
+        ]
+      ],
+      "effects": {
+        "plans": [
+          1,
+          1
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": false
+    },
+    {
+      "case": "blank_chat",
+      "operation": "POST /api/analysis/{paper_id}/chat",
+      "python": {
+        "status": 400,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 400,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "chat",
+      "operation": "POST /api/analysis/{paper_id}/chat",
+      "python": {
+        "status": 200,
+        "mime": "text/event-stream",
+        "events": [
+          "meta",
+          "token",
+          "done"
+        ],
+        "terminal": "done"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "text/event-stream",
+        "events": [
+          "meta",
+          "token",
+          "token",
+          "done"
+        ],
+        "terminal": "done"
+      },
+      "missing": [],
+      "added": [
+        "[].mode",
+        "[].model",
+        "[].sources",
+        "[].sources[].chars",
+        "[].sources[].chunk_sha256",
+        "[].sources[].extraction_status",
+        "[].sources[].extraction_version",
+        "[].sources[].key",
+        "[].sources[].label",
+        "[].sources[].page",
+        "[].sources[].section",
+        "[].sources[].text_sha256",
+        "[].sources[].truncated"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          "meta",
+          "done",
+          2
+        ],
+        [
+          "meta",
+          "done",
+          2
+        ]
+      ],
+      "effects": {
+        "saved": [
+          2,
+          2
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "discussion",
+      "operation": "GET /api/analysis/{paper_id}/discussion",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".context.sources[].chunk_sha256",
+        ".context.sources[].extraction_status",
+        ".context.sources[].extraction_version",
+        ".context.sources[].page",
+        ".context.sources[].section",
+        ".context.sources[].text_sha256",
+        ".messages[].context",
+        ".messages[].context.mode",
+        ".messages[].context.phase_states.citation",
+        ".messages[].context.phase_states.deep_dive",
+        ".messages[].context.phase_states.recipe",
+        ".messages[].context.phase_states.screening",
+        ".messages[].context.phase_states.visual",
+        ".messages[].context.sources",
+        ".messages[].context.sources[].chars",
+        ".messages[].context.sources[].chunk_sha256",
+        ".messages[].context.sources[].extraction_status",
+        ".messages[].context.sources[].extraction_version",
+        ".messages[].context.sources[].key",
+        ".messages[].context.sources[].label",
+        ".messages[].context.sources[].page",
+        ".messages[].context.sources[].section",
+        ".messages[].context.sources[].text_sha256",
+        ".messages[].context.sources[].truncated"
+      ],
+      "changed_types": {},
+      "values": [
+        [
+          "user",
+          "sasoo"
+        ],
+        [
+          "user",
+          "sasoo"
+        ]
+      ],
+      "effects": {
+        "stream_saved": [
+          true,
+          true
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "reset",
+      "operation": "POST /api/analysis/{paper_id}/discussion/reset",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".context"
+      ],
+      "changed_types": {},
+      "values": [
+        "manual",
+        "manual"
+      ],
+      "effects": {
+        "resets": [
+          1,
+          1
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "clear",
+      "operation": "DELETE /api/analysis/{paper_id}/discussion",
+      "python": {
+        "status": 204,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 204,
+        "mime": ""
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "effects": {
+        "messages": [
+          0,
+          0
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": false,
+      "same_shape": true
+    },
+    {
+      "case": "cost",
+      "operation": "GET /api/settings/cost",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [
+        ".efficiency.estimated_cached_calls_saved",
+        ".efficiency.estimated_cached_cost_usd_saved",
+        ".efficiency.phase_call_counts.citation",
+        ".efficiency.phase_call_counts.deep_dive",
+        ".efficiency.phase_call_counts.mermaid",
+        ".efficiency.phase_call_counts.recipe",
+        ".efficiency.phase_call_counts.screening",
+        ".efficiency.phase_call_counts.synthesis",
+        ".efficiency.phase_call_counts.visual",
+        ".efficiency.phase_call_counts.visualization",
+        ".efficiency.review_required_tables",
+        ".efficiency.uncertain_table_repair_calls",
+        ".monthly_costs[].by_model.gemini-4-hydrogen",
+        ".monthly_costs[].by_model.gemini-nano-banana-3",
+        ".monthly_costs[].by_model.gpt-6-luna",
+        ".monthly_costs[].by_model.system",
+        ".monthly_costs[].by_model.unknown",
+        ".monthly_costs[].by_model_unknown",
+        ".monthly_costs[].by_model_unknown.gemini-4-hydrogen",
+        ".monthly_costs[].by_model_unknown.system",
+        ".monthly_costs[].by_model_unknown.unknown",
+        ".per_paper_costs[].phases.citation",
+        ".per_paper_costs[].phases.deep_dive",
+        ".per_paper_costs[].phases.mermaid",
+        ".per_paper_costs[].phases.recipe",
+        ".per_paper_costs[].phases.screening",
+        ".per_paper_costs[].phases.synthesis",
+        ".per_paper_costs[].phases.visual",
+        ".per_paper_costs[].phases.visualization"
+      ],
+      "added": [
+        ".accounting_state",
+        ".by_model[].complete_cost_usd",
+        ".by_model[].known_cost_usd",
+        ".by_model[].provider",
+        ".by_model[].unknown_token_count",
+        ".by_provider",
+        ".by_provider[].calls",
+        ".by_provider[].cost_usd",
+        ".by_provider[].known_cost_usd",
+        ".by_provider[].known_tokens_in",
+        ".by_provider[].known_tokens_out",
+        ".by_provider[].papers_analyzed",
+        ".by_provider[].provider",
+        ".by_provider[].tokens_in",
+        ".by_provider[].tokens_out",
+        ".by_provider[].unknown_cost_count",
+        ".by_provider[].unknown_token_count",
+        ".cost_basis",
+        ".current_month.calls",
+        ".current_month.known_cost_usd",
+        ".current_month.known_tokens_in",
+        ".current_month.known_tokens_out",
+        ".current_month.unknown_token_count",
+        ".efficiency",
+        ".monthly_costs[].known_cost_usd",
+        ".monthly_costs[].unknown_token_count",
+        ".per_paper_costs[].complete_cost_usd",
+        ".per_paper_costs[].known_cost_usd",
+        ".per_paper_costs[].phases",
+        ".per_paper_costs[].phases_unknown.analysis",
+        ".per_paper_costs[].unknown_token_count",
+        ".totals.calls",
+        ".totals.known_cost_usd",
+        ".totals.known_tokens_in",
+        ".totals.known_tokens_out",
+        ".totals.papers_analyzed",
+        ".totals.unknown_token_count"
+      ],
+      "changed_types": {
+        ".current_month.cost_usd": [
+          "number",
+          "NoneType"
+        ],
+        ".current_month.tokens_in": [
+          "number",
+          "NoneType"
+        ],
+        ".current_month.tokens_out": [
+          "number",
+          "NoneType"
+        ],
+        ".monthly_costs[].total_usd": [
+          "number",
+          "NoneType"
+        ],
+        ".totals.avg_cost_per_paper": [
+          "number",
+          "NoneType"
+        ],
+        ".totals.total_cost_usd": [
+          "number",
+          "NoneType"
+        ],
+        ".totals.total_tokens_in": [
+          "number",
+          "NoneType"
+        ],
+        ".totals.total_tokens_out": [
+          "number",
+          "NoneType"
+        ]
+      },
+      "values": [
+        [
+          2,
+          0.0
+        ],
+        [
+          2,
+          null
+        ]
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": false
+    },
+    {
+      "case": "rerun",
+      "operation": "POST /api/analysis/{paper_id}/run",
+      "python": {
+        "status": 202,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 202,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".execution_id"
+      ],
+      "changed_types": {},
+      "primary": false,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false
+    },
+    {
+      "case": "cancel",
+      "operation": "POST /api/analysis/{paper_id}/cancel",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [
+        ".cancel_requested",
+        ".execution_id",
+        ".runtime_state"
+      ],
+      "changed_types": {},
+      "values": [
+        "cancelling",
+        "cancelling"
+      ],
+      "status_field": [
+        "cancelling",
+        "cancelling"
+      ],
+      "effects": {
+        "cancelled": [
+          "cancelled",
+          "cancelled"
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": false,
+      "same_projection": true
+    },
+    {
+      "case": "delete",
+      "operation": "DELETE /api/papers/{paper_id}",
+      "python": {
+        "status": 204,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 204,
+        "mime": ""
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "effects": {
+        "remaining": [
+          0,
+          0
+        ],
+        "figures": [
+          0,
+          0
+        ]
+      },
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": false,
+      "same_shape": true
+    },
+    {
+      "case": "bad_shutdown",
+      "operation": "POST /shutdown",
+      "python": {
+        "status": 403,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 403,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "primary": false,
+      "both_success": false,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true
+    },
+    {
+      "case": "shutdown",
+      "operation": "POST /shutdown",
+      "python": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "rust": {
+        "status": 200,
+        "mime": "application/json"
+      },
+      "missing": [],
+      "added": [],
+      "changed_types": {},
+      "values": [
+        "shutting_down",
+        "shutting_down"
+      ],
+      "primary": true,
+      "both_success": true,
+      "same_status": true,
+      "same_mime": true,
+      "same_shape": true,
+      "same_projection": true
+    }
+  ]
+}

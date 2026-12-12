@@ -25,7 +25,7 @@ interface DiagramLightboxProps {
   paperId: number;
   onClose: () => void;
   onIndexChange: (next: number) => void;
-  makeRepairHandler: (
+  makeRepairHandler?: (
     paperId: number,
     vizId: number
   ) => (code: string, errorMessage: string) => Promise<string | null>;
@@ -182,7 +182,7 @@ export function DiagramLightbox({
                     description: item.description,
                   }}
                   title={item.title}
-                  onRepair={makeRepairHandler(paperId, item.id)}
+                  onRepair={makeRepairHandler?.(paperId, item.id)}
                 />
               </Suspense>
               </div>

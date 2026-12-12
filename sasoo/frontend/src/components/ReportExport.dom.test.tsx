@@ -28,7 +28,7 @@ function renderExport(supported = true) {
 }
 
 it('reads the report only on explicit export and passes the chosen format to download', async () => {
-  const report = { title: 'fixture', markdown: '질문과 답' };
+  const report = { paper_id: 7, title: 'fixture', markdown: '질문과 답', generated_at: '2026-01-01T00:00:00Z' };
   vi.mocked(getAnalysisReport).mockResolvedValue(report);
   const container = renderExport();
   expect(getAnalysisReport).not.toHaveBeenCalled();
@@ -59,4 +59,17 @@ it('reports an export failure without starting a download', async () => {
   expect(downloadReport).not.toHaveBeenCalled();
   expect(container.querySelector('[role="status"]')?.textContent).toContain('내보내지 못했어요');
   expect(container.querySelector('button')?.disabled).toBe(false);
+});
+
+it('downloads the Markdown returned by the report API without rewriting evidence', async () => {
+  const report = {
+    paper_id: 7,
+    title: '검증',
+    generated_at: '2026-01-02T00:00:00+00:00',
+    markdown: '# Analysis Report: 검증\n\n### Figure 2 (p. 3)\n\n**Total Cost:** 미확인',
+  };
+  vi.mocked(getAnalysisReport).mockResolvedValue(report);
+  const container = renderExport();
+  await act(async () => container.querySelector('button')?.click());
+  expect(downloadReport).toHaveBeenCalledExactlyOnceWith(report, 'md');
 });

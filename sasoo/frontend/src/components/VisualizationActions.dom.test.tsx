@@ -6,6 +6,7 @@ import type { VisualizationItem, VisualizationPlan } from '@/lib/api';
 
 const api = vi.hoisted(() => ({
   regenerateVisualization: vi.fn(),
+  reportHtmlCheck: vi.fn(),
   repairMermaid: vi.fn(),
 }));
 vi.mock('@/lib/api', async (importOriginal) => ({ ...(await importOriginal<object>()), ...api }));
@@ -18,6 +19,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const item = (title: string): VisualizationItem => ({
@@ -31,16 +33,16 @@ const plan = (runId: number, title: string, runToken: string | null = null): Vis
 });
 
 let actions: ReturnType<typeof useVisualizationActions>;
-function Probe({ visualizations }: { visualizations: VisualizationPlan }) {
-  actions = useVisualizationActions(visualizations);
+function Probe({ visualizations, interactive }: { visualizations: VisualizationPlan; interactive: boolean }) {
+  actions = useVisualizationActions(visualizations, interactive ? 'interactive' : 'legacy');
   const shown = visualizations.items.map((it) => actions.itemOverrides[it.id] ?? it);
   return <p data-title>{shown[0].title}</p>;
 }
 
-function render(p: VisualizationPlan) {
+function render(p: VisualizationPlan, interactive = false) {
   const container = document.createElement('div');
   root ??= createRoot(container);
-  act(() => root!.render(<Probe visualizations={p} />));
+  act(() => root!.render(<Probe visualizations={p} interactive={interactive} />));
   return container;
 }
 
@@ -81,4 +83,72 @@ it('treats a reanalysis that reuses the same row as a new run', async () => {
 
   render(plan(10, 'reanalysed plan', 'token-b'));
   expect(container.textContent).toBe('reanalysed plan');
+});
+
+
+it('reports a Rust HTML check once using the execution token and the exact content digest', async () => {
+  const p = { ...plan(1, 'abc', 'run'), run_id: null, can_edit_html: true };
+  render(p, true);
+  const check = { status: 'passed' as const, issues: [], probed: 1 };
+  await actions.handleHtmlCheck(7, p.items[0], check);
+  await actions.handleHtmlCheck(7, p.items[0], check);
+  expect(api.reportHtmlCheck).toHaveBeenCalledTimes(1);
+  expect(api.reportHtmlCheck).toHaveBeenCalledWith(7, 1, {
+    run_id: null, run_token: 'run', status: 'passed', issues: [],
+    html_sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  });
+});
+
+it('requires the matching Rust role and consent before calling paid visualization endpoints', async () => {
+  const diagram = { ...item('A'), tool: 'mermaid' as const, mermaid_code: 'A' };
+  const p = { ...plan(1, 'A', 'run'), run_id: null, items: [diagram], can_generate_image: true };
+  const confirm = vi.fn().mockReturnValue(false);
+  vi.stubGlobal('confirm', confirm);
+  render(p, true);
+  expect(actions.canRegenerate(diagram)).toBe(false);
+  expect(actions.canRegenerate({ ...diagram, tool: 'paperbanana' })).toBe(true);
+  await actions.handleRegenerate(7, 1);
+  expect(confirm).not.toHaveBeenCalled();
+  render({ ...p, can_regenerate: true }, true);
+  await actions.handleRegenerate(7, 1);
+  await actions.makeRepairHandler(7, 1)('A', 'bad');
+  expect(api.regenerateVisualization).not.toHaveBeenCalled();
+  expect(api.repairMermaid).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  api.regenerateVisualization.mockResolvedValue(diagram);
+  api.repairMermaid.mockResolvedValue({ mermaid_code: 'B' });
+  await act(() => actions.handleRegenerate(7, 1));
+  await act(async () => { await actions.makeRepairHandler(7, 1)('A', 'bad', 'A\n'); });
+  expect(api.regenerateVisualization).toHaveBeenCalledWith(7, 1, null, 'run');
+  expect(api.repairMermaid).toHaveBeenCalledWith(7, expect.objectContaining({ run_token: 'run', viz_id: 1, mermaid_code: 'A\n' }));
+  expect(actions.itemOverrides[1].mermaid_code).toBe('B');
+});
+
+it('offers PaperBanana only to an approved image role and refreshes after one confirmed request', async () => {
+  const { SynthesisView } = await import('./synthesis/SynthesisView');
+  const confirm = vi.fn().mockReturnValue(false);
+  const fetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 2, tool: 'paperbanana' }) });
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('confirm', confirm);
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  const container = document.createElement('div');
+  root = createRoot(container);
+  const show = (enabled: boolean) => act(() => root!.render(
+    <SynthesisView paperId={7} synthesis={null} legacyMermaid={null} recipe={null} figures={[]} deepDive={null}
+      generationSupported={false} interactiveSupported analysisRunning={false}
+      visualizations={{ ...plan(1, 'A', 'run'), items: [], can_generate_image: enabled }}
+      onOpenFigure={vi.fn()} onOpenRecipe={vi.fn()} onRefreshSynthesis={refresh} />,
+  ));
+  show(false);
+  expect(container.textContent).not.toContain('PaperBanana');
+  show(true);
+  const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('PaperBanana'))!;
+  await act(async () => button.click());
+  expect(fetch).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  await act(async () => button.click());
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toBe('/api/analysis/7/paperbanana');
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ run_token: 'run', language: 'ko' });
+  expect(refresh).toHaveBeenCalledTimes(1);
 });

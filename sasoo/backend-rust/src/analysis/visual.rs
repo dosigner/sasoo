@@ -4,10 +4,10 @@ use crate::{
         cache::{CacheInput, phase_cache_key},
         graph::{PhaseExecutor, ProviderGateway, RunContext, StageInput, StageOutput},
         screening::stage::{
-            ChainCall, ChainSource, OPENAI_DOC_TEXT_CHAR_LIMIT, chain_previous_id, choice, clean_llm_json,
-            input_coverage, is_error_result, parse_error_text, python_dumps, python_loads, python_str,
-            result_cost_or_mark, result_row, run_chain_stage, source_signature, stage_max_output_tokens,
-            stage_output,
+            ChainCall, ChainSource, OPENAI_DOC_TEXT_CHAR_LIMIT, chain_previous_id, choice,
+            clean_llm_json, input_coverage, is_error_result, parse_error_text, python_dumps,
+            python_loads, python_str, result_cost_or_mark, result_row, run_chain_stage,
+            source_signature, stage_max_output_tokens, stage_output,
         },
     },
     error::Result,
@@ -49,7 +49,12 @@ pub struct VisualExecutor {
 }
 
 /// `document_context.build_visual_partial_cache_input` (sort_keys=True).
-pub fn visual_partial_cache_input(figure_count: usize, table_count: usize, state: &str, error: &Json) -> String {
+pub fn visual_partial_cache_input(
+    figure_count: usize,
+    table_count: usize,
+    state: &str,
+    error: &Json,
+) -> String {
     String::from_utf8(
         crate::analysis::prompts::python_json_bytes(
             &json!({"figure_count": figure_count, "table_count": table_count, "visual_state": state, "visual_error": error}),
@@ -62,7 +67,11 @@ pub fn visual_partial_cache_input(figure_count: usize, table_count: usize, state
 
 /// `_doc_reference_phrase`.
 pub fn doc_reference_phrase(openai: bool, pdf_provided: bool) -> &'static str {
-    if openai && !pdf_provided { "위 논문 본문 텍스트(첫 단계에 첨부된 그림 이미지 포함)" } else { "위 논문 PDF" }
+    if openai && !pdf_provided {
+        "위 논문 본문 텍스트(첫 단계에 첨부된 그림 이미지 포함)"
+    } else {
+        "위 논문 PDF"
+    }
 }
 
 impl PhaseExecutor for VisualExecutor {
@@ -76,20 +85,32 @@ impl PhaseExecutor for VisualExecutor {
             let choice = choice(ctx, "visual")?;
             let openai_pdf = matches!(self.source, ChainSource::OpenAiPdf { .. });
             let source_hash = match self.source {
-                ChainSource::OpenAiPdf { .. } | ChainSource::GeminiFile(_) => self.pdf_sha256.as_deref(),
+                ChainSource::OpenAiPdf { .. } | ChainSource::GeminiFile(_) => {
+                    self.pdf_sha256.as_deref()
+                }
                 _ => None,
             };
             let doc_text = match &self.source {
                 ChainSource::DocText(t) => t.as_str(),
                 _ => "",
             };
-            let source_text = if doc_text.is_empty() { self.visual_input.as_str() } else { doc_text };
+            let source_text = if doc_text.is_empty() {
+                self.visual_input.as_str()
+            } else {
+                doc_text
+            };
             let (figures, tables) = (&self.snapshot.figures, &self.snapshot.tables);
             let contract = &self.snapshot.contract;
-            let state = contract.get("visual_state").and_then(Json::as_str).unwrap_or("");
+            let state = contract
+                .get("visual_state")
+                .and_then(Json::as_str)
+                .unwrap_or("");
             let validation_gemini_pdf = matches!(self.source, ChainSource::GeminiFile(_))
                 && contract.get("validation_pdf_input").and_then(Json::as_bool) == Some(true);
-            if !openai_pdf && !validation_gemini_pdf && (state != "ready" || (figures.is_empty() && tables.is_empty())) {
+            if !openai_pdf
+                && !validation_gemini_pdf
+                && (state != "ready" || (figures.is_empty() && tables.is_empty()))
+            {
                 return self.partial(&choice, source_text);
             }
             let mut figure_desc = String::new();
@@ -103,28 +124,43 @@ impl PhaseExecutor for VisualExecutor {
                 for fig in figures {
                     figure_desc.push_str(&format!(
                         "\n- {}: quality={}, confidence={}, resolver={}",
-                        get(fig, "figure_num"), get(fig, "quality"), get(fig, "confidence"), get(fig, "resolver_version")
+                        get(fig, "figure_num"),
+                        get(fig, "quality"),
+                        get(fig, "confidence"),
+                        get(fig, "resolver_version")
                     ));
                 }
                 for table in tables.iter().take(10) {
                     figure_desc.push_str(&format!(
                         "\n- {}: confidence={}, method={}, resolver={}",
-                        get(table, "table_num"), get(table, "confidence"), get(table, "parse_method"), get(table, "resolver_version")
+                        get(table, "table_num"),
+                        get(table, "confidence"),
+                        get(table, "parse_method"),
+                        get(table, "resolver_version")
                     ));
                 }
             }
             let prompt_chain = format!(
                 "{VISUAL_INSTRUCTION}\n\n{}를 직접 보고 시각 요소를 분석해줘.{figure_desc}",
-                doc_reference_phrase(choice.provider == crate::types::ProviderId::OpenAi, openai_pdf)
+                doc_reference_phrase(
+                    choice.provider == crate::types::ProviderId::OpenAi,
+                    openai_pdf
+                )
             );
-            let prompt_fallback = format!("논문 관련 텍스트:\n{}\n{figure_desc}\n\n{VISUAL_INSTRUCTION}", self.visual_input);
+            let prompt_fallback = format!(
+                "논문 관련 텍스트:\n{}\n{figure_desc}\n\n{VISUAL_INSTRUCTION}",
+                self.visual_input
+            );
             let cache_key = String::from_utf8(phase_cache_key(&CacheInput {
                 model: choice.model.clone(),
                 thinking: choice.effort.clone().unwrap_or_default(),
                 system_instruction: self.system_instruction.clone(),
                 prompt: prompt_fallback.clone(),
                 source_signature: source_signature(source_text, source_hash, "high"),
-                max_output_tokens: self.max_output_tokens.or_else(|| stage_max_output_tokens("visual")).map(u64::from),
+                max_output_tokens: self
+                    .max_output_tokens
+                    .or_else(|| stage_max_output_tokens("visual"))
+                    .map(u64::from),
             })?)
             .unwrap_or_default();
             let mut ids = Vec::new();
@@ -146,10 +182,16 @@ impl PhaseExecutor for VisualExecutor {
             result["text"] = match python_loads(&cleaned) {
                 Some(mut parsed) if parsed.is_object() => {
                     if !is_error_result(&cleaned) {
-                        parsed["_input_coverage"] = input_coverage(source_text, source_hash, Some(OPENAI_DOC_TEXT_CHAR_LIMIT));
+                        parsed["_input_coverage"] = input_coverage(
+                            source_text,
+                            source_hash,
+                            Some(OPENAI_DOC_TEXT_CHAR_LIMIT),
+                        );
                     }
-                    parsed["reported_figure_count"] = parsed.get("figure_count").cloned().unwrap_or(Json::Null);
-                    parsed["reported_table_count"] = parsed.get("tables_found").cloned().unwrap_or(Json::Null);
+                    parsed["reported_figure_count"] =
+                        parsed.get("figure_count").cloned().unwrap_or(Json::Null);
+                    parsed["reported_table_count"] =
+                        parsed.get("tables_found").cloned().unwrap_or(Json::Null);
                     parsed["figure_count"] = json!(figures.len());
                     parsed["tables_found"] = json!(tables.len());
                     parsed["extracted_figure_count"] = json!(figures.len());
@@ -157,24 +199,38 @@ impl PhaseExecutor for VisualExecutor {
                     parsed["source_total_counts_status"] = json!("unverified");
                     json!(python_dumps(&parsed, false))
                 }
-                _ => json!(parse_error_text(&cleaned, &crate::analysis::screening::stage::json_error_message(&cleaned))),
+                _ => json!(parse_error_text(
+                    &cleaned,
+                    &crate::analysis::screening::stage::json_error_message(&cleaned)
+                )),
             };
             let cost = result_cost_or_mark(&mut result, at);
-            Ok(stage_output(result_row("visual", &result, cost, &cache_key, &choice), ids, None))
+            Ok(stage_output(
+                result_row("visual", &result, cost, &cache_key, &choice),
+                ids,
+                None,
+            ))
         })
     }
 }
 
 impl VisualExecutor {
     /// Partial result stored without a provider call when visual artifacts are not ready.
-    fn partial(&self, choice: &crate::analysis::screening::stage::ModelChoice, source_text: &str) -> Result<StageOutput> {
+    fn partial(
+        &self,
+        choice: &crate::analysis::screening::stage::ModelChoice,
+        source_text: &str,
+    ) -> Result<StageOutput> {
         let (figure_count, table_count) = (self.snapshot.figures.len(), self.snapshot.tables.len());
         let c = &self.snapshot.contract;
         let field = |k: &str| c.get(k).cloned().unwrap_or(Json::Null);
         let (quality_summary, mut key_findings) = if figure_count == 0 && table_count == 0 {
             (
                 "이 논문에서는 그림과 표를 추출하지 못해 텍스트 분석만으로 진행했어요.".to_owned(),
-                vec!["시각 asset이 준비되지 않아 텍스트 분석만으로 후속 단계를 진행했습니다.".to_owned()],
+                vec![
+                    "시각 asset이 준비되지 않아 텍스트 분석만으로 후속 단계를 진행했습니다."
+                        .to_owned(),
+                ],
             )
         } else {
             (
@@ -206,7 +262,12 @@ impl VisualExecutor {
         });
         let hash_source = format!(
             "{}\n{}",
-            visual_partial_cache_input(figure_count, table_count, &python_str(&field("visual_state")), &error),
+            visual_partial_cache_input(
+                figure_count,
+                table_count,
+                &python_str(&field("visual_state")),
+                &error
+            ),
             source_signature(source_text, None, "high")
         );
         let result = json!({"text": python_dumps(&partial, false), "model": "system", "tokens_in": 0, "tokens_out": 0});

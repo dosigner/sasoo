@@ -3,19 +3,8 @@
 phase가 어떤 모델을 어느 사고량으로 돌릴지 한곳에서 정한다.
 services/models.py가 "무엇이 있는가"라면 여기는 "언제 무엇을 쓰는가"다.
 
-effort는 provider 중립 인자다. Gemini 경로는 thinking_level로, OpenAI 경로는
-reasoning.effort로 전달된다. Gemini 열은 기존 실동작(각 호출부의 model/
-thinking_level 실값)의 이식이므로 바꾸면 동작 변경이다. 실값 확인 결과
-(2026-08-05, grep 재확인):
-  - naming: naming_service.py의 세 호출부(generate_folder_name,
-    generate_figure_names, generate_paperbanana_name) 모두 thinking_level=
-    "minimal" — None이 아니다.
-  - viz_image_plan: viz/figure_gen.py:_plan_description이 thinking_level=
-    "medium" — None이 아니다.
-  - mermaid, chat: 실호출부(analysis_routes.py의 get_mermaid/repair_mermaid/
-    chat 엔드포인트)가 thinking_level 인자를 아예 넘기지 않으므로 None이 맞다.
-    (mermaid는 2026-09-06에 high로 올렸다. 아래 레지스트리 주석 참조.)
-
+Gemini text roles use Hydrogen. Low is used for extraction and triage,
+medium for interactive chat and synthesis, and high for demanding reasoning.
 OpenAI roles use one Luna model with task-specific effort.
 Use xhigh for deep_dive by user choice on 2026-10-07.
 The four-paper single-run sweep did not establish a universal optimum.
@@ -26,13 +15,10 @@ from dataclasses import dataclass
 from typing import Literal
 
 from services.models import (
-    MODEL_FLASH_HQ,
-    MODEL_FLASH_LITE,
+    MODEL_HYDROGEN,
     MODEL_IMAGE,
     MODEL_IMAGE_OPENAI,
     MODEL_LUNA,
-    MODEL_PRO,
-    MODEL_VISUAL,
 )
 
 Provider = Literal["openai", "gemini"]
@@ -46,32 +32,22 @@ class ModelChoice:
 
 _REGISTRY: dict[str, dict[str, ModelChoice]] = {
     "gemini": {
-        "screening": ModelChoice(MODEL_FLASH_LITE, "minimal"),
-        "visual": ModelChoice(MODEL_FLASH_HQ, "low"),
-        # 페이지 전체 비전 파싱(gemini_parser). 그림 판독 단계인 "visual"과 별개 role이다.
-        # FLASH_HQ(3.7/3.8 Flash)는 minimal을 400으로 거부한다 — low가 이 모델의
-        # 최저치다(ai.google.dev, 2026-08-16 확인). main #51이 같은 이유로
-        # figure/table/subfigure 리졸버와 페이지 파서를 low로 올렸다.
-        # minimal이 남아 있는 곳은 flash-lite를 쓰는 screening과 naming뿐이다.
-        # 잠금: services/test_model_registry.py
-        "pdf_parse": ModelChoice(MODEL_VISUAL, "low"),
-        "citation": ModelChoice(MODEL_FLASH_HQ, "low"),
-        "recipe": ModelChoice(MODEL_FLASH_HQ, "medium"),
-        "deep_dive": ModelChoice(MODEL_FLASH_HQ, "high"),
-        "viz_planning": ModelChoice(MODEL_FLASH_HQ, "medium"),
-        # mermaid: 2026-09-06 사용자 결정으로 None(기본 medium)에서 high로. 다이어그램
-        # 코드는 문법이 틀리면 렌더링이 통째로 실패해 repair 호출이 따라붙는다. 실측 없음,
-        # 되돌리기 쉬움. chat은 None 그대로(DEC-021 후속).
-        "mermaid": ModelChoice(MODEL_FLASH_HQ, "high"),
-        "chat": ModelChoice(MODEL_FLASH_HQ, None),
-        "figure_explain": ModelChoice(MODEL_FLASH_HQ, "high"),
-        "figure_resolver": ModelChoice(MODEL_FLASH_HQ, "low"),
-        "table_resolver": ModelChoice(MODEL_FLASH_HQ, "low"),
-        "subfigure": ModelChoice(MODEL_FLASH_HQ, "low"),
-        "naming": ModelChoice(MODEL_FLASH_LITE, "minimal"),
-        "viz_image_plan": ModelChoice(MODEL_PRO, "medium"),
-        # Phase 5 종합 스테이지, effort는 3편 게이트에서 high와 비교 후 확정(스펙 §5.2)
-        "synthesis": ModelChoice(MODEL_FLASH_HQ, "medium"),
+        "screening": ModelChoice(MODEL_HYDROGEN, "low"),
+        "visual": ModelChoice(MODEL_HYDROGEN, "low"),
+        "pdf_parse": ModelChoice(MODEL_HYDROGEN, "low"),
+        "citation": ModelChoice(MODEL_HYDROGEN, "low"),
+        "recipe": ModelChoice(MODEL_HYDROGEN, "medium"),
+        "deep_dive": ModelChoice(MODEL_HYDROGEN, "high"),
+        "viz_planning": ModelChoice(MODEL_HYDROGEN, "medium"),
+        "mermaid": ModelChoice(MODEL_HYDROGEN, "high"),
+        "chat": ModelChoice(MODEL_HYDROGEN, "medium"),
+        "figure_explain": ModelChoice(MODEL_HYDROGEN, "high"),
+        "figure_resolver": ModelChoice(MODEL_HYDROGEN, "low"),
+        "table_resolver": ModelChoice(MODEL_HYDROGEN, "low"),
+        "subfigure": ModelChoice(MODEL_HYDROGEN, "low"),
+        "naming": ModelChoice(MODEL_HYDROGEN, "low"),
+        "viz_image_plan": ModelChoice(MODEL_HYDROGEN, "medium"),
+        "synthesis": ModelChoice(MODEL_HYDROGEN, "medium"),
         "image": ModelChoice(MODEL_IMAGE, None),
     },
     "openai": {

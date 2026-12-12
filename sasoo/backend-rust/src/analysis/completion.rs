@@ -2,7 +2,10 @@
 use crate::{
     analysis::{
         graph::{AnalysisPhase, InputCoverage, StageOutput},
-        stage::{paper_type, parse_summary_json, screening_gate_decision, stage_schema, truthy, validate_summary_extensions, REVIEW_SKIP_REASON},
+        stage::{
+            REVIEW_SKIP_REASON, paper_type, parse_summary_json, stage_schema, truthy,
+            validate_summary_extensions, workflow_gate,
+        },
     },
     error::{Result, SasooError},
     types::{Json, StageVerdict},
@@ -33,10 +36,11 @@ fn phase_name(phase: AnalysisPhase) -> &'static str {
     }
 }
 
-/// Validate the M1 analysis core. Visualization generation is outside this scope.
+/// Validate the analysis core and the optional visualization checkpoint.
 pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> Result<()> {
     use AnalysisPhase::*;
-    let missing = || SasooError::Incomplete("Required analysis core stage is missing or invalid".into());
+    let missing =
+        || SasooError::Incomplete("Required analysis core stage is missing or invalid".into());
     let required = |phase| -> Result<&StageOutput> {
         let output = outputs.get(&phase).ok_or_else(missing)?;
         if output.payload.get("phase").and_then(Json::as_str) != Some(phase_name(phase)) {
@@ -45,28 +49,50 @@ pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> 
         Ok(output)
     };
     let valid = |phase| -> Result<()> {
-        if validate_stage(phase, required(phase)?) != StageVerdict::Valid { return Err(missing()); }
+        if validate_stage(phase, required(phase)?) != StageVerdict::Valid {
+            return Err(missing());
+        }
         Ok(())
     };
-    for phase in [Screening, Citation, Visual] { valid(phase)?; }
-    let screening = required(Screening)?.payload["result"].as_str().ok_or_else(missing)?;
+    for phase in [Screening, Citation, Visual] {
+        valid(phase)?;
+    }
+    let screening = required(Screening)?.payload["result"]
+        .as_str()
+        .ok_or_else(missing)?;
     let screening_json = parse_summary_json(screening).map_err(|_| missing())?;
     for phase in [Recipe, DeepDive] {
         let output = required(phase)?;
-        let (skip, reason) = screening_gate_decision(Some(screening), phase_name(phase));
-        let expected = if skip { StageVerdict::SkippedWithReason { reason } } else { StageVerdict::Valid };
-        if validate_stage(phase, output) != expected { return Err(missing()); }
+        let (skip, reason) = workflow_gate(Some(screening), phase_name(phase));
+        let expected = if skip {
+            StageVerdict::SkippedWithReason { reason }
+        } else {
+            StageVerdict::Valid
+        };
+        if validate_stage(phase, output) != expected {
+            return Err(missing());
+        }
     }
     if paper_type(&screening_json) == "review" {
         if required(DeepDive)?.skip_reason.as_deref() != Some(REVIEW_SKIP_REASON)
-            || outputs.contains_key(&Synthesis) { return Err(missing()); }
+            || outputs.contains_key(&Synthesis)
+        {
+            return Err(missing());
+        }
         valid(ReviewMap)?;
     } else {
         valid(DeepDive)?;
         valid(Synthesis)?;
-        if outputs.contains_key(&ReviewMap) { return Err(missing()); }
+        if outputs.contains_key(&ReviewMap) {
+            return Err(missing());
+        }
     }
-    if outputs.contains_key(&Visualization) { return Err(missing()); }
+    if outputs.contains_key(&Visualization) {
+        if paper_type(&screening_json) == "review" {
+            return Err(missing());
+        }
+        valid(Visualization)?;
+    }
     Ok(())
 }
 
@@ -111,18 +137,17 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
     {
         return false;
     }
-    if let Some(n) = value.as_f64() {
-        if schema
+    if let Some(n) = value.as_f64()
+        && (schema
             .get("minimum")
             .and_then(Json::as_f64)
             .is_some_and(|min| n < min)
             || schema
                 .get("maximum")
                 .and_then(Json::as_f64)
-                .is_some_and(|max| n > max)
-        {
-            return false;
-        }
+                .is_some_and(|max| n > max))
+    {
+        return false;
     }
     if let Some(object) = value.as_object() {
         if schema
@@ -135,17 +160,16 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
         {
             return false;
         }
-        if let Some(props) = schema.get("properties").and_then(Json::as_object) {
-            if props
+        if let Some(props) = schema.get("properties").and_then(Json::as_object)
+            && props
                 .iter()
                 .any(|(key, child)| object.get(key).is_some_and(|v| !schema_valid(v, child)))
-            {
-                return false;
-            }
+        {
+            return false;
         }
     }
-    if let Some(items) = value.as_array() {
-        if schema
+    if let Some(items) = value.as_array()
+        && (schema
             .get("minItems")
             .and_then(Json::as_u64)
             .is_some_and(|n| (items.len() as u64) < n)
@@ -155,10 +179,9 @@ fn schema_valid(value: &Json, schema: &Json) -> bool {
                 .is_some_and(|n| (items.len() as u64) > n)
             || schema
                 .get("items")
-                .is_some_and(|s| items.iter().any(|v| !schema_valid(v, s)))
-        {
-            return false;
-        }
+                .is_some_and(|s| items.iter().any(|v| !schema_valid(v, s))))
+    {
+        return false;
     }
     true
 }
@@ -192,11 +215,11 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
             .filter(|s| !s.is_empty());
         if matches!(phase, AnalysisPhase::Recipe | AnalysisPhase::DeepDive)
             && row.get("model_used").and_then(Json::as_str) == Some("system")
-            && reason.is_some()
-            && output.skip_reason.as_deref() == reason
+            && let Some(reason) = reason
+            && output.skip_reason.as_deref() == Some(reason)
         {
             return StageVerdict::SkippedWithReason {
-                reason: reason.unwrap().to_owned(),
+                reason: reason.to_owned(),
             };
         }
         return partial("Skip reason is not verified");
@@ -253,7 +276,13 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
             ("reading_paths", "array"),
         ],
         AnalysisPhase::Visualization => {
-            return partial("Visualization needs artifact and plan validation");
+            return if row["model_used"] == "system"
+                && crate::analysis::visualization::valid_plan(&payload)
+            {
+                StageVerdict::Valid
+            } else {
+                partial("Visualization plan is incomplete or unsupported")
+            };
         }
     };
     for (key, kind) in required {
@@ -310,4 +339,75 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
         return partial("Deep dive extensions are invalid");
     }
     StageVerdict::Valid
+}
+
+// Preserve case because SI prefixes such as m and M differ.
+pub(super) fn evidence_text(text: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    text.nfkc()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Resolve evidence only against the page-marked document, never against model output.
+pub fn verify_source_evidence(
+    phase: AnalysisPhase,
+    output: &mut StageOutput,
+    full_text: &str,
+) -> Result<()> {
+    use AnalysisPhase::{Citation, Recipe};
+    if !matches!(phase, Citation | Recipe) || output.skip_reason.is_some() {
+        return Ok(());
+    }
+    let Some(raw) = output.payload["result"].as_str() else {
+        return Ok(());
+    };
+    let Ok(mut data) = serde_json::from_str::<Json>(raw) else {
+        return Ok(());
+    };
+    let field = if phase == Citation {
+        "top_cited"
+    } else {
+        "parameters"
+    };
+    let Some(items) = data
+        .get_mut(field)
+        .and_then(Json::as_array_mut)
+        .filter(|a| !a.is_empty())
+    else {
+        return Ok(());
+    };
+    let mut pages = Vec::new();
+    let mut current = None;
+    let mut text = String::new();
+    for line in full_text.lines() {
+        if let Some(label) = line
+            .trim()
+            .strip_prefix("--- Page ")
+            .and_then(|s| s.strip_suffix(" ---"))
+        {
+            if let Some(page) = current.take() {
+                pages.push((page, evidence_text(&text)));
+            }
+            text.clear();
+            current = label.parse::<u64>().ok().filter(|n| *n > 0);
+        } else if current.is_some() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    if let Some(page) = current {
+        pages.push((page, evidence_text(&text)));
+    }
+    for item in items.iter_mut().filter(|v| v.is_object()) {
+        if phase == Citation {
+            super::citation::verify_contexts(item, &pages);
+        } else {
+            item["evidence_status"] = Json::from(super::recipe::parameter_status(item, &pages));
+        }
+    }
+    output.payload["result"] = Json::from(data.to_string());
+    Ok(())
 }

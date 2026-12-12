@@ -1,0 +1,74 @@
+<style>
+  .calculator { max-width: 32rem; }
+  .calculator label, .calculator output { font-weight: 600; }
+  .calculator input { width: min(8rem, 100%); padding: .3rem; }
+  .calculator > p { margin-block: .6rem; overflow-wrap: anywhere; }
+  .calculator svg { display: block; width: 100%; max-height: 11rem; background: #f7f5fc; border-radius: .4rem; }
+  .calculator svg[hidden] { display: none; }
+  #calculator-error { color: #b42318; }
+</style>
+<section class="calculator" aria-label="원문 식 계산기">
+  <p>원문 식 <code>{{equation}}</code></p>
+  <label for="calculator-input">입력 {{input}}</label>
+  <input id="calculator-input" type="number" step="any" required min="{{min}}" max="{{max}}" value="{{initial}}"
+    data-coefficient="{{coefficient}}" data-offset="{{offset}}" aria-describedby="calculator-range">
+  <p id="calculator-range">설명용 입력 범위 {{min}}–{{max}}, 기본값 {{initial}}. 단위와 물리적 적용 범위는 원문을 확인하세요.</p>
+  <p><label for="calculator-result">결과 {{output}}</label> <output id="calculator-result" for="calculator-input">—</output></p>
+  <p id="calculator-error" role="alert" hidden>범위 안의 숫자를 입력하세요.</p>
+  <svg id="calculator-plot" viewBox="0 0 380 160" role="img" aria-label="가로축 {{input}}, 세로축 {{output}}의 변화">
+    <path d="M 78 12 V 133 H 355" fill="none" stroke="#48516a"/>
+    <line id="calculator-line" x1="78" x2="338" stroke="#6240c7" stroke-width="2"/>
+    <circle id="calculator-marker" r="5" fill="#402597"/>
+    <g fill="#172033" font-size="11">
+      <text x="10" y="13">{{output}}</text>
+      <text id="calculator-high" x="72" y="24" text-anchor="end"></text>
+      <text id="calculator-low" x="72" y="124" text-anchor="end"></text>
+      <text id="calculator-min" x="78" y="149" text-anchor="middle"></text>
+      <text id="calculator-max" x="338" y="149" text-anchor="middle"></text>
+      <text x="358" y="149">{{input}}</text>
+    </g>
+  </svg>
+</section>
+<script>
+  (() => {
+    const input = document.getElementById('calculator-input');
+    const output = document.getElementById('calculator-result');
+    const error = document.getElementById('calculator-error');
+    const plot = document.getElementById('calculator-plot');
+    const line = document.getElementById('calculator-line');
+    const marker = document.getElementById('calculator-marker');
+    const min = Number(input.min);
+    const max = Number(input.max);
+    const slope = Number(input.dataset.coefficient);
+    const offset = Number(input.dataset.offset);
+    const calculate = x => slope * x + offset;
+    const left = calculate(min);
+    const right = calculate(max);
+    const low = Math.min(left, right);
+    const span = Math.abs(right - left);
+    const yAt = y => 120 - 100 * (y - low) / span;
+    line.setAttribute('y1', yAt(left));
+    line.setAttribute('y2', yAt(right));
+    const tick = value => Number(value.toPrecision(4)).toString();
+    document.getElementById('calculator-high').textContent = tick(Math.max(left, right));
+    document.getElementById('calculator-low').textContent = tick(low);
+    document.getElementById('calculator-min').textContent = tick(min);
+    document.getElementById('calculator-max').textContent = tick(max);
+
+    const update = () => {
+      const x = input.valueAsNumber;
+      const y = calculate(x);
+      const valid = input.validity.valid && Number.isFinite(y);
+      error.hidden = valid;
+      plot.toggleAttribute('hidden', !valid);
+      output.textContent = valid ? Number(y.toPrecision(8)).toString() : '—';
+      if (!valid) return;
+      marker.setAttribute('cx', 78 + 260 * (x - min) / (max - min));
+      marker.setAttribute('cy', yAt(y));
+    };
+
+    input.addEventListener('input', update);
+    input.addEventListener('change', update);
+    update();
+  })();
+</script>

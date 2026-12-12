@@ -120,6 +120,10 @@ fn frozen_pdf_selections_match_python() {
 
 #[test]
 fn whitespace_before_wrapped_hyphenation_is_preserved() {
-    let result=match_selection(&["The proba-  \nbility is high.".into()],selection("The proba- bility is high.",1,1)).unwrap();
-    assert_eq!(result.status,"matched");
+    let result = match_selection(
+        &["The proba-  \nbility is high.".into()],
+        selection("The proba- bility is high.", 1, 1),
+    )
+    .unwrap();
+    assert_eq!(result.status, "matched");
 }
