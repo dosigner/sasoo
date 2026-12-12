@@ -6,7 +6,7 @@ import * as crypto from 'crypto';
 import * as os from 'os';
 import { registerGracefulBackendQuit } from './app-quit-handler';
 import { installStdioEpipeGuard } from './stdio-epipe-guard';
-import { internalBackend, internalRoot, preparePythonRollback, rustRecovery } from './internal-backend';
+import { candidateEnabled, readNextBackend, saveNextBackend, internalBackend, internalRoot, preparePythonRollback, rustRecovery } from './internal-backend';
 import { PythonManager } from './python-manager';
 import {
   BACKEND_FALLBACK_PORT_RANGE,
@@ -22,9 +22,11 @@ installStdioEpipeGuard();
 
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
-const internalBuild = !isDev && JSON.parse(
+const metadata = isDev ? {} : JSON.parse(
   fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'),
-).sasooInternal === true;
+);
+const internalBuild = metadata.sasooInternal === true;
+const candidate = candidateEnabled(metadata);
 let internalMode: 'rust' | 'python' | undefined;
 let internalData: string | undefined;
 let selectionError: string | undefined;
@@ -35,6 +37,9 @@ try {
     const profile = path.join(internalData, '.electron-profile');
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
     app.setPath('userData', profile);
+    if (candidate && process.env.SASOO_BACKEND === undefined) {
+      internalMode = readNextBackend(profile);
+    }
   }
 } catch (error) {
   selectionError = error instanceof Error && !('code' in error)
@@ -231,6 +236,25 @@ function registerIpcHandlers(): void {
       return null;
     }
     return app.getPath(name);
+  });
+
+  ipcMain.handle('backend:preference', (event, ...args: unknown[]) => {
+    if (!candidate || !internalMode || !isMainWindowSender(event)
+      || event.senderFrame !== event.sender.mainFrame) return null;
+    const profile = app.getPath('userData');
+    const overridden = process.env.SASOO_BACKEND !== undefined;
+    let next;
+    if (args.length) next = saveNextBackend(profile, args[0]);
+    else {
+      try {
+        next = readNextBackend(profile);
+      } catch (error) {
+        if (!overridden) throw error;
+        // An explicit launch can repair a corrupt preference.
+        next = internalMode;
+      }
+    }
+    return { active: internalMode, next, overridden };
   });
 
   ipcMain.handle('backend:getAuthToken', (event) => {

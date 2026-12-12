@@ -1,9 +1,40 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
 
 export const rustRecovery = 'Rust 서버를 시작하지 못했습니다. 자동으로 다른 서버를 실행하지 않았습니다. 같은 격리 폴더를 지정하고 SASOO_BACKEND=python으로 다시 실행해 주세요.';
+
+export type Backend = 'rust' | 'python';
+
+export function candidateEnabled(metadata: { sasooInternal?: unknown; sasooRustDefault?: unknown }): boolean {
+  return metadata.sasooInternal === true && metadata.sasooRustDefault === true;
+}
+
+// The isolated Electron profile survives switching database owners.
+export function readNextBackend(profile: string): Backend {
+  const file = path.join(profile, 'next-backend');
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return 'rust';
+  if (stat.isFile() && stat.nlink === 1 && stat.size <= 6) {
+    const value = fs.readFileSync(file, 'utf8');
+    if (value === 'rust' || value === 'python') return value;
+  }
+  throw new Error('저장된 서버 설정을 읽을 수 없습니다. SASOO_BACKEND=python으로 실행한 후 서버를 다시 선택해 주세요.');
+}
+
+export function saveNextBackend(profile: string, value: unknown): Backend {
+  if (value !== 'rust' && value !== 'python') throw new Error('잘못된 서버 선택입니다.');
+  const temporary = path.join(profile, 'next-backend-' + randomUUID());
+  fs.writeFileSync(temporary, value, { flag: 'wx', mode: 0o600 });
+  try {
+    fs.renameSync(temporary, path.join(profile, 'next-backend'));
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+  return value;
+}
 
 export function internalBackend(
   env: NodeJS.ProcessEnv, isDev: boolean, internalBuild: boolean,

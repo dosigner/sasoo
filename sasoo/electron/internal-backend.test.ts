@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
-import { internalBackend, internalRoot, preparePythonRollback } from './internal-backend';
+import { candidateEnabled, readNextBackend, saveNextBackend, internalBackend, internalRoot, preparePythonRollback } from './internal-backend';
 
 describe('internal backend switch', () => {
   const roots: string[] = [];
@@ -32,6 +32,27 @@ describe('internal backend switch', () => {
     expect(internalBackend({ SASOO_BACKEND: 'python' }, false, true)).toBe('python');
     expect(() => internalBackend({ SASOO_BACKEND: 'rust2' }, false, true)).toThrow();
     expect(() => internalBackend({ SASOO_BACKEND: 'python', SASOO_DEV_BACKEND: 'rust' }, true, false)).toThrow();
+  });
+
+  it('requires both private build flags before offering a Rust default', () => {
+    expect(candidateEnabled({})).toBe(false);
+    expect(candidateEnabled({ sasooInternal: true })).toBe(false);
+    expect(candidateEnabled({ sasooRustDefault: true })).toBe(false);
+    expect(candidateEnabled({ sasooInternal: true, sasooRustDefault: true })).toBe(true);
+  });
+
+  it('persists the selected backend only in the candidate profile', () => {
+    const profile = fixture();
+    expect(readNextBackend(profile)).toBe('rust');
+    saveNextBackend(profile, 'python');
+    expect(readNextBackend(profile)).toBe('python');
+    expect(readNextBackend(fixture())).toBe('rust');
+    expect(() => saveNextBackend(profile, 'python2')).toThrow();
+    expect(readNextBackend(profile)).toBe('python');
+    saveNextBackend(profile, 'rust');
+    expect(readNextBackend(profile)).toBe('rust');
+    fs.writeFileSync(path.join(profile, 'next-backend'), 'other');
+    expect(() => readNextBackend(profile)).toThrow();
   });
 
   it('requires both isolation markers and rejects shared databases', () => {

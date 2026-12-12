@@ -10,6 +10,7 @@ import {
   updateSettings,
   type Settings as SettingsType,
 } from '@/lib/api';
+import { BackendSelector } from '@/components/settings/BackendSelector';
 import { AgentPrompts } from '@/components/settings/AgentPrompts';
 import CostDashboard from '@/components/CostDashboard';
 import { useToast } from '@/components/Toast';
@@ -399,6 +400,7 @@ export default function Settings() {
       </Link>
 
       <div className="space-y-4">
+        <BackendSelector />
         {baselineSettings.mutation_supported === false && (
           <p className="archive-inline-status archive-inline-status-warning" role="status">Unsupported: 격리 Rust 실행에서는 공급사, API key, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
         )}

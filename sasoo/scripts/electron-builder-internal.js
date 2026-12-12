@@ -12,7 +12,10 @@ module.exports = {
   ...build,
   appId: 'com.dosigner.sasoo.internal',
   productName: 'Sasoo Internal',
-  extraMetadata: { sasooInternal: true },
+  extraMetadata: {
+    sasooInternal: true,
+    sasooRustDefault: process.env.SASOO_INTERNAL_RUST_DEFAULT === '1',
+  },
   directories: { ...build.directories, output: 'dist/internal' },
   files: ['dist-electron/**/*.js', 'frontend/dist/**/*'],
   extraResources: [
