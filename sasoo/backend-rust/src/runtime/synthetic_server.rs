@@ -43,7 +43,7 @@ impl Fixture {
     }
 }
 
-pub(super) fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
+pub(crate) fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathBuf> {
     let path = parent.join(name);
     if create {
         match fs::create_dir(&path) {
@@ -63,7 +63,7 @@ pub(super) fn child_dir(parent: &Path, name: &str, create: bool) -> Result<PathB
     Ok(path)
 }
 
-pub(super) fn read_file(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
+pub(crate) fn read_file(dir: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
     let path = dir.join(name);
     if !fs::symlink_metadata(&path)?.is_file() || path.canonicalize()?.parent() != Some(dir) {
         return Err(SasooError::Forbidden(
@@ -507,20 +507,26 @@ async fn supervise(
                 let execution = lease.scope.execution_id.0;
                 let root = root.clone();
                 db.blocking_call(move |conn| {
-                    let (version, config_hash): (String, Vec<u8>) = conn.query_row(
+                    let claim: Option<(String, Vec<u8>)> = conn.query_row(
                         "SELECT extraction_version,config_hash FROM runtime_executions WHERE execution_id=?1 AND state='claimed' AND cancel_requested=0 AND EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0)",
                         [execution.to_string()], |row| Ok((row.get(0)?, row.get(1)?))
-                    ).map_err(db_sql_error)?;
+                    ).optional().map_err(db_sql_error)?;
+                    // Cancellation or deletion can revoke the claim during PDF preparation.
+                    let Some((version, config_hash)) = claim else { return Ok(None); };
                     if version != fixture.extraction_version || config_hash != fixture.config.sha256() {
                         return Err(SasooError::Conflict("Prepared extraction or configuration changed".into()));
                     }
                     // Serialize creation with deletion on the owner connection.
                     materialize(&root, &fixture, execution)?;
-                    Ok(fixture.live_manifest())
+                    Ok(Some(fixture.live_manifest()))
                 })
             });
             let manifest = match prepared {
-                Ok(hash) => hash,
+                Ok(Some(hash)) => hash,
+                Ok(None) => {
+                    reconcile_child_exit(&db, &lease)?;
+                    break;
+                }
                 Err(error) => {
                     eprintln!("Synthetic fixture preparation failed: {error}");
                     if let Err(error) = mark_unstarted(&db, &lease) {

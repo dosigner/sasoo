@@ -142,12 +142,14 @@ fn approval(
 
 fn save(root: &Path, approval: &Approval) -> Result<()> {
     let dir = root.join("live-analysis");
-    let mut builder = fs::DirBuilder::new();
+    let builder = fs::DirBuilder::new();
     #[cfg(unix)]
-    {
+    let builder = {
         use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
+        let mut private = builder;
+        private.mode(0o700);
+        private
+    };
     if let Err(e) = builder.create(&dir)
         && e.kind() != std::io::ErrorKind::AlreadyExists
     {

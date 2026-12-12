@@ -76,7 +76,7 @@ async fn reopen(paths: &RuntimePaths) -> Db {
     .expect("owner lock was not released")
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn forced_worker_exit_during_dispatch_remains_fenced_across_two_reopens() {
     let (_dir, paths, db) = fixture();

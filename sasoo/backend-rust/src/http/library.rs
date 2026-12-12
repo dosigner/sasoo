@@ -1,4 +1,5 @@
 //! Read-only HTTP integration over a deliberately isolated legacy library.
+mod reproduction;
 use std::{
     collections::BTreeMap,
     path::{Component, Path, PathBuf},
@@ -586,7 +587,7 @@ impl LibraryReader {
                 }
                 if resource == "recipe" {
                     return Ok(
-                        json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":{"status":"unverified","items":[]},"model_used":null,"created_at":null}),
+                        json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":reproduction::check(self,id,&response["status"]["execution_id"],&current),"model_used":null,"created_at":null}),
                     );
                 }
                 current["paper_id"] = json!(id.0);

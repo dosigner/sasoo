@@ -1873,13 +1873,16 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "skrifa",
  "subtle",
  "tempfile",
+ "tiny-skia",
  "tokio",
  "tokio-util",
  "tower",
  "unicode-normalization",
  "uuid",
+ "windows-sys 0.61.2",
  "xberg-native-pdf",
 ]
 

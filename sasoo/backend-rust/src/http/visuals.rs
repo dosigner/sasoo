@@ -1,4 +1,6 @@
 //! Keep interactive edits separate from the immutable analysis manifest.
+mod cover;
+
 use super::{analysis::error_response, library::LibraryReader};
 use crate::{
     analysis::{stage::sha256_hex, visualization},
@@ -289,6 +291,54 @@ fn image_item(reply: &Value, paper: PaperId, id: i64, input: &Value) -> Result<V
     )
 }
 
+// Offline development runs may carry a recorded repair for this exact request.
+fn replay_repair(reader: &LibraryReader, s: &Snapshot, input: &Value) -> Result<Option<Value>> {
+    use crate::runtime::synthetic_server::{child_dir, read_file};
+    if !input["error_message"].is_string()
+        || interactive::enabled(&reader.root, s.paper.0, "visualization")
+    {
+        return Ok(None);
+    }
+    let execution = s.execution.clone();
+    let paper = s.paper.0;
+    let source: Option<String> = reader.db.blocking_call(move |conn| {
+        conn.query_row(
+            "SELECT lower(hex(source_sha256)) FROM runtime_executions
+             WHERE execution_id=?1 AND paper_id=?2
+               AND json_type(CAST(config_bytes AS TEXT),'$.prompt_schema_hashes.offline_provider_cassette')='array'",
+            params![execution,paper], |row| row.get(0)
+        ).optional().map_err(db_sql_error)
+    })?;
+    let Some(source) = source else {
+        return Ok(None);
+    };
+    if source.len() != 64
+        || !reader
+            .root
+            .join("synthetic/uploads")
+            .join(&source)
+            .join("mermaid-repair.json")
+            .try_exists()?
+    {
+        return Ok(None);
+    }
+    let parent = child_dir(&reader.root, "synthetic", false)?;
+    let uploads = child_dir(&parent, "uploads", false)?;
+    let dir = child_dir(&uploads, &source, false)?;
+    let raw = read_file(&dir, "mermaid-repair.json", 64 * 1024)?;
+    let recorded: Value = serde_json::from_slice(&raw).map_err(|_| bad())?;
+    if recorded["run_token"] != s.token
+        || recorded["mermaid_code"] != input["mermaid_code"]
+        || recorded["error_message"] != input["error_message"]
+    {
+        return Err(stale());
+    }
+    Ok(Some(
+        json!({"text":json!({"steps":recorded["steps"]}).to_string(),
+        "model":"offline-replay","cost_usd":0.0,"request_id":null}),
+    ))
+}
+
 async fn generate(
     reader: &LibraryReader,
     s: &Snapshot,
@@ -338,14 +388,19 @@ async fn generate(
             request.schema = Some(
                 json!({"type":"object","properties":{"steps":{"type":"array","items":{"type":"string"}}},"required":["steps"],"additionalProperties":false}),
             );
-            let reply = interactive::call(
-                &reader.db,
-                &reader.root,
-                request,
-                CancellationToken::new(),
-                None,
-            )
-            .await?;
+            let reply = match replay_repair(reader, s, input)? {
+                Some(saved) => saved,
+                None => {
+                    interactive::call(
+                        &reader.db,
+                        &reader.root,
+                        request,
+                        CancellationToken::new(),
+                        None,
+                    )
+                    .await?
+                }
+            };
             target["mermaid_code"] = json!(visualization::generated_mermaid(
                 reply["text"].as_str().unwrap_or_default()
             )?);
@@ -389,6 +444,16 @@ async fn handle(
     if action == "visualizations" {
         return plan(reader, paper);
     }
+    // Only an explicit execution token can select the paid image workflow.
+    let image_input = if action == "paperbanana" {
+        let input = body(req).await?;
+        if input.get("run_token").is_none() {
+            return cover::generate(reader, paper, input).await;
+        }
+        Some(input)
+    } else {
+        None
+    };
     let s = snapshot(reader, paper)?.ok_or_else(missing)?;
     if action == "mermaid" {
         let mut diagram = item(&s.plan, 1).cloned().ok_or_else(missing)?;
@@ -402,7 +467,9 @@ async fn handle(
     if !s.settled {
         return Err(stale());
     }
-    let input = if action == "regenerate" {
+    let input = if let Some(input) = image_input {
+        input
+    } else if action == "regenerate" {
         query(req)?
     } else {
         body(req).await?

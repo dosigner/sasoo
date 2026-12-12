@@ -48,9 +48,38 @@ fn process_may_be_alive(pid: u32) -> Result<bool> {
     Err(SasooError::Io(error))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn process_may_be_alive(pid: u32) -> Result<bool> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT},
+        System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
+    };
+    if pid == 0 {
+        return Err(SasooError::Conflict(
+            "Previous worker PID is invalid".into(),
+        ));
+    }
+    // Request wait access only. A reused PID or denied access must block ownership transfer.
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            return Ok(false);
+        }
+        return Err(SasooError::Io(error));
+    }
+    // The handle belongs to this function and stays valid until CloseHandle.
+    let result = match unsafe { WaitForSingleObject(handle, 0) } {
+        WAIT_OBJECT_0 => Ok(false),
+        WAIT_TIMEOUT => Ok(true),
+        _ => Err(SasooError::Io(std::io::Error::last_os_error())),
+    };
+    unsafe { CloseHandle(handle) };
+    result
+}
+
+#[cfg(not(any(unix, windows)))]
 fn process_may_be_alive(_pid: u32) -> Result<bool> {
-    // shortcut: prior worker recovery is blocked until this platform has a process identity check.
     Ok(true)
 }
 
