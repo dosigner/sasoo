@@ -9,10 +9,11 @@ use crate::{
     },
     error::Result,
     providers::{
+        gemini::HYDROGEN,
         transport::BoxFuture,
         types::{InputPart, NewRequestSpec, ProviderInput},
     },
-    types::Json,
+    types::{Json, ProviderId},
 };
 use serde_json::json;
 use stage::{
@@ -23,6 +24,7 @@ use stage::{
 
 pub const UNFINISHED: &str = "응답이 완료되지 않았습니다";
 pub const SALVAGED_NOTE: &str = "잘린 응답에서 복구한 일부 결과입니다.";
+const HYDROGEN_SCREENING_MAX_OUTPUT_TOKENS: u32 = 4_000;
 
 pub fn screening_prompt(screening_input: &str) -> String {
     format!(
@@ -77,7 +79,13 @@ impl PhaseExecutor for ScreeningExecutor {
         _input: &'a StageInput,
     ) -> BoxFuture<'a, Result<StageOutput>> {
         Box::pin(async move {
-            let choice = choice(ctx, "screening")?;
+            let mut choice = choice(ctx, "screening")?;
+            let max_output_tokens = (choice.provider == ProviderId::Gemini
+                && choice.model == HYDROGEN)
+                .then_some(HYDROGEN_SCREENING_MAX_OUTPUT_TOKENS);
+            if max_output_tokens.is_some() {
+                choice.effort = Some("low".into());
+            }
             let prompt = screening_prompt(&self.screening_input);
             let cache_key = String::from_utf8(phase_cache_key(&CacheInput {
                 model: choice.model.clone(),
@@ -85,7 +93,7 @@ impl PhaseExecutor for ScreeningExecutor {
                 system_instruction: String::new(),
                 prompt: prompt.clone(),
                 source_signature: String::new(),
-                max_output_tokens: None,
+                max_output_tokens: max_output_tokens.map(u64::from),
             })?)
             .unwrap_or_default();
             let spec = NewRequestSpec {
@@ -101,7 +109,7 @@ impl PhaseExecutor for ScreeningExecutor {
                 effort: choice.effort.clone(),
                 previous_id: None,
                 store: false,
-                max_output_tokens: None,
+                max_output_tokens,
                 service_tier: None,
                 source_identity: None,
             };
