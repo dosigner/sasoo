@@ -106,17 +106,11 @@ fn snapshot(reader: &LibraryReader, paper: PaperId) -> Result<Option<Snapshot>> 
     if !completed && !inherited {
         return Ok(None);
     }
+    // The analysis snapshot already includes edits for this run. Do not
+    // manufacture diagrams for a skipped or missing visualization stage.
     if !plan.is_object() {
-        if !settled || !completed {
-            return Ok(None);
-        }
-        plan = local_plan(&source).unwrap_or_else(|_| json!({"items":[],"total_count":0}));
+        return Ok(None);
     }
-    let key = token.clone();
-    let mut plan = reader.db.blocking_call(move |conn| {
-        apply_edits(conn, paper, &key, &mut plan)?;
-        Ok(plan)
-    })?;
     plan["paper_id"] = json!(paper.0);
     plan["run_token"] = json!(token);
     plan["model_used"] = json!("system");
@@ -220,6 +214,16 @@ fn persist(conn: &mut Connection, s: &Snapshot, edited: &Value) -> Result<()> {
         params![s.paper.0, s.token, id, edited.to_string()],
     )
     .map_err(db_sql_error)?;
+    // Persist the list/filter status atomically with the edit. A retry stays
+    // partial until it has a full completion manifest of its own.
+    if edited["tool"] == "html" {
+        tx.execute("UPDATE papers SET status=CASE
+            WHEN EXISTS(SELECT 1 FROM runtime_visual_edits WHERE paper_id=?1 AND run_token=?2
+                AND json_extract(item,'$.execution_check.status')='failed') THEN 'error'
+            WHEN EXISTS(SELECT 1 FROM runtime_executions WHERE execution_id=?3 AND state='completed')
+                THEN 'completed' ELSE 'partial' END WHERE id=?1",
+            params![s.paper.0,s.token,s.execution]).map_err(db_sql_error)?;
+    }
     tx.commit().map_err(db_sql_error)
 }
 
@@ -391,9 +395,14 @@ async fn generate(
                 if results["status"]["execution_id"] != s.execution {
                     return Err(stale());
                 }
-                return item(&results["current_results"]["visualization"], id)
+                let mut original = item(&results["current_results"]["visualization"], id)
                     .cloned()
-                    .ok_or_else(missing);
+                    .ok_or_else(missing)?;
+                original
+                    .as_object_mut()
+                    .ok_or_else(missing)?
+                    .remove("execution_check");
+                return Ok(original);
             }
             item(&local_plan(&s.source)?, id)
                 .cloned()

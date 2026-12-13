@@ -3,7 +3,7 @@ use crate::{
     analysis::{
         completion::validate_analysis_core,
         config::{ConfigInput, resolve_config},
-        core_inputs::verify_core_inputs,
+        core_inputs::verify_core_inputs_with_authors,
         graph::{AnalysisPhase, InputCoverage, StageOutput},
         visual::VisualSnapshot,
     },
@@ -134,6 +134,17 @@ impl AnalysisPublisher {
             root,
             owner_id,
             worker_instance_id,
+        })
+    }
+
+    pub(crate) fn paper_authors(&self, paper: crate::types::PaperId) -> Result<String> {
+        self.db.blocking_call(move |conn| {
+            conn.query_row(
+                "SELECT COALESCE(authors,'') FROM papers WHERE id=?1",
+                [paper.0],
+                |row| row.get(0),
+            )
+            .map_err(db_sql_error)
         })
     }
 
@@ -687,18 +698,22 @@ impl AnalysisPublisher {
             );
         }
         validate_analysis_core(&outputs)?;
-        verify_core_inputs(
+        verify_core_inputs_with_authors(
             &full_text,
             &config,
             &visual,
             validation.is_none().then_some(snapshot_sha),
             &source_hash,
             &stage_inputs,
+            &self.paper_authors(scope.paper_id)?,
         )?;
-        let paper_status = if outputs.contains_key(&AnalysisPhase::Visualization) {
+        // Only a verified screening skip or review may omit synthesis and diagrams.
+        let paper_status = if outputs.contains_key(&AnalysisPhase::Visualization)
+            || !outputs.contains_key(&AnalysisPhase::Synthesis)
+        {
             "completed"
         } else {
-            "partial"
+            "error"
         };
         let manifest_version = VersionId(Uuid::new_v4());
         let manifest_relative = format!("results/{}.json", manifest_version.0);

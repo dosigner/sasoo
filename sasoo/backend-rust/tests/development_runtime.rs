@@ -547,6 +547,20 @@ async fn development_upload_completes_and_survives_normal_restart() {
     assert_eq!(checked["execution_check"]["issues"][0], "blank frame");
     assert_eq!(checked.get("image_url"), Some(&Value::Null));
     assert_eq!(checked.get("cost_usd"), Some(&Value::Null));
+    let (_, failed) = request(http.get(format!("{base}{api}/results"))).await;
+    assert_eq!(failed["status"]["overall_status"], "error");
+    assert_eq!(
+        failed["status"]["completion_checks"][6]["status"],
+        "partial"
+    );
+    assert_eq!(failed["status"]["progress_pct"], 87.5);
+    assert_eq!(
+        failed["current_results"]["visualization"]["items"][2]["execution_check"]["status"],
+        "failed"
+    );
+    let (_, filtered) = request(http.get(format!("{base}/api/papers?status=error"))).await;
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["completed_count"], 0);
     check["html_sha256"] = json!("0".repeat(64));
     assert_eq!(
         request(http.post(&check_url).json(&check)).await.0,
@@ -562,6 +576,10 @@ async fn development_upload_completes_and_survives_normal_restart() {
     let (status, restored) = request(http.post(format!("{regen}?run_token={execution}"))).await;
     assert_eq!(status, StatusCode::OK, "{restored}");
     assert_eq!(&restored, explorer);
+    let (_, recovered) = request(http.get(format!("{base}{api}/status"))).await;
+    assert_eq!(recovered["overall_status"], "partial");
+    assert_eq!(recovered["completion_checks"][6]["status"], "completed");
+    assert_eq!(recovered["progress_pct"], 99.0);
     for url in ["visualizations/1/regenerate", "visualizations/2/regenerate"] {
         let (status, result) =
             request(http.post(format!("{base}{api}/{url}?run_token={execution}"))).await;

@@ -21,6 +21,33 @@ pub fn verify_core_inputs(
     source_hash: &str,
     stages: &HashMap<AnalysisPhase, (VersionId, Json, String)>,
 ) -> Result<()> {
+    verify_core_inputs_with_authors(
+        full_text,
+        config,
+        visual,
+        visual_sha256,
+        source_hash,
+        stages,
+        "",
+    )
+}
+
+pub(super) fn bind_authors(input: &mut Json, phase: AnalysisPhase, authors: &str) {
+    // Keep old input hashes for documents without authors.
+    if phase == AnalysisPhase::Citation && !authors.is_empty() {
+        input["paper_authors_sha256"] = json!(format!("{:x}", Sha256::digest(authors.as_bytes())));
+    }
+}
+
+pub(crate) fn verify_core_inputs_with_authors(
+    full_text: &str,
+    config: &ConfigSnapshot,
+    visual: &VisualSnapshot,
+    visual_sha256: Option<Hash256>,
+    source_hash: &str,
+    stages: &HashMap<AnalysisPhase, (VersionId, Json, String)>,
+    authors: &str,
+) -> Result<()> {
     use AnalysisPhase::*;
     let invalid = || SasooError::Incomplete("Stage input identity differs".into());
     let frozen = config.snapshot();
@@ -136,12 +163,13 @@ pub fn verify_core_inputs(
         } else {
             &prior
         };
-        let input = json!({
+        let mut input = json!({
             "phase": phase_name(phase), "doc": doc,
             "config_sha256": config.sha256(), "prior": inputs,
             "visual": visual_input, "visual_fixture_sha256": visual_sha256,
             "single_attempt": single_attempt,
         });
+        bind_authors(&mut input, phase, authors);
         let bytes = serde_json::to_vec(&input).map_err(|_| invalid())?;
         let actual = Sha256::digest(bytes)
             .iter()

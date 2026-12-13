@@ -294,7 +294,6 @@ pub fn python_decimal_str(text: &str) -> Result<String> {
 
 /// Use the two rates saved at dispatch, matching the live permit calculation.
 /// Never substitute a current model rate or the reservation for a missing price.
-#[cfg(feature = "pdf-xberg-native")]
 pub(crate) fn frozen_request_estimate(spec: &Value, usage: &KnownUsage) -> Option<Decimal> {
     validate_usage(usage).ok()?;
     let component = |name: &str, tokens: u64| {

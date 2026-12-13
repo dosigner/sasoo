@@ -605,6 +605,15 @@ fn completed_analysis_core_atomically_promotes_valid_article_and_review_only() {
             latest(&db, "analysis/visualization"),
             Some(old_visualization.0.to_string())
         );
+        let status: String = db
+            .blocking_call(|c| {
+                Ok(
+                    c.query_row("SELECT status FROM papers WHERE id=1", [], |r| r.get(0))
+                        .unwrap(),
+                )
+            })
+            .unwrap();
+        assert_eq!(status, if review { "completed" } else { "error" });
         let expected = if review {
             "analysis/review_map"
         } else {
@@ -865,4 +874,20 @@ fn completed_core_rechecks_metadata_and_file_stamps_after_waiting_for_db_lock() 
             Ok(())
         }).unwrap();
     }
+}
+
+#[test]
+fn changed_paper_authors_reject_an_old_citation_checkpoint() {
+    let (dir, db, publisher, scope) = fixture();
+    let versions = complete_core(&dir, &db, &publisher, &scope, false);
+    db.blocking_call(|conn| {
+        conn.execute("UPDATE papers SET authors='New Author' WHERE id=1", [])
+            .unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert!(
+        matches!(publisher.finish_completed(&scope, &versions),Err(SasooError::Incomplete(reason)) if reason.contains("input identity"))
+    );
+    assert_eq!(latest(&db, "analysis/citation"), None);
 }
