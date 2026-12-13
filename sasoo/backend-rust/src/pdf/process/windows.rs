@@ -268,7 +268,8 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
             null(),
             null(),
             1,
-            EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            // A hidden console still needs a console host. The PDF worker only uses pipes.
+            EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT,
             environment.as_ptr().cast(),
             cwd.as_ptr(),
             &start.StartupInfo,
