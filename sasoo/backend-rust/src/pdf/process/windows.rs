@@ -15,28 +15,20 @@ use std::{
 use uuid::Uuid;
 use windows_sys::Win32::{
     Foundation::{
-        GENERIC_ALL, HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation, WAIT_OBJECT_0,
-        WAIT_TIMEOUT,
+        HANDLE_FLAG_INHERIT, LocalFree, SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
     },
     Globalization::lstrlenW,
     Security::{
-        Authorization::{
-            ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            SDDL_REVISION_1,
-        },
-        FreeSid, GetTokenInformation,
-        Isolation::*,
-        PSID, SECURITY_ATTRIBUTES, SECURITY_CAPABILITIES, TOKEN_QUERY, TOKEN_USER, TokenUser,
+        Authorization::ConvertSidToStringSidW, FreeSid, Isolation::*, PSID, SECURITY_CAPABILITIES,
     },
     System::{
-        Com::CoTaskMemFree, StationsAndDesktops::*, Threading::*,
+        Com::CoTaskMemFree, Threading::*,
         WindowsProgramming::PROCESS_CREATION_CHILD_PROCESS_RESTRICTED,
     },
     UI::Shell::{
         FOLDERID_LocalAppData, FOLDERID_Profile, FOLDERID_RoamingAppData, FOLDERID_Windows,
         SHGetKnownFolderPath,
     },
-    UI::WindowsAndMessaging::CWF_CREATE_ONLY,
 };
 
 fn wide(value: impl AsRef<OsStr>) -> Vec<u16> {
@@ -151,149 +143,12 @@ impl Drop for Attributes {
     }
 }
 
-fn sid_string(sid: PSID) -> io::Result<String> {
-    let mut text = null_mut();
-    unsafe {
-        checked(ConvertSidToStringSidW(sid, &mut text))?;
-        let result =
-            String::from_utf16_lossy(std::slice::from_raw_parts(text, lstrlenW(text) as usize));
-        LocalFree(text.cast());
-        Ok(result)
-    }
-}
-
-fn user_sid() -> io::Result<String> {
-    let mut handle = null_mut();
-    unsafe {
-        checked(OpenProcessToken(
-            GetCurrentProcess(),
-            TOKEN_QUERY,
-            &mut handle,
-        ))?;
-        let token = OwnedHandle::from_raw_handle(handle);
-        let mut size = 0;
-        GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut size);
-        if (size as usize) < size_of::<TOKEN_USER>() {
-            return Err(io::Error::last_os_error());
-        }
-        let mut words = vec![0usize; (size as usize).div_ceil(size_of::<usize>())];
-        checked(GetTokenInformation(
-            token.as_raw_handle(),
-            TokenUser,
-            words.as_mut_ptr().cast(),
-            size,
-            &mut size,
-        ))?;
-        sid_string((*words.as_ptr().cast::<TOKEN_USER>()).User.Sid)
-    }
-}
-
-struct Descriptor(*mut std::ffi::c_void);
-impl Drop for Descriptor {
-    fn drop(&mut self) {
-        unsafe {
-            LocalFree(self.0);
-        }
-    }
-}
-
-struct Desktop {
-    station: HWINSTA,
-    desk: HDESK,
-    path: Vec<u16>,
-}
-impl Drop for Desktop {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.desk.is_null() {
-                CloseDesktop(self.desk);
-            }
-            CloseWindowStation(self.station);
-        }
-    }
-}
-
-impl Desktop {
-    fn create(profile: &Profile) -> io::Result<Self> {
-        // Service window stations do not let low-integrity USER32 initialize.
-        // Grant access only on new private objects, never on the user's desktop.
-        let user = user_sid()?;
-        let package = sid_string(profile.sid)?;
-        let sddl = wide(format!(
-            "D:P(A;;GA;;;SY)(A;;GA;;;{user})(A;;GA;;;RC)(A;;GA;;;{package})S:(ML;;NW;;;LW)"
-        ));
-        let name = format!("SasooPdf{}", Uuid::new_v4().simple());
-        let station_name = wide(&name);
-        let desk_name = wide("Default");
-        let mut descriptor = Descriptor(null_mut());
-        unsafe {
-            checked(ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                SDDL_REVISION_1,
-                &mut descriptor.0,
-                null_mut(),
-            ))
-            .map_err(|e| io::Error::other(format!("PDF desktop descriptor: {e}")))?;
-            let attributes = SECURITY_ATTRIBUTES {
-                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: descriptor.0,
-                bInheritHandle: 0,
-            };
-            let station = CreateWindowStationW(
-                station_name.as_ptr(),
-                CWF_CREATE_ONLY,
-                GENERIC_ALL,
-                &attributes,
-            );
-            if station.is_null() {
-                return Err(io::Error::other(format!(
-                    "CreateWindowStationW: {}",
-                    io::Error::last_os_error()
-                )));
-            }
-            let mut desktop = Self {
-                station,
-                desk: null_mut(),
-                path: wide(format!("{name}\\Default")),
-            };
-            // CreateDesktopW uses a process-wide setting. Serialize the switch
-            // and restore the original station even when creation fails.
-            static SWITCH: std::sync::Mutex<()> = std::sync::Mutex::new(());
-            let _guard = SWITCH
-                .lock()
-                .map_err(|_| io::Error::other("PDF desktop lock poisoned"))?;
-            let original = GetProcessWindowStation();
-            if original.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            checked(SetProcessWindowStation(station))
-                .map_err(|e| io::Error::other(format!("SetProcessWindowStation: {e}")))?;
-            desktop.desk = CreateDesktopW(
-                desk_name.as_ptr(),
-                null(),
-                null(),
-                0,
-                GENERIC_ALL,
-                &attributes,
-            );
-            let error = io::Error::last_os_error();
-            checked(SetProcessWindowStation(original))
-                .map_err(|e| io::Error::other(format!("Restore window station: {e}")))?;
-            if desktop.desk.is_null() {
-                return Err(io::Error::other(format!("CreateDesktopW: {error}")));
-            }
-            Ok(desktop)
-        }
-    }
-}
-
 pub(super) struct Child {
     process: OwnedHandle,
     pid: u32,
     pub(super) stdin: Option<io::PipeWriter>,
     pub(super) directory: PathBuf,
     // Retain the output files until the parent has verified their contents.
-    _desktop: Desktop,
     _profile: Profile,
 }
 
@@ -382,7 +237,6 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
     let mut attrs = Attributes::new()
         .map_err(|e| io::Error::other(format!("InitializeProcThreadAttributeList: {e}")))?;
     let mut info = PROCESS_INFORMATION::default();
-    let mut desktop = Desktop::create(&profile)?;
     // All attributes and handles remain live through CreateProcessW. Only the
     // read end of the lease pipe and the output sink are inherited.
     unsafe {
@@ -399,7 +253,6 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
         let start = STARTUPINFOEXW {
             StartupInfo: STARTUPINFOW {
                 cb: size_of::<STARTUPINFOEXW>() as u32,
-                lpDesktop: desktop.path.as_mut_ptr(),
                 dwFlags: STARTF_USESTDHANDLES,
                 hStdInput: handles[0],
                 hStdOutput: handles[1],
@@ -429,7 +282,6 @@ pub(super) fn spawn(executable: &Path, input: &[u8], args: &str) -> io::Result<C
             pid: info.dwProcessId,
             stdin: Some(writer),
             directory,
-            _desktop: desktop,
             _profile: profile,
         })
     }
