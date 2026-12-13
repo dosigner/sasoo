@@ -187,3 +187,21 @@ fn recipe_does_not_verify_excerpts_that_cut_a_quantity() {
         );
     }
 }
+
+#[test]
+fn citation_source_repetition_is_distinct_from_generated_repetition() {
+    let repeated = "Repeated ".repeat(180);
+    let mut result = json!({
+        "total_references":1,"top_cited":[{"cite_contexts":[{"sentence":repeated}]}],
+        "citation_distribution":{},"summary":"Local paper","interpretation_status":"completed"
+    });
+    assert_eq!(
+        validate_stage(AnalysisPhase::Citation, &row(result.clone())),
+        StageVerdict::Valid
+    );
+    result["top_cited"][0]["why_cited"] = json!(repeated);
+    assert!(matches!(
+        validate_stage(AnalysisPhase::Citation, &row(result)),
+        StageVerdict::Invalid { .. }
+    ));
+}

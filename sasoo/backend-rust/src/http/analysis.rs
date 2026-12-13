@@ -229,7 +229,7 @@ impl AnalysisService {
     }
 
     fn snapshot(&self, paper: PaperId) -> Result<(Value, BTreeMap<String, Value>)> {
-        let (state, execution, attempt, generation, versions, manifest, ledger_has_requests, rerun, imported) = self.db.blocking_call(move |conn| {
+        let (state, execution, attempt, generation, versions, manifest, ledger_usage, rerun, imported) = self.db.blocking_call(move |conn| {
             let tx = conn.transaction().map_err(db_sql_error)?;
             let paper_state: String = tx.query_row("SELECT status FROM papers WHERE id=?1", [paper.0], |r| r.get(0))
                 .optional().map_err(db_sql_error)?
@@ -265,9 +265,10 @@ impl AnalysisService {
                     versions.push((format!("current/{key}"),id,metadata,Some(execution_id.clone()),created));
                 }
             }
-            let ledger_has_requests: bool = if let Some((_, execution_id, _, _)) = &current {
-                tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE paper_id=?1 AND execution_id=?2)", rusqlite::params![paper.0,execution_id], |r| r.get(0)).map_err(db_sql_error)?
-            } else { false };
+            let ledger_usage = match &current {
+                Some((_, id, _, _)) => super::execution_usage::read(&tx, paper, id)?,
+                None => super::execution_usage::Usage::Stages,
+            };
             let manifest = if let Some((state, execution_id, Some(attempt_id), generation)) = &current {
                 if state == "completed" {
                     let mut stmt = tx.prepare("SELECT version_id,metadata_json FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND resource_key='analysis/core_completion' AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?4 AND json_extract(metadata_json,'$.publication')='completion_manifest'").map_err(db_sql_error)?;
@@ -297,7 +298,7 @@ impl AnalysisService {
             }
             tx.commit().map_err(db_sql_error)?;
             let (state, execution, attempt, generation) = current.map(|(state, id, attempt, generation)| (state, Some(id), attempt, Some(generation))).unwrap_or((paper_state, None, None, None));
-            Ok((state, execution, attempt, generation, versions, manifest, ledger_has_requests, rerun, imported))
+            Ok((state, execution, attempt, generation, versions, manifest, ledger_usage, rerun, imported))
         })?;
         let mut rows = BTreeMap::new();
         let mut verdicts = BTreeMap::new();
@@ -467,8 +468,35 @@ impl AnalysisService {
         {
             verdicts.insert("review_map".into(), "skipped");
         }
-        if core_completed && verdicts.get("visualization") != Some(&"completed") {
-            verdicts.insert("visualization".into(), "unsupported");
+        // Validate the immutable manifest first. HTML checks belong to the version
+        // that supplied the diagram, including a reused version after a stage retry.
+        #[cfg(feature = "pdf-xberg-native")]
+        if verdicts.get("visualization") == Some(&"completed")
+            && let Some(token) = visualization_execution_id
+                .clone()
+                .or_else(|| execution.clone())
+            && let Some(row) = rows.get_mut("current/visualization")
+        {
+            let mut plan = crate::analysis::stage::parse_summary_json(
+                row["result"].as_str().unwrap_or_default(),
+            )
+            .map_err(|_| SasooError::Incomplete("Invalid visualization plan".into()))?;
+            let plan = self.db.blocking_call(move |conn| {
+                super::visuals::apply_edits(conn, paper, &token, &mut plan)?;
+                Ok(plan)
+            })?;
+            if plan["items"].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["execution_check"]["status"] == "failed")
+            }) {
+                verdicts.insert("visualization".into(), "partial");
+            }
+            row["result"] = Value::String(plan.to_string());
+            if state == "completed" || visualization_execution_id.is_some() {
+                let edited = row.clone();
+                rows.insert("visualization".into(), edited);
+            }
         }
         let definitions: [(&str, &[&str]); 8] = [
             ("스크리닝", &["domain", "summary", "key_topics"]),
@@ -518,9 +546,9 @@ impl AnalysisService {
             let reason = match status {
                 "completed" => "필수 산출물과 저장 형식을 확인했습니다.",
                 "skipped" => "이번 실행 대상이 아닙니다.",
+                "partial" if *phase == "visualization" => "시각화가 끝나지 않았거나 실행 검증에 실패했습니다.",
                 "partial" => "산출물이 일부만 준비됐습니다.",
                 "error" => "산출물 생성에 실패했습니다.",
-                "unsupported" => "이 실행 범위에서는 시각화 생성을 지원하지 않습니다.",
                 _ => "저장된 산출물이 없습니다.",
             };
             json!({"stage":phase,"label":label,"status":status,"reason":reason,"required":required,"result_id":null})
@@ -530,31 +558,26 @@ impl AnalysisService {
             .filter(|c| matches!(c["status"].as_str(), Some("completed" | "skipped")))
             .count();
         let mut phases = Vec::new();
-        let (mut tin, mut tout, mut cost) = (0i64, 0i64, 0f64);
-        // shortcut: request costs cannot be matched to stage rows yet; add request-level reconciliation.
-        let mut usage_unknown = ledger_has_requests;
+        let mut stages = Some((0i64, 0i64, 0f64));
         for phase in CHECK_PHASES {
             if rerun.as_ref().is_some_and(|plan| plan.stage != phase) {
                 continue;
             }
             if let Some(r) = rows.get(&format!("current/{phase}")) {
-                if r.get("usage_complete").and_then(Value::as_bool) == Some(false) {
-                    usage_unknown = true;
-                }
-                match r.get("tokens_in").and_then(Value::as_i64) {
-                    Some(value) => tin += value,
-                    None => usage_unknown = true,
-                }
-                match r.get("tokens_out").and_then(Value::as_i64) {
-                    Some(value) => tout += value,
-                    None => usage_unknown = true,
-                }
-                match r.get("cost_usd").and_then(Value::as_f64) {
-                    Some(value) => cost += value,
-                    None => usage_unknown = true,
-                }
+                stages = stages.and_then(|(input, output, cost)| {
+                    if r["usage_complete"] == false {
+                        return None;
+                    }
+                    let i = r["tokens_in"].as_i64().filter(|n| *n >= 0)?;
+                    let o = r["tokens_out"].as_i64().filter(|n| *n >= 0)?;
+                    let cost = cost + r["cost_usd"].as_f64().filter(|n| *n >= 0.)?;
+                    Some((input.checked_add(i)?, output.checked_add(o)?, cost))
+                });
             }
         }
+        let totals = ledger_usage.reconcile(stages);
+        let usage_unknown = totals.is_none();
+        let (tin, tout, cost) = totals.unwrap_or_default();
         for phase in PHASES {
             let row = rows.get(&format!("current/{phase}"));
             let status = verdicts.get(phase).copied().unwrap_or("pending");
@@ -564,7 +587,8 @@ impl AnalysisService {
             "claimed" | "running" | "cancelling" => "running",
             "queued" => "running",
             "completed" if settled == CHECK_PHASES.len() => "completed",
-            "completed" => "partial",
+            "completed" => "error",
+            "partial" if verdicts.get("visualization") == Some(&"partial") => "error",
             "failed" | "error" => "error",
             "cancelled" => "cancelled",
             "partial" => "partial",

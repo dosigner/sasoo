@@ -33,6 +33,81 @@ pub(crate) struct Metadata {
     pub domain: String,
 }
 
+// Require affiliation marks or a name list just before the abstract. Avoid a
+// title, abstract, or an unlabelled column of affiliations as a list of people.
+fn numbered_byline(header: &str) -> Option<String> {
+    static NAME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\p{Lu}[\p{L}\p{M}.'’-]*(?:\s+\p{Lu}[\p{L}\p{M}.'’-]*){1,4}$").unwrap()
+    });
+    static AND: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(?:\s*,\s*|\s+)and\s+").unwrap());
+    static MARK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[0-9]{1,2}(?:,[0-9*∗†‡]+)*$").unwrap());
+    static COMBINED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[*∗†‡],(\d{1,2})\b").unwrap());
+    static NON_NAME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(section|figure|table|university|institute|department|college|laboratory|research|school|chapter|keywords|introduction|conclusion)\b").unwrap()
+    });
+    let lines: Vec<_> = header
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .take(20)
+        .collect();
+    for start in 1..lines.len().min(8) {
+        if lines[start - 1]
+            .to_ascii_lowercase()
+            .starts_with("abstract")
+        {
+            break;
+        }
+        if lines[start - 1].ends_with(',') || !lines[start].contains(',') {
+            continue;
+        }
+        let mut end = start;
+        while end + 1 < lines.len() && (lines[end].ends_with(',') || lines[end] == "and") {
+            end += 1;
+        }
+        let Some(next) = lines.get(end + 1) else {
+            continue;
+        };
+        let byline = lines[start..=end].join(" ");
+        let byline = byline.strip_prefix("1 ").unwrap_or(&byline);
+        if byline.len() > 2048 || NON_NAME.is_match(byline) {
+            continue;
+        }
+        let combined = COMBINED.replace_all(byline, "$1");
+        let separated = AND.replace_all(&combined, ", ");
+        let parts: Vec<_> = separated.split(',').map(str::trim).collect();
+        if parts.len() < 2 || parts.iter().any(|part| part.is_empty()) {
+            continue;
+        }
+        let marks: Vec<_> = lines[start - 1].split_whitespace().collect();
+        let detached = marks.len() == parts.len() && marks.iter().all(|mark| MARK.is_match(mark));
+        let near_abstract = next.to_ascii_lowercase().starts_with("abstract")
+            && parts.len() >= 3
+            && AND.is_match(byline);
+        let affiliation =
+            next.starts_with('1') || next.contains('@') || byline.contains(['*', '∗', '†', '‡']);
+        if !near_abstract && !affiliation {
+            continue;
+        }
+        let mut names = Vec::new();
+        for part in &parts {
+            let name = part
+                .trim_end_matches(|c: char| c.is_ascii_digit() || "*∗†‡".contains(c))
+                .trim_end();
+            if !(detached || near_abstract || name != *part) || !NAME.is_match(name) {
+                break;
+            }
+            names.push(name);
+        }
+        if names.len() == parts.len() {
+            return Some(names.join(", "));
+        }
+    }
+    None
+}
+
 pub(super) fn metadata(pdf: &PdfDocument, first: &str) -> Metadata {
     let info = pdf
         .trailer()
@@ -66,16 +141,31 @@ pub(super) fn metadata(pdf: &PdfDocument, first: &str) -> Metadata {
                 && !first_line.contains("10."))
             .then(|| first_line.to_owned())
         });
-    let authors = field("Author").or_else(|| {
-        lines.take(5).find_map(|line| {
-            ["Authors:", "Author:", "By "]
+    // Document Info has priority. XMP dc:creator is a list, not the PDF producer.
+    let authors = field("Author")
+        .filter(|s| s.chars().any(char::is_alphabetic))
+        .or_else(|| {
+            let xmp = xberg_native_pdf::extractors::XmpExtractor::extract(pdf).ok()??;
+            let names = xmp
+                .dc_creator
                 .iter()
-                .find_map(|prefix| line.strip_prefix(prefix))
-                .map(str::trim)
-                .filter(|s| !s.is_empty() && s.len() <= 512)
-                .map(str::to_owned)
+                .map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|s| s.chars().any(char::is_alphabetic) && !s.chars().any(char::is_control))
+                .collect::<Vec<_>>()
+                .join(", ");
+            (!names.is_empty() && names.len() <= 2048).then_some(names)
         })
-    });
+        .or_else(|| {
+            lines.take(5).find_map(|line| {
+                ["Authors:", "Author:", "By "]
+                    .iter()
+                    .find_map(|prefix| line.strip_prefix(prefix))
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && s.len() <= 512)
+                    .map(str::to_owned)
+            })
+        })
+        .or_else(|| numbered_byline(&header));
     static DOI: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b10\.[0-9]{4,9}/[-._;()/:a-z0-9]+").unwrap());
     let doi = field("DOI")
@@ -289,5 +379,106 @@ pub(super) fn extract_images(
             digest: super::artifacts::hash(&bytes),
             encoded: STANDARD.encode(&bytes),
         });
+    }
+}
+
+#[cfg(test)]
+mod author_tests {
+    use super::*;
+
+    fn document(author: &str, entries: &str) -> PdfDocument {
+        let xmp = format!(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq>{entries}</rdf:Seq></dc:creator><xmp:CreatorTool xmlns:xmp="http://ns.adobe.com/xap/1.0/">Printer</xmp:CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>"#
+        );
+        let mut bytes = String::from("%PDF-1.7\n");
+        let mut xref = String::from("xref\n0 5\n0000000000 65535 f \n");
+        for (i, obj) in [
+            "<< /Type /Catalog /Pages 2 0 R /Metadata 3 0 R >>".to_string(),
+            "<< /Type /Pages /Count 0 /Kids [] >>".to_string(),
+            format!(
+                "<< /Type /Metadata /Subtype /XML /Length {} >>\nstream\n{xmp}\nendstream",
+                xmp.len()
+            ),
+            format!("<< /Author ({author}) >>"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            xref.push_str(&format!("{:010} 00000 n \n", bytes.len()));
+            bytes.push_str(&format!("{} 0 obj\n{obj}\nendobj\n", i + 1));
+        }
+        bytes.push_str(&format!(
+            "{xref}trailer\n<< /Size 5 /Root 1 0 R /Info 4 0 R >>\nstartxref\n{}\n%%EOF\n",
+            bytes.len()
+        ));
+        PdfDocument::from_bytes(bytes.into_bytes()).unwrap()
+    }
+
+    #[test]
+    fn creator_sequence_fills_missing_author_but_not_creator_tool() {
+        let entries = "<rdf:li>A. Tester</rdf:li><rdf:li>Kim Example</rdf:li>";
+        assert_eq!(
+            metadata(&document("", entries), "").authors.as_deref(),
+            Some("A. Tester, Kim Example")
+        );
+        assert_eq!(
+            metadata(&document("Explicit Author", entries), "")
+                .authors
+                .as_deref(),
+            Some("Explicit Author")
+        );
+        assert!(metadata(&document("", ""), "").authors.is_none());
+    }
+
+    #[test]
+    fn numbered_byline_requires_names_and_affiliation_evidence() {
+        let doc = document("", "");
+        for header in [
+            "Sample Title
+Ari Tester1, Bo Example2 and Cam Writer3
+{1x,2y,3z}@example.org",
+            "Sample Title
+1,* 1,2,† 2
+Ari Tester , Bo Example , AND Cam Writer
+1University of Testing
+2Research Lab",
+        ] {
+            assert_eq!(
+                metadata(&doc, header).authors.as_deref(),
+                Some("Ari Tester, Bo Example, Cam Writer")
+            );
+        }
+        for header in [
+            "Title
+Phase One1, Phase Two2",
+            "Title
+University of Testing, Example Lab
+1Research Lab",
+            "Title
+Abstract
+Ari Tester1, Bo Example2
+1Institute",
+        ] {
+            assert!(metadata(&doc, header).authors.is_none());
+        }
+    }
+
+    #[test]
+    fn first_page_handles_mixed_markers_and_wrapped_lists() {
+        for line in [
+            "Ari Tester∗,1, Bo Example2, Cam Writer1",
+            "Ari Tester, Bo Example, and Cam Writer",
+            "1 Ari Tester∗, Bo Example†,\nCam Writer∗",
+        ] {
+            let header = format!("Methods and Results\n{line}\nAbstract—Methods");
+            assert_eq!(
+                numbered_byline(&header).as_deref(),
+                Some("Ari Tester, Bo Example, Cam Writer")
+            );
+        }
+        assert!(
+            numbered_byline("Title\nSection One, Section Two, and Section Three\nAbstract")
+                .is_none()
+        );
     }
 }

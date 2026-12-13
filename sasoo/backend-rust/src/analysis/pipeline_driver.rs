@@ -115,6 +115,7 @@ pub struct RealDriver {
     pub ctx: RunContext,
     gateway: Arc<dyn ProviderGateway>,
     publisher: AnalysisPublisher,
+    paper_authors: String,
     full_text: String,
     doc: Json,
     visual: VisualSnapshot,
@@ -159,7 +160,9 @@ impl RealDriver {
         validate_chain_providers(&config.provider_roles, mixed_allowed(config))?;
         let doc = build_document_context_from_text(&full_text, None, "synthetic-text");
         let text_hash = Sha256::digest(full_text.as_bytes()).into();
+        let paper_authors = publisher.paper_authors(ctx.scope.paper_id)?;
         Ok(Self {
+            paper_authors,
             ctx,
             gateway,
             publisher,
@@ -392,7 +395,7 @@ impl RealDriver {
                 sections: Sections::from_json(&self.doc["sections"]).0,
                 citation_body: self.input("citation_body"),
                 citation_references: self.input("citation_references"),
-                paper_authors: String::new(),
+                paper_authors: self.paper_authors.clone(),
             }),
             Visual => Arc::new(VisualExecutor {
                 visual_input: self.input("visual"),
@@ -464,7 +467,9 @@ impl RealDriver {
         let prior: Vec<_> = prior.iter().map(|p| json!({"phase":phase_name(p.phase),"version_id":p.version_id,"payload":p.payload,"remote_id":p.remote_id,"in_chain":p.in_chain})).collect();
         let visual =
             visual.map(|v| json!({"contract":v.contract,"figures":v.figures,"tables":v.tables}));
-        let bytes = serde_json::to_vec(&json!({"phase":phase_name(phase),"doc":self.doc,"config_sha256":self.ctx.snapshot.sha256(),"prior":prior,"visual":visual,"visual_fixture_sha256":self.synthetic_pdf.as_ref().map(|(_, h)| h),"single_attempt":self.single_attempt})).expect("JSON is serializable");
+        let mut input = json!({"phase":phase_name(phase),"doc":self.doc,"config_sha256":self.ctx.snapshot.sha256(),"prior":prior,"visual":visual,"visual_fixture_sha256":self.synthetic_pdf.as_ref().map(|(_, h)| h),"single_attempt":self.single_attempt});
+        super::core_inputs::bind_authors(&mut input, phase, &self.paper_authors);
+        let bytes = serde_json::to_vec(&input).expect("JSON is serializable");
         ArtifactProvenance {
             source_sha256: self.ctx.document.source_sha256,
             config_sha256: self.ctx.snapshot.sha256(),

@@ -417,11 +417,13 @@ async fn binary_publishes_a_completed_synthetic_analysis_core() {
     .expect("synthetic core did not complete");
     assert_eq!(result["status"]["analysis_core_status"], "completed");
     assert_eq!(result["status"]["completion_scope"], "analysis_core");
-    assert_eq!(result["status"]["overall_status"], "partial");
+    // A completed core without required diagrams is incomplete in the Python API.
+    assert_eq!(result["status"]["overall_status"], "error");
     assert_eq!(
         result["status"]["completion_checks"][6]["status"],
-        "unsupported"
+        "missing"
     );
+    assert_eq!(result["status"]["progress_pct"], 87.5);
     assert!(
         result["visualization"].is_null(),
         "old visualization must not masquerade as part of the new run"
@@ -1472,7 +1474,7 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
             assert_eq!(paper["text_ready"], true);
             assert_ne!(paper["status"], "completed");
             if paper["runtime_state"] == "completed" {
-                assert_eq!(paper["status"], "partial");
+                assert_eq!(paper["status"], "error");
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -1481,7 +1483,7 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
     .await
     .unwrap();
     let list: Value = client
-        .get(format!("{base}/api/papers?status=partial"))
+        .get(format!("{base}/api/papers?status=error"))
         .bearer_auth("synthetic-token")
         .send()
         .await
@@ -1515,6 +1517,12 @@ async fn workbench_reads_share_runtime_owner_and_keep_current_status() {
         .json()
         .await
         .unwrap();
+    // Replay estimates are visible for this execution, never billed as live usage.
+    let status = &results["status"];
+    assert_eq!(status["usage_unknown"], false);
+    assert_eq!(status["total_tokens_in"], 5000);
+    assert_eq!(status["total_tokens_out"], 1000);
+    assert!((status["total_cost_usd"].as_f64().unwrap() - 0.000955).abs() < 1e-12);
     let synthesis: Value = client
         .get(format!("{base}/api/analysis/1/synthesis"))
         .bearer_auth("synthetic-token")

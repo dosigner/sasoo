@@ -7,6 +7,7 @@ mod chat;
 #[cfg(feature = "pdf-xberg-native")]
 mod cost;
 pub mod dto;
+mod execution_usage;
 #[cfg(feature = "pdf-xberg-native")]
 mod experiment_plan;
 #[cfg(feature = "pdf-xberg-native")]

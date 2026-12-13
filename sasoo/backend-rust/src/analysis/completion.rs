@@ -230,7 +230,31 @@ pub fn validate_stage(phase: AnalysisPhase, output: &StageOutput) -> StageVerdic
     if payload.get("_partial").is_some_and(truthy) {
         return partial("Result is partial");
     }
-    if crate::analysis::stage::has_degenerate_repetition(&payload) {
+    // Reference contexts are verbatim PDF excerpts. Repeated text in them
+    // says nothing about the quality of the generated interpretation.
+    let mut repetition_input;
+    let checked = if phase == AnalysisPhase::Citation {
+        repetition_input = payload.clone();
+        if let Some(entries) = repetition_input
+            .get_mut("top_cited")
+            .and_then(Json::as_array_mut)
+        {
+            for entry in entries {
+                if let Some(contexts) = entry.get_mut("cite_contexts").and_then(Json::as_array_mut)
+                {
+                    for context in contexts {
+                        if let Some(fields) = context.as_object_mut() {
+                            fields.remove("sentence");
+                        }
+                    }
+                }
+            }
+        }
+        &repetition_input
+    } else {
+        &payload
+    };
+    if crate::analysis::stage::has_degenerate_repetition(checked) {
         return invalid("Result contains degenerate repetition");
     }
     let required: &[(&str, &str)] = match phase {
