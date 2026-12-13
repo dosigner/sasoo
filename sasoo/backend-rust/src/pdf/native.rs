@@ -124,6 +124,7 @@ pub(super) fn extract(
     let mut images = Vec::new();
     let mut image_budget = 16 * 1024 * 1024;
     let mut metadata = None;
+    let mut check_second_page = false;
     let mut word_budget = 200_000usize;
     for index in 0..count {
         check_cancel(cancel)?;
@@ -177,7 +178,15 @@ pub(super) fn extract(
             })?;
         check_cancel(cancel)?;
         if index == 0 {
-            metadata = Some(super::enrichment::metadata(&pdf, &text));
+            let info = super::enrichment::metadata(&pdf, &text);
+            check_second_page =
+                info.authors.is_none() && super::enrichment::publication_cover(&text);
+            metadata = Some(info);
+        } else if index == 1
+            && check_second_page
+            && let Some(info) = &mut metadata
+        {
+            info.authors = super::enrichment::page_byline(&pdf, index, &text);
         }
         let mut boxes = if word_budget > 0 && !text.trim().is_empty() {
             super::enrichment::words(&pdf, index, &page)

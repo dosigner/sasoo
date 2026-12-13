@@ -56,3 +56,13 @@ tower = { version = "=0.5.3", features = ["util"] }
 
 [patch.crates-io]
 xberg-native-pdf = { path = "vendor/xberg-native-pdf" }
+
+# Keep large PDF imports within the same worker deadline in development.
+[profile.dev.package.xberg-native-pdf]
+opt-level = 2
+
+[profile.dev.package.zlib-rs]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2

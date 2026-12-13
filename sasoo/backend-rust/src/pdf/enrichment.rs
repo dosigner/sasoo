@@ -33,20 +33,157 @@ pub(crate) struct Metadata {
     pub domain: String,
 }
 
+static NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\p{Lu}[\p{L}\p{M}.'’-]*(?:\s+\p{Lu}[\p{L}\p{M}.'’-]*){1,4}$").unwrap()
+});
+static NON_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(section|figure|table|university|institute|department|college|laboratory|research|school|chapter|keywords|introduction|conclusion)\b").unwrap()
+});
+
+// A flattened row loses its column breaks. Require each pair of name tokens
+// to agree with the corresponding email on the following contact row.
+fn column_byline(header: &str) -> Option<String> {
+    if !header.contains('@') {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut block = Vec::new();
+    let mut lines = header
+        .lines()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .take(24);
+    lines.next()?;
+    for line in lines {
+        if line.to_ascii_lowercase().starts_with("abstract") {
+            break;
+        }
+        if !line.contains('@') {
+            block.push(line);
+            continue;
+        }
+        let contacts = line
+            .split_whitespace()
+            .map(|s| s.split_once('@').map(|(local, _)| local.to_lowercase()))
+            .collect::<Option<Vec<_>>>()?;
+        if !(2..=8).contains(&contacts.len()) {
+            return None;
+        }
+        let mut candidates = block.drain(..).filter_map(|row| {
+            let tokens: Vec<_> = row.split_whitespace().collect();
+            if tokens.len() != contacts.len() * 2 {
+                return None;
+            }
+            tokens
+                .chunks_exact(2)
+                .zip(&contacts)
+                .map(|(pair, local)| {
+                    let first = pair[0];
+                    let last = pair[1].trim_end_matches(['*', '∗', '†', '‡']);
+                    let name = format!("{first} {last}");
+                    (NAME.is_match(&name)
+                        && !NON_NAME.is_match(&name)
+                        && [first, last]
+                            .iter()
+                            .any(|s| s.chars().count() >= 3 && local.contains(&s.to_lowercase())))
+                    .then_some(name)
+                })
+                .collect::<Option<Vec<_>>>()
+        });
+        names.extend(candidates.next()?);
+        if candidates.next().is_some() {
+            return None;
+        }
+    }
+    let value = names.join(", ");
+    (!value.is_empty() && value.len() <= 2048).then_some(value)
+}
+
+pub(super) fn publication_cover(text: &str) -> bool {
+    if text.len() > 1600 {
+        return false;
+    }
+    let text = text.to_ascii_lowercase();
+    text.contains("accepted for publication")
+        && (text.contains("doi:") || text.contains("permission"))
+        && !text.contains("abstract")
+}
+
+// Some TeX PDFs draw acute accents as separate glyphs. Only use a glyph row
+// when its letters and punctuation match the candidate in reading order.
+fn accented_line(pdf: &PdfDocument, index: usize, line: &str) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization;
+    let chars = pdf.extract_chars(index).ok()?;
+    if chars.len() > 20000 {
+        return None;
+    }
+    let accents: Vec<_> = chars.iter().filter(|c| c.char == '´').take(65).collect();
+    if accents.len() > 64 {
+        return None;
+    }
+    let plain = |s: &str| {
+        s.chars()
+            .filter(|c| !c.is_whitespace() && !"´*∗†‡".contains(*c))
+            .collect::<String>()
+    };
+    let expected = plain(line);
+    for accent in &accents {
+        let same_row = |y: f32| (y - accent.bbox.y).abs() < 1.0;
+        let row: Vec<_> = chars
+            .iter()
+            .filter(|c| c.char != '´' && same_row(c.bbox.y))
+            .collect();
+        if plain(&row.iter().map(|c| c.char).collect::<String>()) != expected {
+            continue;
+        }
+        let mut text = String::new();
+        let mut count = 0;
+        for c in row {
+            let marked = accents.iter().any(|a| {
+                let x = a.bbox.x + a.bbox.width / 2.0;
+                same_row(a.bbox.y) && c.bbox.x <= x && x < c.bbox.x + c.bbox.width
+            });
+            if marked && c.char.is_alphabetic() {
+                text.push(if c.char == 'ı' { 'i' } else { c.char });
+                text.push('\u{301}');
+                count += 1;
+            } else {
+                if c.char.is_uppercase() && text.ends_with('.') {
+                    text.push(' ');
+                }
+                text.push(c.char);
+            }
+        }
+        if count == line.matches('´').count() {
+            return Some(text.nfc().collect());
+        }
+    }
+    None
+}
+
+pub(super) fn page_byline(pdf: &PdfDocument, index: usize, text: &str) -> Option<String> {
+    let header: String = text.chars().take(3000).collect();
+    numbered_byline(&header)
+        .or_else(|| column_byline(&header))
+        .or_else(|| {
+            let line = header
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .take(8)
+                .find(|s| s.contains('´') && s.contains(','))?;
+            let repaired = accented_line(pdf, index, line)?;
+            numbered_byline(&header.replacen(line, &repaired, 1))
+        })
+}
+
 // Require affiliation marks or a name list just before the abstract. Avoid a
 // title, abstract, or an unlabelled column of affiliations as a list of people.
 fn numbered_byline(header: &str) -> Option<String> {
-    static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^\p{Lu}[\p{L}\p{M}.'’-]*(?:\s+\p{Lu}[\p{L}\p{M}.'’-]*){1,4}$").unwrap()
-    });
     static AND: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)(?:\s*,\s*|\s+)and\s+").unwrap());
     static MARK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^[0-9]{1,2}(?:,[0-9*∗†‡]+)*$").unwrap());
     static COMBINED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[*∗†‡],(\d{1,2})\b").unwrap());
-    static NON_NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\b(section|figure|table|university|institute|department|college|laboratory|research|school|chapter|keywords|introduction|conclusion)\b").unwrap()
-    });
     let lines: Vec<_> = header
         .lines()
         .map(str::trim)
@@ -83,12 +220,19 @@ fn numbered_byline(header: &str) -> Option<String> {
         }
         let marks: Vec<_> = lines[start - 1].split_whitespace().collect();
         let detached = marks.len() == parts.len() && marks.iter().all(|mark| MARK.is_match(mark));
-        let near_abstract = next.to_ascii_lowercase().starts_with("abstract")
+        let credit = next.to_ascii_lowercase();
+        let group = parts.len() >= 4
+            && end > start
+            && parts[0].ends_with(['*', '∗', '†', '‡'])
+            && !parts[0].contains(char::is_whitespace)
+            && parts[0].chars().filter(|c| c.is_uppercase()).count() >= 2;
+        let supported_list = (credit.starts_with("abstract")
+            || (end > start && credit.contains("authors listed in")))
             && parts.len() >= 3
             && AND.is_match(byline);
         let affiliation =
             next.starts_with('1') || next.contains('@') || byline.contains(['*', '∗', '†', '‡']);
-        if !near_abstract && !affiliation {
+        if !supported_list && !affiliation {
             continue;
         }
         let mut names = Vec::new();
@@ -96,7 +240,11 @@ fn numbered_byline(header: &str) -> Option<String> {
             let name = part
                 .trim_end_matches(|c: char| c.is_ascii_digit() || "*∗†‡".contains(c))
                 .trim_end();
-            if !(detached || near_abstract || name != *part) || !NAME.is_match(name) {
+            if group && names.is_empty() && name.chars().all(char::is_alphabetic) {
+                names.push(name);
+                continue;
+            }
+            if !(detached || supported_list || group || name != *part) || !NAME.is_match(name) {
                 break;
             }
             names.push(name);
@@ -165,7 +313,7 @@ pub(super) fn metadata(pdf: &PdfDocument, first: &str) -> Metadata {
                     .map(str::to_owned)
             })
         })
-        .or_else(|| numbered_byline(&header));
+        .or_else(|| page_byline(pdf, 0, &header));
     static DOI: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\b10\.[0-9]{4,9}/[-._;()/:a-z0-9]+").unwrap());
     let doi = field("DOI")
@@ -390,9 +538,7 @@ mod author_tests {
         let xmp = format!(
             r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator><rdf:Seq>{entries}</rdf:Seq></dc:creator><xmp:CreatorTool xmlns:xmp="http://ns.adobe.com/xap/1.0/">Printer</xmp:CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>"#
         );
-        let mut bytes = String::from("%PDF-1.7\n");
-        let mut xref = String::from("xref\n0 5\n0000000000 65535 f \n");
-        for (i, obj) in [
+        fixture(&[
             "<< /Type /Catalog /Pages 2 0 R /Metadata 3 0 R >>".to_string(),
             "<< /Type /Pages /Count 0 /Kids [] >>".to_string(),
             format!(
@@ -400,18 +546,42 @@ mod author_tests {
                 xmp.len()
             ),
             format!("<< /Author ({author}) >>"),
-        ]
-        .iter()
-        .enumerate()
-        {
+        ])
+    }
+
+    fn fixture(objects: &[String]) -> PdfDocument {
+        let size = objects.len() + 1;
+        let mut bytes = String::from("%PDF-1.7\n");
+        let mut xref = format!("xref\n0 {size}\n0000000000 65535 f \n");
+        for (i, obj) in objects.iter().enumerate() {
             xref.push_str(&format!("{:010} 00000 n \n", bytes.len()));
             bytes.push_str(&format!("{} 0 obj\n{obj}\nendobj\n", i + 1));
         }
         bytes.push_str(&format!(
-            "{xref}trailer\n<< /Size 5 /Root 1 0 R /Info 4 0 R >>\nstartxref\n{}\n%%EOF\n",
+            "{xref}trailer\n<< /Size {size} /Root 1 0 R /Info 4 0 R >>\nstartxref\n{}\n%%EOF\n",
             bytes.len()
         ));
         PdfDocument::from_bytes(bytes.into_bytes()).unwrap()
+    }
+
+    #[test]
+    fn accent_position_must_agree_with_the_same_byline() {
+        // Courier at 10 pt advances 6 pt. The accent is over the second letter.
+        let content = r"BT /F1 10 Tf 1 0 0 1 50 700 Tm (Lena Doe, Sam Poe, and Kim Roe) Tj 1 0 0 1 56 700 Tm (\264) Tj ET";
+        let doc = fixture(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>".into(),
+            "<< >>".into(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>".into(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream",content.len()),
+        ]);
+        let header = "Title\nLena ´ Doe, Sam Poe, and Kim Roe\nAbstract";
+        assert_eq!(
+            page_byline(&doc, 0, header).as_deref(),
+            Some("Léna Doe, Sam Poe, Kim Roe")
+        );
+        assert!(page_byline(&doc, 0, &header.replace("Sam", "Dan")).is_none());
     }
 
     #[test]
@@ -480,5 +650,58 @@ Ari Tester1, Bo Example2
             numbered_byline("Title\nSection One, Section Two, and Section Three\nAbstract")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn only_short_publication_notices_allow_a_second_page() {
+        let notice = "Accepted for publication. DOI: 10.1234/example";
+        assert!(publication_cover(notice));
+        assert!(!publication_cover("Title and DOI: 10.1234/example"));
+        assert!(!publication_cover(&format!("{notice}\nAbstract—Research")));
+        assert!(!publication_cover(&notice.repeat(40)));
+    }
+
+    #[test]
+    fn wrapped_authors_need_a_credit_or_a_marked_group() {
+        for (header, expected) in [
+            (
+                "Title\nAri Tester, Bo Example,\nCam Writer, and Dee Writer\nLab. Authors listed in alphabetical order.",
+                "Ari Tester, Bo Example, Cam Writer, Dee Writer",
+            ),
+            (
+                "Title\nLabAI∗ , Ari Tester,\nBo Example, Cam Writer\nFigure 1",
+                "LabAI, Ari Tester, Bo Example, Cam Writer",
+            ),
+        ] {
+            assert_eq!(numbered_byline(header).as_deref(), Some(expected));
+        }
+        for header in [
+            "Title\nAri Tester, Bo Example,\nCam Writer, and Dee Writer\nFigure 1",
+            "Title\nLabAI∗, Ari Tester,\nBad data, Cam Writer\nFigure 1",
+            "Title\nPhase One, Phase Two, and Phase Three\nAuthors unknown",
+        ] {
+            assert!(numbered_byline(header).is_none());
+        }
+    }
+
+    #[test]
+    fn columns_require_matching_contacts_in_order() {
+        let doc = document("", "");
+        let header = "Title\nAri Tester∗ Bo Example\nNorth Lab South Lab\ntester@test.org bo.example@test.org\nCam Writer Dee Reader\nSome Group Another Group\ncam@test.org reader@test.org\nAbstract";
+        assert_eq!(
+            metadata(&doc, header).authors.as_deref(),
+            Some("Ari Tester, Bo Example, Cam Writer, Dee Reader")
+        );
+        for invalid in [
+            header.replace("reader@", "someone@"),
+            header.replace("Dee Reader", "Dee M Reader"),
+            header.replace(
+                "tester@test.org bo.example@test.org",
+                "bo.example@test.org tester@test.org",
+            ),
+            format!("Title\nAbstract\n{header}"),
+        ] {
+            assert!(metadata(&doc, &invalid).authors.is_none());
+        }
     }
 }

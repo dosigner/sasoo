@@ -289,7 +289,7 @@ fn run_validation_inner(
         .iter()
         .map(|stage| stage.version_id)
         .collect::<Vec<_>>();
-    if result.stages.len() >= 6 {
+    if result.stages.len() >= 6 || (result.stages.len() == 5 && result.synthesis_skipped) {
         match driver.finish_validated_pdf(&versions, manifest_hash) {
             Ok(()) => return Ok(()),
             Err(SasooError::Incomplete(reason)) => {

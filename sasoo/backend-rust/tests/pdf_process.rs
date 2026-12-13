@@ -123,7 +123,12 @@ fn controlled_timeout_crash_partial_corrupt_and_output_limit_are_reaped() {
         );
         assert!(out.is_err(), "{mode}");
         if mode == "wrong-identity" {
-            assert!(out.unwrap_err().to_string().contains("identity differs"));
+            assert!(
+                out.as_ref()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("identity differs")
+            );
         }
         let receipt: serde_json::Value =
             serde_json::from_slice(&fs::read(work(root.path()).join("reaped.json")).unwrap())
@@ -131,6 +136,10 @@ fn controlled_timeout_crash_partial_corrupt_and_output_limit_are_reaped() {
         assert_eq!(receipt["state"], "child_exited_and_reaped");
         if mode == "hang" {
             assert_eq!(receipt["stop"], "deadline_elapsed");
+            assert!(matches!(
+                out,
+                Err(sasoo_backend::error::SasooError::StorageBusy(_))
+            ));
         }
         assert!(!work(root.path()).join("validated.json").exists());
         let real = Policy::new(env!("CARGO_BIN_EXE_sasoo-backend"), Duration::from_secs(5));
@@ -392,4 +401,37 @@ async fn real_http_disconnect_retains_producer_slot_until_child_reaped() {
     );
     drop(permit);
     server.abort();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn nested_sandbox_rejection_is_not_a_malformed_pdf() {
+    const CHILD: &str = "SASOO_TEST_NESTED_SANDBOX";
+    if std::env::var_os(CHILD).is_none() {
+        let status = Command::new("/usr/bin/sandbox-exec")
+            .args(["-p", "(version 1)(allow default)(deny network-outbound)"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", "nested_sandbox_rejection_is_not_a_malformed_pdf"])
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let policy = Policy::new(env!("CARGO_BIN_EXE_sasoo-backend"), Duration::from_secs(5));
+    let err = process::extract(
+        &policy,
+        &make_input(root.path()),
+        &native_options(),
+        &CancellationToken::new(),
+        uuid::Uuid::new_v4(),
+        root.path(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, sasoo_backend::error::SasooError::StorageBusy(_)),
+        "{err}"
+    );
+    assert!(!work(root.path()).join("validated.json").exists());
 }

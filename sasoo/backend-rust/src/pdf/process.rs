@@ -182,7 +182,22 @@ pub(super) fn extract_enriched(
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    write_new(&work.join("reaped.json"), &serde_json::to_vec(&json!({"operation":operation,"pid":pid,"exit_success":status.success(),"stop":stop,"elapsed_ms":started.elapsed().as_millis(),"state":"child_exited_and_reaped"})).unwrap())?;
+    write_new(&work.join("reaped.json"), &serde_json::to_vec(&json!({"operation":operation,"pid":pid,"exit_success":status.success(),"exit_code":status.code(),"stop":stop,"elapsed_ms":started.elapsed().as_millis(),"state":"child_exited_and_reaped"})).unwrap())?;
+    // macOS sandbox-exec returns EX_OSERR before the PDF reader can start.
+    // Keep the sandbox mandatory and distinguish host failures from bad input.
+    #[cfg(target_os = "macos")]
+    if status.code() == Some(71) && !cancel.is_cancelled() {
+        return Err(SasooError::StorageBusy(
+            "Could not start the isolated PDF reader. Check the macOS sandbox configuration."
+                .into(),
+        ));
+    }
+    if stop == Some("deadline_elapsed") {
+        return Err(SasooError::StorageBusy(
+            "The isolated PDF reader exceeded its time limit. Retry when the system is less busy."
+                .into(),
+        ));
+    }
     if stop.is_some() || cancel.is_cancelled() {
         return Err(incomplete(
             "PDF child stopped and reaped; publication rejected",
