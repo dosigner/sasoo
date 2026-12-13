@@ -77,16 +77,26 @@ pub(crate) fn verify_core_inputs_with_authors(
         1 => true,
         _ => return Err(invalid()),
     };
-    let end = match (
+    let mut phases = vec![Screening, Citation, Visual, Recipe, DeepDive];
+    match (
         stages.contains_key(&Synthesis),
         stages.contains_key(&ReviewMap),
     ) {
-        (true, false) => Synthesis,
-        (false, true) => ReviewMap,
+        (true, false) => phases.push(Synthesis),
+        (false, true) => phases.push(ReviewMap),
+        (false, false)
+            if [Recipe, DeepDive].iter().all(|phase| {
+                stages
+                    .get(phase)
+                    .and_then(|(_, r, _)| r["result"].as_str())
+                    .is_some_and(|s| !super::stage::skip_reason(s).is_empty())
+            }) =>
+        {
+            // Both stage skips are already validated against screening.
+        }
         _ => return Err(invalid()),
-    };
-    let mut phases = vec![Screening, Citation, Visual, Recipe, DeepDive, end];
-    if end == Synthesis && crate::analysis::visualization::enabled(config) {
+    }
+    if stages.contains_key(&Synthesis) && crate::analysis::visualization::enabled(config) {
         let (_, row, _) = stages.get(&Visualization).ok_or_else(invalid)?;
         let (_, recipe, _) = stages.get(&Recipe).ok_or_else(invalid)?;
         let (_, deep, _) = stages.get(&DeepDive).ok_or_else(invalid)?;

@@ -80,8 +80,15 @@ pub fn validate_analysis_core(outputs: &HashMap<AnalysisPhase, StageOutput>) -> 
             return Err(missing());
         }
         valid(ReviewMap)?;
+    } else if required(Recipe)?.skip_reason.is_some() && required(DeepDive)?.skip_reason.is_some() {
+        // The gate and both stored skip reasons were checked above.
+        if [Synthesis, Visualization, ReviewMap]
+            .iter()
+            .any(|p| outputs.contains_key(p))
+        {
+            return Err(missing());
+        }
     } else {
-        valid(DeepDive)?;
         valid(Synthesis)?;
         if outputs.contains_key(&ReviewMap) {
             return Err(missing());

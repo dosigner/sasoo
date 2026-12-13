@@ -443,6 +443,17 @@ fn complete_core(
     scope: &CommitScope,
     review: bool,
 ) -> Vec<sasoo_backend::types::VersionId> {
+    gated_core(dir, db, p, scope, review, false)
+}
+
+fn gated_core(
+    dir: &TempDir,
+    db: &Db,
+    p: &AnalysisPublisher,
+    scope: &CommitScope,
+    review: bool,
+    low_relevance: bool,
+) -> Vec<sasoo_backend::types::VersionId> {
     use sasoo_backend::analysis::graph::AnalysisPhase::*;
     use serde_json::json;
     use sha2::{Digest, Sha256};
@@ -513,7 +524,7 @@ fn complete_core(
         Ok(())
     })
     .unwrap();
-    let screening = json!({"domain":"optics", "summary":"synthetic", "relevance_score":0.9,"key_topics":[],"is_experimental":!review,"methodology_type":if review {"review"} else {"experimental"},"paper_type":if review {"review"} else {"article"},"recipe_applicable":!review,"deep_dive_applicable":true,"confidence":1.0});
+    let screening = json!({"domain":"optics", "summary":"synthetic", "relevance_score":if low_relevance {0.1} else {0.9},"key_topics":[],"is_experimental":!review,"methodology_type":if review {"review"} else {"experimental"},"paper_type":if review {"review"} else {"article"},"recipe_applicable":!review,"deep_dive_applicable":true,"confidence":1.0});
     let visual = json!({"quality_summary":"synthetic figure", "key_findings_from_visuals":[],"visual_state":"ready", "visual_snapshot_origin":"synthetic_fixture", "visual_snapshot_sha256":snapshot_hash, "visual_source_sha256":format!("{:x}", Sha256::digest(CORE_SOURCE))});
     let doc = sasoo_backend::analysis::document_context::build_document_context_from_text(
         std::str::from_utf8(CORE_TEXT).unwrap(),
@@ -543,7 +554,16 @@ fn complete_core(
         None,
     );
     add(Visual, "visual", visual, None);
-    if review {
+    if low_relevance {
+        for (phase, name) in [(Recipe, "recipe"), (DeepDive, "deep_dive")] {
+            add(
+                phase,
+                name,
+                json!({"skipped":true,"reason":"low_relevance_screening"}),
+                Some("low_relevance_screening"),
+            );
+        }
+    } else if review {
         add(
             Recipe,
             "recipe",
@@ -873,6 +893,55 @@ fn completed_core_rechecks_metadata_and_file_stamps_after_waiting_for_db_lock() 
             assert_eq!((requests,manifests),(1,0));
             Ok(())
         }).unwrap();
+    }
+}
+
+#[test]
+fn completion_respects_verified_screening_and_review_skips() {
+    for (review, low_relevance) in [(false, false), (true, false), (false, true)] {
+        let (dir, db, publisher, scope) = fixture();
+        let versions = gated_core(&dir, &db, &publisher, &scope, review, low_relevance);
+        publisher.finish_completed(&scope, &versions).unwrap();
+        let status = if review || low_relevance {
+            "completed"
+        } else {
+            "error"
+        };
+        let root = dir.path().to_path_buf();
+        let paths = RuntimePaths {
+            app_data_root: root.clone(),
+            db_path: root.join("sasoo.db"),
+            config_path: root.join("config.json"),
+            default_library_root: root.clone(),
+            library_root: root.clone(),
+            library_search_roots: vec![root.clone()],
+            owner_lock_path: root.join("owner.lock"),
+        };
+        let reader = sasoo_backend::runtime::publish::AnalysisReader::open(
+            open_db(&paths, DbAccess::ReadOnly).unwrap(),
+            root.join("artifacts"),
+        )
+        .unwrap();
+        let api = sasoo_backend::http::analysis::AnalysisService::new(
+            db.clone(),
+            reader,
+            std::sync::Arc::new(|_| panic!("No analysis expected")),
+        )
+        .unwrap();
+        let current = api.status(PaperId(1)).unwrap();
+        assert_eq!(current["overall_status"], status);
+        assert_eq!(
+            current["completion_checks"][6]["status"],
+            if review || low_relevance {
+                "skipped"
+            } else {
+                "missing"
+            }
+        );
+        assert_eq!(
+            current["progress_pct"],
+            if review || low_relevance { 100.0 } else { 87.5 }
+        );
     }
 }
 
