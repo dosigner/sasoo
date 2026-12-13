@@ -282,6 +282,34 @@ jobs:
             sasoo/dist/*.exe.blockmap
             sasoo/dist/latest.yml
 
+  windows-pdf-isolation:
+    name: Windows PDF AppContainer
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Keep fixture bytes identical across runners
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+
+      - name: Verify Windows PDF child isolation
+        shell: pwsh
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: |
+          $case = 'pdf::process::windows::tests::appcontainer_denies_sibling_access_and_process_creation'
+          $result = cargo test --manifest-path sasoo/backend-rust/Cargo.toml --locked --features pdf-xberg-native --lib $case -- --exact --nocapture
+          $status = $LASTEXITCODE
+          $result
+          if ($status -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed;')) {
+            $dumpbin = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+            $probe = Get-ChildItem 'sasoo/backend-rust/target/debug/deps/sasoo_backend-*.exe' | Select-Object -First 1
+            if ($dumpbin -and $probe) { & $dumpbin.FullName /DEPENDENTS $probe.FullName }
+            throw "Missing or failed AppContainer test"
+          }
+
   windows-rust-installer:
     name: Windows Rust installer and upgrade
     timeout-minutes: 30
@@ -346,7 +374,6 @@ jobs:
         run: .\backend\.venv\Scripts\python -m pip install -r backend/requirements.txt
 
       - name: Prepare internal Electron app and bundled Python fallback
-        id: bundle
         shell: pwsh
         run: |
           pnpm install --frozen-lockfile
@@ -355,22 +382,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build:backend
 
-      - name: Verify Windows PDF child isolation
-        shell: pwsh
-        env:
-          CARGO_PROFILE_TEST_DEBUG: "0"
-        run: |
-          $case = 'pdf::process::windows::tests::appcontainer_denies_sibling_access_and_process_creation'
-          $result = cargo test --manifest-path backend-rust/Cargo.toml --locked --offline --features pdf-xberg-native --lib $case -- --exact --nocapture
-          $status = $LASTEXITCODE
-          $result
-          if ($status -ne 0 -or -not ($result -match 'test result: ok. 1 passed; 0 failed;')) {
-            throw "Missing or failed AppContainer test"
-          }
-
       - name: Install and upgrade private NSIS packages and exercise native PDF extraction
-        if: "!cancelled() && steps.bundle.outcome == 'success'"
-        id: install
         shell: pwsh
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
@@ -380,7 +392,6 @@ jobs:
         run: node scripts/verify-internal-win.js
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: "!cancelled() && steps.install.outcome == 'success'"
         with:
           name: sasoo-internal-win-upgrade-receipts
           if-no-files-found: error

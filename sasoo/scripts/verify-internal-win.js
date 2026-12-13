@@ -21,6 +21,7 @@ const staged = path.join(root, 'backend-rust/target/internal/sasoo-backend.exe')
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 fs.mkdirSync(receipts);
 const steps = [];
+const failures = [];
 
 for (const baseline of [true, false]) {
   const expected = baseline ? '0.0.1' : version;
@@ -44,11 +45,23 @@ for (const baseline of [true, false]) {
   const app = hash(path.join(resources, 'app.asar'));
   assert.equal(app, hash(path.join(output, 'win-unpacked/resources/app.asar')));
   if (!baseline) assert.notEqual(app, steps[0].app);
-  execFileSync('python', [path.join(root, 'scripts/verify-installed-rust.py'),
-    '--binary', rust, '--http', '--out', path.join(receipts, stage)],
-  { cwd: temporary, stdio: 'inherit', timeout: 120000 });
-  steps.push({ stage, version: expected, app, rust: hash(rust), installer: hash(installer) });
+  const step = { stage, version: expected, app, rust: hash(rust), installer: hash(installer) };
+  // Keep the upgrade observable if the first server cannot start its sandbox.
+  for (const probe of ['native', 'http']) {
+    try {
+      const args = [path.join(root, 'scripts/verify-installed-rust.py'),
+        '--binary', rust, '--out', path.join(receipts, stage, probe)];
+      if (probe === 'http') args.push('--http');
+      execFileSync('python', args, { cwd: temporary, stdio: 'inherit', timeout: 120000 });
+      step[probe] = 'passed';
+    } catch (error) {
+      step[probe] = 'failed';
+      failures.push(new Error(stage + ' ' + probe + ' failed', { cause: error }));
+    }
+  }
+  steps.push(step);
 }
 
 fs.writeFileSync(path.join(receipts, 'verification.json'), JSON.stringify(steps, null, 2));
 console.log(steps);
+if (failures.length) throw new AggregateError(failures, 'Installed Windows checks failed');
