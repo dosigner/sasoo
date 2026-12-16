@@ -5,7 +5,7 @@ use crate::{
     providers::{
         gemini, openai,
         transport::{BoxFuture, Transport},
-        types::{InputPart, NewRequestSpec, ProviderInput, ProviderOutcome, RequestOutcome, UsageState, RETRY_DELAYS_SECS, is_retryable, transport_error_outcome},
+        types::{InputPart, NewRequestSpec, ProviderEvent, ProviderInput, ProviderOutcome, RequestOutcome, UsageState, RETRY_DELAYS_SECS, is_retryable, transport_error_outcome},
     },
     runtime::ledger::{Ledger, LiveBudget},
     types::{CommitScope, LocalRequestId, ProviderId, PublicationScope},
@@ -25,6 +25,133 @@ pub struct LedgerGateway {
     pub owner_id: String,
     pub worker_instance_id: uuid::Uuid,
     pub live_budget: Option<LiveBudget>,
+}
+
+impl LedgerGateway {
+    /// Scoped streaming Gemini Interactions dispatch preserving the exact ledger,
+    /// live-budget, cancellation, retry, and unknown-outcome contracts.
+    pub async fn call_stream(
+        &self,
+        mut spec: NewRequestSpec,
+        mut on_event: impl FnMut(ProviderEvent),
+    ) -> Result<(LocalRequestId, ProviderOutcome)> {
+        if spec.provider != ProviderId::Gemini {
+            return Err(SasooError::Unsupported(
+                "SSE streaming is currently implemented for Gemini Interactions only".into(),
+            ));
+        }
+        if self.live_budget.is_none() && self.transport.is_external() {
+            return Err(SasooError::Forbidden(
+                "External provider transport requires a frozen live budget".into(),
+            ));
+        }
+        if let Some(budget) = &self.live_budget {
+            spec.max_output_tokens.get_or_insert(budget.max_output_tokens);
+        }
+        let key = self.keys.get(&spec.provider).ok_or_else(|| {
+            SasooError::CredentialUnavailable("Provider credential is unavailable".into())
+        })?;
+        for attempt in 0..if spec.single_attempt { 1 } else { 3 } {
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let request = gemini::build_stream_request(&spec, key.expose_secret())?;
+            let wire_sha256: [u8; 32] = Sha256::digest(&request.body).into();
+            let prepared = match &self.live_budget {
+                Some(budget) => self.ledger.prepare_admit_live(
+                    &self.scope,
+                    &self.owner_id,
+                    self.worker_instance_id,
+                    spec.clone(),
+                    budget,
+                    wire_sha256,
+                )?,
+                None => self.ledger.prepare_request(
+                    &PublicationScope::Analysis(self.scope.clone()),
+                    spec.clone(),
+                )?,
+            };
+            let id = prepared.spec.id;
+            if self.live_budget.is_none() {
+                self.ledger.admit_analysis(
+                    id,
+                    &self.scope,
+                    &self.owner_id,
+                    self.worker_instance_id,
+                )?;
+            }
+            let opened = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => Err(SasooError::OutcomeUnknown(
+                    "Provider stream request was interrupted; remote outcome unknown".into(),
+                )),
+                response = self.transport.send_stream(request) => response,
+            };
+            let now = i64::try_from(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| SasooError::Internal("Clock is before Unix epoch".into()))?
+                    .as_millis(),
+            )
+            .map_err(|_| SasooError::Internal("Clock is outside supported range".into()))?;
+            let outcome = match opened {
+                Ok((status, stream)) => {
+                    gemini::consume_sse_stream(
+                        &spec.model,
+                        status,
+                        stream,
+                        Some(&self.cancel),
+                        &mut on_event,
+                    )
+                    .await
+                }
+                Err(_) => {
+                    let outcome = transport_error_outcome(
+                        "Provider stream transport failed; remote outcome unknown",
+                        now,
+                    );
+                    on_event(ProviderEvent::TransportError(
+                        "Provider stream transport failed; remote outcome unknown".into(),
+                    ));
+                    on_event(ProviderEvent::Terminal(outcome.clone()));
+                    outcome
+                }
+            };
+            for save_attempt in 0..3 {
+                match self.ledger.append_outcome(id, &outcome) {
+                    Ok(()) => break,
+                    Err(SasooError::StorageBusy(_)) if save_attempt < 2 => {
+                        tokio::time::sleep(Duration::from_millis(50)).await
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            if let Some(budget) = &self.live_budget {
+                self.ledger.settle_live_permit(id, &outcome, budget)?;
+            }
+            if outcome.terminal == RequestOutcome::OutcomeUnknown {
+                return Err(SasooError::ProviderTransport(
+                    "Provider stream transport failed; remote outcome unknown".into(),
+                ));
+            }
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let retry = is_retryable(&outcome);
+            if !retry || attempt == 2 || spec.single_attempt {
+                return Ok((id, outcome));
+            }
+            tokio::select! {
+                _ = self.cancel.cancelled() => return Err(SasooError::Conflict("Analysis cancellation was requested".into())),
+                _ = tokio::time::sleep(Duration::from_secs(RETRY_DELAYS_SECS[attempt])) => {}
+            }
+        }
+        unreachable!()
+    }
 }
 
 impl ProviderGateway for LedgerGateway {

@@ -94,7 +94,14 @@ fn recorded_headers(rec: &Value) -> BTreeMap<String, String> {
 
 fn assert_request(name: &str, req: &HttpRequest, rec: &Value) {
     assert_eq!(req.method, rec["method"], "{name} method");
-    assert_eq!(req.url, rec["url"].as_str().unwrap(), "{name} url");
+    // The Python wire-v1 fixture recorded the beta endpoint. Rust now uses GA v1.
+    let recorded_url = rec["url"].as_str().unwrap();
+    let expected_url = if recorded_url == "https://generativelanguage.googleapis.com/v1beta/interactions" {
+        gemini::INTERACTIONS_URL
+    } else {
+        recorded_url
+    };
+    assert_eq!(req.url, expected_url, "{name} url");
     assert_eq!(redacted_headers(req), recorded_headers(rec), "{name} headers");
     match rec.get("body_json") {
         Some(body) => assert_eq!(&serde_json::from_slice::<Value>(&req.body).unwrap(), body, "{name} body"),
@@ -123,6 +130,25 @@ fn requests_match_python_wire_bytes() {
         // Every recorded attempt is the same request.
         for rec in case["requests"].as_array().unwrap() {
             assert_request(name, &req, rec);
+        }
+    }
+}
+
+#[test]
+fn gemini_four_rejects_unsupported_thinking_levels() {
+    let doc = fixture();
+    let case = doc["cases"].as_array().unwrap().iter()
+        .find(|case| case["spec"]["provider"] == "Gemini").unwrap();
+    let mut spec = spec_of(&case["spec"]);
+    for model in ["gemini-4-hydrogen", "gemini-4-neon"] {
+        spec.model = model.into();
+        for level in ["low", "medium", "high", "xhigh"] {
+            spec.effort = Some(level.into());
+            assert!(gemini::build_request(&spec, "fixture-key").is_ok());
+        }
+        for level in ["minimal", "HIGH", ""] {
+            spec.effort = Some(level.into());
+            assert!(gemini::build_request(&spec, "fixture-key").is_err());
         }
     }
 }
@@ -241,7 +267,7 @@ async fn gemini_upload_matches_the_sdk_and_keeps_korean_names_out_of_headers() {
             HttpResponse {
                 status: 200,
                 headers: vec![],
-                body: br#"{"file":{"name":"files/abc","uri":"https://generativelanguage.googleapis.com/v1beta/files/abc"}}"#.to_vec(),
+                body: br#"{"file":{"name":"files/abc","uri":"https://generativelanguage.googleapis.com/v1beta/files/abc","state":"ACTIVE"}}"#.to_vec(),
             },
         ]),
         seen: Mutex::new(vec![]),

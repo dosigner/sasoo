@@ -32,6 +32,30 @@ pub struct HttpsTransport {
     client: reqwest::Client,
 }
 
+/// Strict allowlist of approved external provider endpoints.
+/// Regular Interactions use GA `v1`; only documented `v1beta`-only surfaces
+/// (Files, Decisions, and beta Interactions image fields) are allowlisted.
+pub fn is_allowed_provider_url(url: &str) -> bool {
+    url == super::openai::RESPONSES_URL
+        || url == super::gemini::INTERACTIONS_URL
+        || url == super::gemini::INTERACTIONS_BETA_URL
+        || url == super::gemini::DECISIONS_URL
+        || url == super::gemini::UPLOAD_URL
+        || url
+            .strip_prefix(&format!("{}?", super::gemini::UPLOAD_URL))
+            .is_some_and(|q| !q.is_empty() && !q.contains('#'))
+        || url
+            .strip_prefix(&format!("{}/", super::gemini::FILES_URL))
+            .is_some_and(|id| {
+                !id.is_empty()
+                    && !id.contains('/')
+                    && !id.contains('?')
+                    && !id.contains('#')
+                    && id != "."
+                    && id != ".."
+            })
+}
+
 impl HttpsTransport {
     pub fn new() -> Result<Self> {
         let client = reqwest::Client::builder()
@@ -43,11 +67,11 @@ impl HttpsTransport {
     }
 
     fn request(&self, req: HttpRequest) -> Result<reqwest::RequestBuilder> {
-        let allowed = req.url == super::openai::RESPONSES_URL || req.url == super::gemini::INTERACTIONS_URL
-            || req.url == super::gemini::UPLOAD_URL
-            || req.url.starts_with(&format!("{}?", super::gemini::UPLOAD_URL))
-            || req.url.starts_with(&format!("{}/", super::gemini::FILES_URL));
-        if !allowed { return Err(crate::error::SasooError::Forbidden("Provider URL is outside the approved API endpoints".into())); }
+        if !is_allowed_provider_url(&req.url) {
+            return Err(crate::error::SasooError::Forbidden(
+                "Provider URL is outside the approved API endpoints".into(),
+            ));
+        }
         let method = reqwest::Method::from_bytes(req.method.as_bytes())
             .map_err(|_| crate::error::SasooError::InvalidInput("HTTP method is invalid".into()))?;
         let mut builder = self.client.request(method, &req.url).body(req.body);

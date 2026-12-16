@@ -214,8 +214,28 @@ impl Ledger {
         let request = id.0.to_string();
         let state = match &outcome.usage {
             UsageState::Known(usage) => {
-                let actual = Decimal::from(usage.tokens_in).checked_mul(budget.input_usd_per_million)
-                    .and_then(|n| Decimal::from(usage.tokens_out).checked_mul(budget.output_usd_per_million).and_then(|o| n.checked_add(o)))
+                let output_cost = match &usage.output_modalities {
+                    Some(m) if m.image_tokens > 0 => {
+                        let image_rate = budget
+                            .output_usd_per_million
+                            .max(Decimal::from(30));
+                        let text_thought = m
+                            .text_tokens
+                            .checked_add(m.thought_tokens)
+                            .ok_or_else(|| SasooError::BudgetBlocked("Reported live usage cost overflows".into()))?;
+                        Decimal::from(text_thought)
+                            .checked_mul(budget.output_usd_per_million)
+                            .and_then(|t| {
+                                Decimal::from(m.image_tokens)
+                                    .checked_mul(image_rate)
+                                    .and_then(|img| t.checked_add(img))
+                            })
+                    }
+                    _ => Decimal::from(usage.tokens_out).checked_mul(budget.output_usd_per_million),
+                };
+                let actual = Decimal::from(usage.tokens_in)
+                    .checked_mul(budget.input_usd_per_million)
+                    .and_then(|n| output_cost.and_then(|o| n.checked_add(o)))
                     .and_then(|n| n.checked_div(Decimal::from(1_000_000)))
                     .ok_or_else(|| SasooError::BudgetBlocked("Reported live usage cost overflows".into()))?;
                 let reserved = Decimal::from(budget.max_input_tokens).checked_mul(budget.input_usd_per_million)
@@ -465,13 +485,25 @@ fn usage_json(usage: &UsageState) -> Json {
             tokens_out,
             tokens_cached,
             tokens_cache_write,
-        }) => json!({
-            "state": "reported",
-            "tokens_in": tokens_in,
-            "tokens_out": tokens_out,
-            "tokens_cached": tokens_cached,
-            "tokens_cache_write": tokens_cache_write,
-        }),
+            output_modalities,
+        }) => {
+            let mut value = json!({
+                "state": "reported",
+                "tokens_in": tokens_in,
+                "tokens_out": tokens_out,
+                "tokens_cached": tokens_cached,
+                "tokens_cache_write": tokens_cache_write,
+            });
+            if let Some(m) = output_modalities {
+                value["output_modalities"] = json!({
+                    "total_output_tokens": m.total_output_tokens,
+                    "thought_tokens": m.thought_tokens,
+                    "text_tokens": m.text_tokens,
+                    "image_tokens": m.image_tokens,
+                });
+            }
+            value
+        }
         UsageState::Unknown { reason } => json!({"state": "unknown", "reason": reason}),
         UsageState::Conflicting { event_ids } => {
             json!({"state": "conflicting", "event_ids": event_ids})
