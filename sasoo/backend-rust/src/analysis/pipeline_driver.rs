@@ -3,6 +3,7 @@ use crate::{analysis::{
     agents::persona_prompt,
     citation::CitationExecutor,
     completion::validate_stage,
+    decisions::{decision_report_json, evaluate_screening_decisions},
     deep_dive::{DeepDiveExecutor, StageSource},
     document_context::{build_document_context_from_text, Sections},
     graph::{run_phase, AnalysisPhase, InputCoverage, PhaseExecutor, PipelineDeps, PriorStage, ProviderGateway, RunContext, StageInput, StageOutput},
@@ -15,6 +16,7 @@ use crate::{analysis::{
     stage::{ChainSource, OPENAI_DOC_TEXT_CHAR_LIMIT},
     synthesis::{SynthesisExecutor, synthesis_error_row},
     visual::{VisualExecutor, VisualSnapshot},
+    visualization::{VisualizationExecutor, VisualizationTarget},
 }, error::{Result, SasooError}, providers::transport::BoxFuture, runtime::publish::{AnalysisPublisher, ArtifactProvenance, ArtifactValidator}, types::{Hash256, Json, StageVerdict}};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -46,6 +48,32 @@ impl ProviderGateway for SynthesisProbe {
             Ok(result)
         })
     }
+    fn call_decision(
+        &self,
+        spec: crate::providers::gemini::DecisionRequestSpec,
+    ) -> BoxFuture<'_, Result<(crate::types::LocalRequestId, crate::providers::gemini::DecisionOutcome)>> {
+        self.inner.call_decision(spec)
+    }
+    fn call_image(
+        &self,
+        spec: crate::providers::gemini::ImageRequestSpec,
+    ) -> BoxFuture<
+        '_,
+        Result<(
+            crate::types::LocalRequestId,
+            crate::providers::types::ProviderOutcome,
+            Vec<crate::providers::gemini::GeneratedImage>,
+        )>,
+    > {
+        self.inner.call_image(spec)
+    }
+}
+
+#[derive(Clone)]
+struct VisualizationConfig {
+    targets: Vec<VisualizationTarget>,
+    output_dir: Option<std::path::PathBuf>,
+    url_prefix: Option<String>,
 }
 struct StaticVisual(VisualSnapshot);
 impl VisualLease for StaticVisual {
@@ -65,6 +93,8 @@ pub struct RealDriver {
     single_attempt: bool,
     synthetic_pdf: Option<(std::path::PathBuf, Hash256)>,
     validation_pdf: Option<ChainSource>,
+    visualization: Option<VisualizationConfig>,
+    screening_decisions: bool,
 }
 fn phase_name(phase: AnalysisPhase) -> &'static str {
     use AnalysisPhase::*;
@@ -77,7 +107,28 @@ impl RealDriver {
         validate_chain_providers(&ctx.snapshot.snapshot().provider_roles)?;
         let doc = build_document_context_from_text(&full_text, None, "synthetic-text");
         let text_hash = Sha256::digest(full_text.as_bytes()).into();
-        Ok(Self {ctx, gateway, publisher, full_text, doc, visual, text_hash, single_attempt, synthetic_pdf:None, validation_pdf:None})
+        Ok(Self {ctx, gateway, publisher, full_text, doc, visual, text_hash, single_attempt, synthetic_pdf:None, validation_pdf:None, visualization:None, screening_decisions:false})
+    }
+    /// Enable the `AnalysisPhase::Visualization` stage backed by Nano Banana 3
+    /// and optional Decisions API render-mode selection.
+    pub fn with_visualization(
+        mut self,
+        targets: Vec<VisualizationTarget>,
+        output_dir: Option<std::path::PathBuf>,
+        url_prefix: Option<String>,
+    ) -> Self {
+        self.visualization = Some(VisualizationConfig {
+            targets,
+            output_dir,
+            url_prefix,
+        });
+        self
+    }
+    /// Enable calibrated `gemini-decision-1` screening evidence sidecar alongside
+    /// the screening stage without altering frozen screening prompt schemas.
+    pub fn with_screening_decisions(mut self, enabled: bool) -> Self {
+        self.screening_decisions = enabled;
+        self
     }
     pub fn with_synthetic_pdf(mut self, path: std::path::PathBuf, visual_hash: Hash256) -> Result<Self> {
         if !path.is_absolute() || self.ctx.snapshot.snapshot().limits.get("synthetic_pdf_input") != Some(&1)
@@ -164,7 +215,16 @@ impl RealDriver {
             DeepDive => Arc::new(DeepDiveExecutor { deep_dive_input:self.input("deep_dive"), source:dd_source, system_instruction:instruction, single_attempt:self.single_attempt, max_output_tokens:None }),
             ReviewMap => Arc::new(ReviewMapExecutor { deep_dive_input:self.input("deep_dive"), source:dd_source, system_instruction:instruction, single_attempt:self.single_attempt }),
             Synthesis => Arc::new(SynthesisExecutor { visualization_input:self.input("visualization"), figures:self.visual.figures.iter().filter_map(|v| Some((v.get("figure_num")?.as_str()?.to_owned(),v.get("caption").and_then(Json::as_str).map(str::to_owned)))).collect(), body_text:self.full_text.clone(), source, system_instruction:instruction, single_attempt:self.single_attempt }),
-            Visualization => return Err(SasooError::Unsupported("Visualization executor is not connected".into())),
+            Visualization => {
+                let cfg = self.visualization.as_ref().ok_or_else(|| {
+                    SasooError::Unsupported("Visualization executor is not connected".into())
+                })?;
+                Arc::new(VisualizationExecutor {
+                    targets: cfg.targets.clone(),
+                    output_dir: cfg.output_dir.clone(),
+                    url_prefix: cfg.url_prefix.clone(),
+                })
+            }
         };
         Ok(exec)
     }
@@ -242,6 +302,15 @@ impl PipelineDriver for RealDriver {
             if failed_http.load(Ordering::SeqCst) && output.payload.get("model_used").and_then(Json::as_str) == Some("system") {
                 return self.publish_synthesis_error(output.payload, provenance).map_err(StageFailure::Other);
             }
+            if phase == AnalysisPhase::Screening && self.screening_decisions {
+                let (dec_id, report) =
+                    evaluate_screening_decisions(self.gateway.as_ref(), &self.input("screening"))
+                        .await
+                        .map_err(StageFailure::Other)?;
+                output.request_ids.push(dec_id);
+                output.payload["decisions"] =
+                    decision_report_json(&report).map_err(StageFailure::Other)?;
+            }
             if phase == AnalysisPhase::Visual {
                 if let Some((_, hash)) = &self.synthetic_pdf {
                     let result = output.payload.get("result").and_then(Json::as_str).ok_or_else(|| StageFailure::Other(SasooError::Incomplete("Visual result is missing".into())))?;
@@ -263,5 +332,8 @@ impl PipelineDriver for RealDriver {
             let row = synthesis_error_row(&self.input("visualization"), "provider transport");
             self.publish_synthesis_error(row, self.provenance(AnalysisPhase::Synthesis, prior, None))
         })
+    }
+    fn visualization_supported(&self) -> bool {
+        self.visualization.is_some()
     }
 }

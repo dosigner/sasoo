@@ -1726,7 +1726,7 @@ pub struct DecisionRequestSpec {
     pub questions: BTreeMap<String, DecisionQuestion>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub enum DecisionAnswer {
     Noul {
         noul: f64,
@@ -1755,7 +1755,7 @@ impl DecisionAnswer {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct PromptFeedback {
     pub block_reason: Option<String>,
     pub block_reason_message: Option<String>,

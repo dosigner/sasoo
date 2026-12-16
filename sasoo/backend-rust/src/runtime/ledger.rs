@@ -48,6 +48,10 @@ pub struct LiveBudget {
 }
 
 impl LiveBudget {
+    pub(crate) fn check_reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
+        self.reservation(spec)
+    }
+
     fn reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
         if !spec.single_attempt || spec.provider != self.provider || spec.model != self.model || spec.service_tier.is_some()
             || spec.max_output_tokens.is_none_or(|n| n == 0 || n > self.max_output_tokens)

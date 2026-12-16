@@ -1,9 +1,11 @@
 pub mod cache;
 pub mod config;
+pub mod decisions;
 pub mod model_registry;
 pub mod pricing;
 pub mod prompts;
 pub mod schemas;
+pub mod visualization;
 
 pub mod chat_retrieval;
 pub mod selection_context;
