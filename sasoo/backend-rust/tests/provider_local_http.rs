@@ -15,7 +15,7 @@ impl Transport for LocalOnly {
             let path = req.url.strip_prefix("https://api.openai.com")
                 .filter(|p| *p == "/v1/responses")
                 .or_else(|| req.url.strip_prefix("https://generativelanguage.googleapis.com")
-                    .filter(|p| *p == "/v1beta/interactions" || p.starts_with("/upload/v1beta/files") || p.starts_with("/v1beta/files/")))
+                    .filter(|p| *p == "/v1/interactions" || p.starts_with("/upload/v1beta/files") || p.starts_with("/v1beta/files/")))
                 .ok_or_else(|| SasooError::Forbidden("Only the local provider fake is reachable".into()))?;
             let method = reqwest::Method::from_bytes(req.method.as_bytes())
                 .map_err(|_| SasooError::InvalidInput("Invalid fake request method".into()))?;
@@ -80,7 +80,7 @@ async fn poll_handler(State(seen): State<Arc<Seen>>) -> Json<serde_json::Value> 
 async fn openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback() {
     let seen = Arc::new(Seen::default());
     let app = Router::new().route("/v1/responses",post(openai_handler))
-        .route("/v1beta/interactions",post(gemini_handler))
+        .route("/v1/interactions",post(gemini_handler))
         .route("/upload/v1beta/files",post(upload_handler))
         .route("/v1beta/files/abc",get(poll_handler)).with_state(seen.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -99,8 +99,8 @@ async fn openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback() {
     let response = transport.send(openai::build_request(&second,key).unwrap()).await.unwrap();
     assert_eq!(openai::parse_response(&second.model,response.status,&response.body,2).terminal,RequestOutcome::Completed);
 
-    let file = gemini::upload_pdf(&pdf,&hash,&transport,&SecretString::from(key)).await.unwrap();
-    gemini::poll_pdf_ready("files/abc",2,Duration::ZERO,&transport,&SecretString::from(key)).await.unwrap();
+    let policy = gemini::FilePollPolicy::bounded(2, Duration::ZERO, Duration::from_secs(5)).unwrap();
+    let file = gemini::upload_pdf_with_policy(&pdf, &hash, policy, &transport, &SecretString::from(key)).await.unwrap();
     let first = spec(ProviderId::Gemini,"gemini-fixture",vec![InputPart::Pdf(PdfPart::File(file))],None);
     let response = transport.send(gemini::build_request(&first,key).unwrap()).await.unwrap();
     let outcome = gemini::parse_response(&first.model,response.status,&response.body,3);

@@ -2,6 +2,22 @@ use sasoo_backend::http::settings::{
     SecretDisplay, SettingsPatch, effective_provider, mask_api_key, parse_research_areas,
     prepare_settings_patch, settings_from_rows,
 };
+
+#[test]
+fn model_settings_have_defaults_and_reject_unsupported_values() {
+    let dto = settings_from_rows(&Default::default(), "/library", SecretDisplay::default()).unwrap();
+    assert_eq!(dto.openai_model, "gpt-6-luna");
+    assert_eq!(dto.gemini_model, "gemini-4-hydrogen");
+    for (key, value, valid) in [
+        ("openai_model", "gpt-6.1-terra", true),
+        ("gemini_model", "gemini-4-neon", true),
+        ("gemini_model", "gemini-4-carbon", false),
+        ("openai_model", "other", false),
+    ] {
+        let patch: SettingsPatch = serde_json::from_value(json!({key: value})).unwrap();
+        assert_eq!(prepare_settings_patch(patch, "library_path", |_| unreachable!()).is_ok(), valid);
+    }
+}
 use serde_json::json;
 use std::collections::BTreeMap;
 

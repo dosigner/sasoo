@@ -1,5 +1,7 @@
 pub mod auth;
 pub mod analysis;
+pub mod chat;
+pub mod diagram;
 pub mod dto;
 pub mod files;
 pub mod library;
@@ -71,6 +73,14 @@ pub fn build_router(state: ApiState) -> Router {
 }
 
 pub fn build_analysis_router(state: ApiState, service: Arc<analysis::AnalysisService>) -> Router {
+    build_router(state).layer(axum::Extension(service))
+}
+
+pub fn build_chat_router(state: ApiState, service: Arc<chat::ChatService>) -> Router {
+    build_router(state).layer(axum::Extension(service))
+}
+
+pub fn build_diagram_router(state: ApiState, service: Arc<diagram::DiagramService>) -> Router {
     build_router(state).layer(axum::Extension(service))
 }
 
@@ -309,6 +319,16 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
     }
     if let Some(service) = req.extensions().get::<Arc<analysis::AnalysisService>>().cloned() {
         if let Some(response) = analysis::dispatch(service, &path, &mut req).await {
+            return response;
+        }
+    }
+    if let Some(service) = req.extensions().get::<Arc<chat::ChatService>>().cloned() {
+        if let Some(response) = chat::dispatch(service, &path, &mut req).await {
+            return response;
+        }
+    }
+    if let Some(service) = req.extensions().get::<Arc<diagram::DiagramService>>().cloned() {
+        if let Some(response) = diagram::dispatch(service, &path, &mut req).await {
             return response;
         }
     }

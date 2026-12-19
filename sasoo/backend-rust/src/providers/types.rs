@@ -78,7 +78,7 @@ pub enum UsageState {
     Conflicting { event_ids: Vec<String> },
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ProviderOutcome {
     pub remote_id: Option<String>,
     pub terminal: RequestOutcome,
@@ -88,8 +88,17 @@ pub struct ProviderOutcome {
     pub received_at: UtcMillis,
 }
 
+#[derive(Clone, Debug)]
 pub enum ProviderEvent {
     Token(String),
+    ThoughtSummary(String),
+    ThoughtSignature(String),
+    StatusUpdate(String),
+    Image {
+        mime_type: String,
+        data: Option<String>,
+        uri: Option<String>,
+    },
     Terminal(ProviderOutcome),
     TransportError(String),
 }

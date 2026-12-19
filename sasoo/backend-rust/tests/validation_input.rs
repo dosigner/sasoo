@@ -197,8 +197,8 @@ async fn gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver() {
         cancel:prepared.context.cancel.clone(),owner_id:owner.clone(),worker_instance_id:instance,live_budget:Some(prepared.budget.clone())});
     let files=GeminiFilesTransport::new(gateway.clone(),2,2).unwrap();
     let key=SecretString::from("fixture-only");
-    let file=sasoo_backend::providers::gemini::upload_pdf(&prepared.pdf_path,&prepared.budget.source_sha256,&files,&key).await.unwrap();
-    sasoo_backend::providers::gemini::poll_pdf_ready("files/fixture",2,std::time::Duration::ZERO,&files,&key).await.unwrap();
+    let policy = sasoo_backend::providers::gemini::FilePollPolicy::bounded(2, std::time::Duration::ZERO, std::time::Duration::from_secs(5)).unwrap();
+    let file = sasoo_backend::providers::gemini::upload_pdf_with_policy(&prepared.pdf_path, &prepared.budget.source_sha256, policy, &files, &key).await.unwrap();
     let cancel=prepared.context.cancel.clone();let publisher=AnalysisPublisher::open(worker.clone(),root.join("analysis-artifacts"),owner,instance).unwrap();
     let driver=RealDriver::new(prepared.context,gateway,publisher,prepared.full_text,prepared.visual,true).unwrap().with_validation_pdf(ChainSource::GeminiFile(file)).unwrap();
     let result=run_pipeline(&driver,&cancel,true,true).await.unwrap();
