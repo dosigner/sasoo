@@ -261,15 +261,15 @@ pub fn load_validation_input(
             .parse()
             .map_err(|_| SasooError::InvalidInput("Invalid USD ceiling".into()))?,
     };
-    // Reviewed 2026-11-17: developers.openai.com/api/docs/models/gpt-6-luna and
-    // ai.google.dev/gemini-api/docs/models/gemini-3.8-flash; recheck before approval.
+    // Reviewed 2026-12-14: OpenAI Standard (>272k long-context ceilings) and
+    // Gemini Developer API Paid Standard docs (1,048,576 context / 65,536 sync output).
     let (context_limit, output_limit, floor_input, floor_output) =
         match (budget.provider, budget.model.as_str()) {
             (ProviderId::OpenAi, "gpt-6-luna") => (1_050_000, 128_000, "0.20", "0.75"),
+            (ProviderId::OpenAi, "gpt-6.1-terra") => (1_050_000, 128_000, "2.00", "7.50"),
             (ProviderId::Gemini, "gemini-3.8-flash") => (1_048_576, 65_536, "0.75", "3.75"),
-            (ProviderId::Gemini, crate::providers::gemini::HYDROGEN) => {
-                (1_048_576, 65_536, "1.5", "7.5")
-            }
+            (ProviderId::Gemini, "gemini-4-hydrogen") => (1_048_576, 65_536, "1.50", "7.50"),
+            (ProviderId::Gemini, "gemini-4-neon") => (1_048_576, 65_536, "3.00", "15.00"),
             _ => {
                 return Err(SasooError::Unsupported(
                     "Validation model has no reviewed context/pricing bound".into(),

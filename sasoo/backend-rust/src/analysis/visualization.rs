@@ -363,3 +363,7 @@ mod tests {
         );
     }
 }
+
+#[path = "diagram_executor.rs"]
+mod diagram_executor;
+pub use diagram_executor::*;

@@ -35,6 +35,18 @@ pub struct HttpsTransport {
 
 // Leave headroom above the image payload limit. Never buffer an unlimited response.
 const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
+/// Strict allowlist of approved external provider endpoints.
+/// Regular Interactions use GA `v1`; only documented `v1beta`-only surfaces
+/// (Files, Decisions, and beta Interactions image fields) are allowlisted.
+pub fn is_allowed_provider_url(url: &str) -> bool {
+    url == super::openai::RESPONSES_URL
+        || url == super::openai::IMAGES_URL
+        || url == super::gemini::INTERACTIONS_URL
+        || url == super::gemini::INTERACTIONS_BETA_URL
+        || url == super::gemini::DECISIONS_URL
+        || super::gemini::is_upload_url(url)
+        || super::gemini::is_poll_url(url)
+}
 
 impl HttpsTransport {
     pub fn new() -> Result<Self> {
@@ -61,12 +73,7 @@ impl HttpsTransport {
 
     fn request(&self, req: HttpRequest) -> Result<reqwest::RequestBuilder> {
         let allowed = match req.method.as_str() {
-            "POST" => {
-                req.url == super::openai::RESPONSES_URL
-                    || req.url == super::openai::IMAGES_URL
-                    || req.url == super::gemini::INTERACTIONS_URL
-                    || super::gemini::is_upload_url(&req.url)
-            }
+            "POST" => is_allowed_provider_url(&req.url) && !super::gemini::is_poll_url(&req.url),
             "GET" => super::gemini::is_poll_url(&req.url),
             _ => false,
         };

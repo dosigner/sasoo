@@ -67,6 +67,33 @@ pub trait ProviderGateway: Send + Sync {
         &self,
         spec: NewRequestSpec,
     ) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>>;
+    fn call_decision(
+        &self,
+        _spec: crate::providers::gemini::DecisionRequestSpec,
+    ) -> BoxFuture<'_, Result<(LocalRequestId, crate::providers::gemini::DecisionOutcome)>> {
+        Box::pin(async {
+            Err(SasooError::Unsupported(
+                "Gateway does not support Gemini Decisions API".into(),
+            ))
+        })
+    }
+    fn call_image(
+        &self,
+        _spec: crate::providers::gemini::ImageRequestSpec,
+    ) -> BoxFuture<
+        '_,
+        Result<(
+            LocalRequestId,
+            ProviderOutcome,
+            Vec<crate::providers::gemini::GeneratedImage>,
+        )>,
+    > {
+        Box::pin(async {
+            Err(SasooError::Unsupported(
+                "Gateway does not support Gemini image generation".into(),
+            ))
+        })
+    }
 }
 
 pub trait PhaseExecutor: Send + Sync {

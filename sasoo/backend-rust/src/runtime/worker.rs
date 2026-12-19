@@ -232,35 +232,24 @@ fn run_validation_inner(
                     input.max_upload_requests,
                     input.max_poll_requests,
                 )?;
-                let file = tokio::runtime::Runtime::new()?.block_on(async {
-                    let file = gemini::upload_pdf(
+                let timeout = Duration::from_secs(
+                    u64::from(input.max_poll_requests)
+                        .saturating_mul(10)
+                        .clamp(10, 300),
+                );
+                let policy = gemini::FilePollPolicy::bounded(
+                    input.max_poll_requests,
+                    Duration::from_secs(5),
+                    timeout,
+                )?;
+                let file =
+                    tokio::runtime::Runtime::new()?.block_on(gemini::upload_pdf_with_policy(
                         &input.pdf_path,
                         &input.budget.source_sha256,
+                        policy,
                         &files,
                         &key,
-                    )
-                    .await?;
-                    let id = file
-                        .uri
-                        .rsplit("/files/")
-                        .next()
-                        .filter(|_| file.uri.contains("/files/"))
-                        .or_else(|| file.uri.strip_prefix("files/"))
-                        .ok_or_else(|| {
-                            SasooError::Incomplete(
-                                "Gemini uploaded file URI has no file identity".into(),
-                            )
-                        })?;
-                    gemini::poll_pdf_ready(
-                        &format!("files/{id}"),
-                        input.max_poll_requests,
-                        Duration::from_secs(5),
-                        &files,
-                        &key,
-                    )
-                    .await?;
-                    Ok::<_, SasooError>(file)
-                })?;
+                    ))?;
                 ChainSource::GeminiFile(file)
             }
         })

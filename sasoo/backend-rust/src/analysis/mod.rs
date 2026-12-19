@@ -1,9 +1,12 @@
 pub mod cache;
 pub mod calculator;
 pub mod config;
+pub mod decisions;
+pub mod model_registry;
 pub mod pricing;
 pub mod prompts;
 pub mod schemas;
+pub mod visualization;
 
 pub mod agents;
 pub mod chat_context;
@@ -20,7 +23,6 @@ pub mod selection_context;
 pub mod stage;
 pub mod synthesis;
 pub mod visual;
-pub mod visualization;
 
 pub mod completion;
 pub mod core_inputs;

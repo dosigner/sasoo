@@ -1,4 +1,8 @@
 //! Isolated execution adapter for existing stage executors and publication.
+use crate::analysis::{
+    decisions::{decision_report_json, evaluate_screening_decisions},
+    visualization::{VisualizationExecutor, VisualizationTarget},
+};
 use crate::{
     analysis::{
         agents::{DEVELOPMENT_POLICY, overrides, persona_prompt},
@@ -97,6 +101,38 @@ impl ProviderGateway for SynthesisProbe {
             Ok(result)
         })
     }
+    fn call_decision(
+        &self,
+        spec: crate::providers::gemini::DecisionRequestSpec,
+    ) -> BoxFuture<
+        '_,
+        Result<(
+            crate::types::LocalRequestId,
+            crate::providers::gemini::DecisionOutcome,
+        )>,
+    > {
+        self.inner.call_decision(spec)
+    }
+    fn call_image(
+        &self,
+        spec: crate::providers::gemini::ImageRequestSpec,
+    ) -> BoxFuture<
+        '_,
+        Result<(
+            crate::types::LocalRequestId,
+            crate::providers::types::ProviderOutcome,
+            Vec<crate::providers::gemini::GeneratedImage>,
+        )>,
+    > {
+        self.inner.call_image(spec)
+    }
+}
+
+#[derive(Clone)]
+struct VisualizationConfig {
+    targets: Vec<VisualizationTarget>,
+    output_dir: Option<std::path::PathBuf>,
+    url_prefix: Option<String>,
 }
 struct StaticVisual(VisualSnapshot);
 impl VisualLease for StaticVisual {
@@ -123,6 +159,8 @@ pub struct RealDriver {
     single_attempt: bool,
     synthetic_pdf: Option<(std::path::PathBuf, Hash256)>,
     validation_pdf: Option<ChainSource>,
+    visualization: Option<VisualizationConfig>,
+    screening_decisions: bool,
 }
 pub(crate) fn phase_name(phase: AnalysisPhase) -> &'static str {
     use AnalysisPhase::*;
@@ -173,7 +211,30 @@ impl RealDriver {
             single_attempt,
             synthetic_pdf: None,
             validation_pdf: None,
+            visualization: None,
+            screening_decisions: false,
         })
+    }
+    /// Enable the `AnalysisPhase::Visualization` stage backed by Nano Banana 3
+    /// and optional Decisions API render-mode selection.
+    pub fn with_visualization(
+        mut self,
+        targets: Vec<VisualizationTarget>,
+        output_dir: Option<std::path::PathBuf>,
+        url_prefix: Option<String>,
+    ) -> Self {
+        self.visualization = Some(VisualizationConfig {
+            targets,
+            output_dir,
+            url_prefix,
+        });
+        self
+    }
+    /// Enable calibrated `gemini-decision-1` screening evidence sidecar alongside
+    /// the screening stage without altering frozen screening prompt schemas.
+    pub fn with_screening_decisions(mut self, enabled: bool) -> Self {
+        self.screening_decisions = enabled;
+        self
     }
     pub fn with_synthetic_pdf(
         mut self,
@@ -451,9 +512,14 @@ impl RealDriver {
                 single_attempt: self.single_attempt,
             }),
             Visualization => {
-                return Err(SasooError::Unsupported(
-                    "Visualization executor is not connected".into(),
-                ));
+                let cfg = self.visualization.as_ref().ok_or_else(|| {
+                    SasooError::Unsupported("Visualization executor is not connected".into())
+                })?;
+                Arc::new(VisualizationExecutor {
+                    targets: cfg.targets.clone(),
+                    output_dir: cfg.output_dir.clone(),
+                    url_prefix: cfg.url_prefix.clone(),
+                })
             }
         };
         Ok(exec)
@@ -594,7 +660,7 @@ pub(super) fn validate_chain_providers(
 }
 impl PipelineDriver for RealDriver {
     fn visualization_supported(&self) -> bool {
-        crate::analysis::visualization::enabled(&self.ctx.snapshot)
+        self.visualization.is_some() || crate::analysis::visualization::enabled(&self.ctx.snapshot)
     }
 
     fn visual_lease(&self) -> BoxFuture<'_, Result<Box<dyn VisualLease>>> {
@@ -608,7 +674,10 @@ impl PipelineDriver for RealDriver {
     ) -> BoxFuture<'a, std::result::Result<PriorStage, StageFailure>> {
         Box::pin(async move {
             let provenance = self.provenance(phase, prior, visual);
-            if phase == AnalysisPhase::Visualization && self.visualization_supported() {
+            if phase == AnalysisPhase::Visualization
+                && self.visualization.is_none()
+                && self.visualization_supported()
+            {
                 let prior_row = |phase| {
                     prior
                         .iter()
@@ -747,6 +816,15 @@ impl PipelineDriver for RealDriver {
                 return self
                     .publish_synthesis_error(output.payload, provenance)
                     .map_err(StageFailure::Other);
+            }
+            if phase == AnalysisPhase::Screening && self.screening_decisions {
+                let (dec_id, report) =
+                    evaluate_screening_decisions(self.gateway.as_ref(), &self.input("screening"))
+                        .await
+                        .map_err(StageFailure::Other)?;
+                output.request_ids.push(dec_id);
+                output.payload["decisions"] =
+                    decision_report_json(&report).map_err(StageFailure::Other)?;
             }
             if phase == AnalysisPhase::Visual
                 && let Some((_, hash)) = &self.synthetic_pdf

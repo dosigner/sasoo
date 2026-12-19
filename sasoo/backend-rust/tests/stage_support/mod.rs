@@ -181,12 +181,16 @@ impl ProviderGateway for OracleGateway {
                     gemini::parse_response(&spec.model, status, body.as_bytes(), now()),
                 ),
             };
-            assert_eq!(
-                req.url,
-                recorded["url"].as_str().unwrap(),
-                "{} url",
-                self.name
-            );
+            // Python recordings use the beta endpoint; Rust intentionally uses GA v1.
+            let recorded_url = recorded["url"].as_str().unwrap();
+            let expected_url = if recorded_url
+                == "https://generativelanguage.googleapis.com/v1beta/interactions"
+            {
+                gemini::INTERACTIONS_URL
+            } else {
+                recorded_url
+            };
+            assert_eq!(req.url, expected_url, "{} url", self.name);
             let body: Value = serde_json::from_slice(&req.body).unwrap();
             assert_eq!(
                 &body, &recorded["body_json"],

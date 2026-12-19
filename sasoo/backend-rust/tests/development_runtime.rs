@@ -173,7 +173,8 @@ fn add_visualization_responses(
     assert_eq!(request_body["store"], false);
     let image = STANDARD.encode(FIXTURE_PNG);
     let response = json!({"id":"method-image-fixture", "status":"completed",
-        "usage":{"total_input_tokens":75,"total_output_tokens":1120,"total_thought_tokens":0},
+        "usage":{"total_input_tokens":75,"total_output_tokens":1120,"total_thought_tokens":0,
+            "output_tokens_by_modality":[{"modality":"image","tokens":1120}]},
         "steps":[{"type":"thought","content":[{"type":"image","mime_type":"image/png","data":"ignore"}]},
             {"type":"model_output","content":[{"type":"image","mime_type":"image/png","data":image}]}]
     });

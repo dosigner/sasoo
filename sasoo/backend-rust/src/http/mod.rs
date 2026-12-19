@@ -2,10 +2,10 @@
 mod agents;
 pub mod analysis;
 pub mod auth;
-#[cfg(feature = "pdf-xberg-native")]
-mod chat;
+pub mod chat;
 #[cfg(feature = "pdf-xberg-native")]
 mod cost;
+pub mod diagram;
 pub mod dto;
 mod execution_usage;
 #[cfg(feature = "pdf-xberg-native")]
@@ -14,6 +14,8 @@ mod experiment_plan;
 mod figures;
 pub mod files;
 pub mod library;
+#[cfg(feature = "pdf-xberg-native")]
+mod library_chat;
 mod paper_files;
 pub mod papers;
 #[cfg(feature = "pdf-xberg-native")]
@@ -102,6 +104,14 @@ pub fn build_router(state: ApiState) -> Router {
 }
 
 pub fn build_analysis_router(state: ApiState, service: Arc<analysis::AnalysisService>) -> Router {
+    build_router(state).layer(axum::Extension(service))
+}
+
+pub fn build_chat_router(state: ApiState, service: Arc<chat::ChatService>) -> Router {
+    build_router(state).layer(axum::Extension(service))
+}
+
+pub fn build_diagram_router(state: ApiState, service: Arc<diagram::DiagramService>) -> Router {
     build_router(state).layer(axum::Extension(service))
 }
 
@@ -362,7 +372,7 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
         if let Some(response) = report::dispatch(reader, &path, &mut req).await {
             return response;
         }
-        if let Some(response) = chat::dispatch(reader, &path, &mut req).await {
+        if let Some(response) = library_chat::dispatch(reader, &path, &mut req).await {
             return response;
         }
         if let Some(response) = figures::dispatch(reader, &path, &mut req).await {
@@ -374,6 +384,19 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
         if let Some(response) = experiment_plan::dispatch(service, &path, &mut req).await {
             return response;
         }
+    }
+    if let Some(service) = req.extensions().get::<Arc<chat::ChatService>>().cloned()
+        && let Some(response) = chat::dispatch(service, &path, &mut req).await
+    {
+        return response;
+    }
+    if let Some(service) = req
+        .extensions()
+        .get::<Arc<diagram::DiagramService>>()
+        .cloned()
+        && let Some(response) = diagram::dispatch(service, &path, &mut req).await
+    {
+        return response;
     }
     if let Some(service) = req
         .extensions()

@@ -468,7 +468,7 @@ use crate::{
     analysis::{
         cache::legacy_input_hash,
         graph::{InputCoverage, ProviderGateway, RunContext, StageOutput},
-        pricing::{legacy_rates, price, reported_usage},
+        pricing::{price, rates_for_model, reported_usage},
     },
     error::{Result as SasooResult, SasooError},
     providers::types::NewRequestSpec,
@@ -521,7 +521,7 @@ pub fn result_cost(result: &Json, at: i64) -> SasooResult<f64> {
         .filter(|m| !m.is_empty())
         .ok_or_else(|| SasooError::InvalidInput("A model is required to price usage".into()))?;
     let usage = reported_usage(result)?;
-    let cost = price(&usage, &legacy_rates(model, at, usage.tokens_in)?, at)?;
+    let cost = price(&usage, &rates_for_model(model, at, usage.tokens_in)?, at)?;
     cost.to_string()
         .parse()
         .map_err(|_| SasooError::Internal("Cost is not a float".into()))

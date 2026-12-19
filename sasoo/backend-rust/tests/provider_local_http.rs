@@ -49,7 +49,7 @@ impl Transport for LocalOnly {
                     req.url
                         .strip_prefix("https://generativelanguage.googleapis.com")
                         .filter(|p| {
-                            *p == "/v1beta/interactions"
+                            *p == "/v1/interactions"
                                 || p.starts_with("/upload/v1beta/files")
                                 || p.starts_with("/v1beta/files/")
                         })
@@ -209,7 +209,7 @@ async fn openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback() {
     let seen = Arc::new(Seen::default());
     let app = Router::new()
         .route("/v1/responses", post(openai_handler))
-        .route("/v1beta/interactions", post(gemini_handler))
+        .route("/v1/interactions", post(gemini_handler))
         .route("/upload/v1beta/files", post(upload_handler))
         .route("/v1beta/files/abc", get(poll_handler))
         .with_state(seen.clone());
@@ -253,18 +253,12 @@ async fn openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback() {
         RequestOutcome::Completed
     );
 
-    let file = gemini::upload_pdf(&pdf, &hash, &transport, &SecretString::from(key))
-        .await
-        .unwrap();
-    gemini::poll_pdf_ready(
-        "files/abc",
-        2,
-        Duration::ZERO,
-        &transport,
-        &SecretString::from(key),
-    )
-    .await
-    .unwrap();
+    let policy =
+        gemini::FilePollPolicy::bounded(2, Duration::ZERO, Duration::from_secs(5)).unwrap();
+    let file =
+        gemini::upload_pdf_with_policy(&pdf, &hash, policy, &transport, &SecretString::from(key))
+            .await
+            .unwrap();
     let first = spec(
         ProviderId::Gemini,
         gemini::HYDROGEN,

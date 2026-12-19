@@ -12,6 +12,13 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
+pub const DEFAULT_GEMINI_IMAGE_MODEL: &str = "gemini-nano-banana-3";
+pub const DEFAULT_GEMINI_MODEL: &str = "gemini-4-hydrogen";
+pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6-luna";
+pub const DEFAULT_OPENAI_IMAGE_MODEL: &str = "gpt-image-2.6-flare";
+pub const ALLOWED_OPENAI_MODELS: [&str; 2] = ["gpt-6-luna", "gpt-6.1-terra"];
+pub const ALLOWED_GEMINI_MODELS: [&str; 2] = ["gemini-4-hydrogen", "gemini-4-neon"];
+
 pub struct SettingsService {
     pub db: Db,
     pub credentials: Arc<CredentialManager>,
@@ -31,7 +38,7 @@ impl SettingsService {
                 let (key,value)=value.map_err(crate::storage::db::db_sql_error)?;
                 if let Some(value)=value {rows.insert(key,value);} else if matches!(key.as_str(),"openai_api_key"|"gemini_api_key") {
                     rows.insert(key,String::new());
-                } else if matches!(key.as_str(),"ai_provider"|"image_provider"|"image_quality"|"default_domain"|"auto_analyze"|"language"|"theme"|"max_concurrent_analyses"|"pdf_parser_mode"|"extraction_pipeline_version"|"pdf_visual_engine"|"research_context"|"default_explanation_level"|"research_areas"|"field_expertise"|"reading_experience"|"research_role") {
+                } else if matches!(key.as_str(),"openai_model"|"gemini_model"|"ai_provider"|"image_provider"|"image_quality"|"default_domain"|"auto_analyze"|"language"|"theme"|"max_concurrent_analyses"|"pdf_parser_mode"|"extraction_pipeline_version"|"pdf_visual_engine"|"research_context"|"default_explanation_level"|"research_areas"|"field_expertise"|"reading_experience"|"research_role") {
                     return Err(SasooError::InvalidInput("A stored setting is null and cannot be represented by the legacy response contract.".into()));
                 }
             }
@@ -59,6 +66,11 @@ impl SettingsService {
         let prepared = prepare_settings_patch(patch, &self.library_setting_key, validate_library)?;
         persist(&self.credentials, prepared, expected_epochs)?;
         self.get_settings()
+    }
+
+    pub fn resolve_model_settings(&self) -> Result<crate::analysis::model_registry::ModelSettings> {
+        let dto = self.get_settings()?;
+        crate::analysis::model_registry::ModelSettings::from_settings_dto(&dto)
     }
 }
 
@@ -125,6 +137,8 @@ fn persist(
 
 #[derive(Default, Deserialize)]
 pub struct SettingsPatch {
+    pub openai_model: Option<String>,
+    pub gemini_model: Option<String>,
     pub gemini_api_key: Option<String>,
     pub openai_api_key: Option<String>,
     pub ai_provider: Option<String>,
@@ -175,6 +189,8 @@ pub struct SecretDisplay {
 
 #[derive(Serialize)]
 pub struct SettingsDto {
+    pub openai_model: String,
+    pub gemini_model: String,
     pub gemini_api_key: String,
     pub gemini_key_unreadable: bool,
     pub openai_api_key: String,
@@ -284,6 +300,8 @@ pub fn prepare_settings_patch(
             }
         };
     }
+    put!(openai_model);
+    put!(gemini_model);
     put!(gemini_api_key);
     put!(openai_api_key);
     put!(ai_provider);
@@ -338,6 +356,12 @@ pub fn prepare_settings_patch(
         .as_deref()
         .map(validate_library)
         .transpose()?;
+    if let Some(value) = values.get("openai_model") {
+        allowed(value, &ALLOWED_OPENAI_MODELS, "openai_model is invalid.")?;
+    }
+    if let Some(value) = values.get("gemini_model") {
+        allowed(value, &ALLOWED_GEMINI_MODELS, "gemini_model is invalid.")?;
+    }
     for key in ["ai_provider", "image_provider"] {
         if let Some(value) = values.get(key) {
             allowed(
@@ -440,8 +464,22 @@ pub fn settings_from_rows(
         .map_err(|_| {
             SasooError::InvalidInput("Stored max_concurrent_analyses is invalid.".into())
         })?;
+    let openai_model = get("openai_model", DEFAULT_OPENAI_MODEL);
+    allowed(
+        &openai_model,
+        &ALLOWED_OPENAI_MODELS,
+        "Stored openai_model is invalid.",
+    )?;
+    let gemini_model = get("gemini_model", DEFAULT_GEMINI_MODEL);
+    allowed(
+        &gemini_model,
+        &ALLOWED_GEMINI_MODELS,
+        "Stored gemini_model is invalid.",
+    )?;
     let pipeline = get("extraction_pipeline_version", "resolver_v1");
     Ok(SettingsDto {
+        openai_model,
+        gemini_model,
         gemini_api_key: secrets.gemini_masked,
         gemini_key_unreadable: secrets.gemini_unreadable,
         openai_api_key: secrets.openai_masked,

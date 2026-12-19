@@ -150,6 +150,26 @@ pub fn resolve_config(input: &ConfigInput) -> Result<ConfigSnapshot> {
             "Configuration role, model and effort names cannot be empty",
         ));
     }
+    for (role, provider) in &input.provider_roles {
+        let model = input
+            .models
+            .get(role)
+            .ok_or_else(|| invalid("Missing frozen model for role"))?;
+        let effort = input.efforts.get(role).and_then(|v| v.as_deref());
+        match provider {
+            ProviderId::Gemini => {
+                if model.starts_with("gpt-") {
+                    return Err(invalid("OpenAI model cannot be bound to a Gemini role"));
+                }
+                crate::providers::gemini::validate_thinking_level(model, effort)?;
+            }
+            ProviderId::OpenAi => {
+                if model.starts_with("gemini-") {
+                    return Err(invalid("Gemini model cannot be bound to an OpenAI role"));
+                }
+            }
+        }
+    }
     if input.prompt_schema_hashes.is_empty()
         || input
             .prompt_schema_hashes

@@ -99,6 +99,7 @@ fn known(tokens_in: u64, tokens_out: u64) -> UsageState {
         tokens_out,
         tokens_cached: None,
         tokens_cache_write: None,
+        output_modalities: None,
     })
 }
 

@@ -6,14 +6,15 @@ use crate::{
         gemini, openai,
         transport::{BoxFuture, Transport},
         types::{
-            InputPart, NewRequestSpec, ProviderInput, ProviderOutcome, RETRY_DELAYS_SECS,
-            RequestOutcome, UsageState, is_retryable, transport_error_outcome,
+            InputPart, NewRequestSpec, ProviderEvent, ProviderInput, ProviderOutcome,
+            RETRY_DELAYS_SECS, RequestOutcome, UsageState, is_retryable, transport_error_outcome,
         },
     },
     runtime::ledger::{Ledger, LiveBudget},
-    types::{CommitScope, LocalRequestId, ProviderId, PublicationScope},
+    types::{CommitScope, LocalRequestId, OperationScope, ProviderId, PublicationScope},
 };
 use secrecy::{ExposeSecret, SecretString};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::{
@@ -61,6 +62,484 @@ impl LedgerGateway {
         Ok(Some(budget))
     }
 }
+#[derive(Clone, Copy)]
+enum DispatchScope<'a> {
+    Analysis(&'a CommitScope),
+    Operation(&'a OperationScope),
+}
+
+impl LedgerGateway {
+    fn check_external_budget(&self) -> Result<()> {
+        if self.live_budget.is_none() && self.transport.is_external() {
+            return Err(SasooError::Forbidden(
+                "External provider transport requires a frozen live budget".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn prepare_and_admit(
+        &self,
+        scope: DispatchScope<'_>,
+        spec: NewRequestSpec,
+        wire_sha256: [u8; 32],
+    ) -> Result<LocalRequestId> {
+        match scope {
+            DispatchScope::Analysis(commit_scope) => {
+                let prepared = match &self.live_budget {
+                    Some(budget) => self.ledger.prepare_admit_live(
+                        commit_scope,
+                        &self.owner_id,
+                        self.worker_instance_id,
+                        spec,
+                        budget,
+                        wire_sha256,
+                    )?,
+                    None => self
+                        .ledger
+                        .prepare_request(&PublicationScope::Analysis(commit_scope.clone()), spec)?,
+                };
+                let id = prepared.spec.id;
+                if self.live_budget.is_none() {
+                    self.ledger.admit_analysis(
+                        id,
+                        commit_scope,
+                        &self.owner_id,
+                        self.worker_instance_id,
+                    )?;
+                }
+                Ok(id)
+            }
+            DispatchScope::Operation(op_scope) => {
+                if let Some(budget) = &self.live_budget {
+                    budget.check_reservation(&spec)?;
+                }
+                let prepared = self
+                    .ledger
+                    .prepare_request(&PublicationScope::Operation(op_scope.clone()), spec)?;
+                let id = prepared.spec.id;
+                self.ledger.mark_dispatched(id)?;
+                Ok(id)
+            }
+        }
+    }
+
+    async fn append_and_settle(
+        &self,
+        scope: DispatchScope<'_>,
+        id: LocalRequestId,
+        outcome: &ProviderOutcome,
+    ) -> Result<()> {
+        for save_attempt in 0..3 {
+            // Live settlement writes the outcome and permit in one event.
+            let saved = match (scope, &self.live_budget) {
+                (DispatchScope::Analysis(_), Some(budget)) => {
+                    self.ledger.settle_live_permit(id, outcome, budget)
+                }
+                _ => self.ledger.append_outcome(id, outcome),
+            };
+            match saved {
+                Ok(()) => break,
+                Err(SasooError::StorageBusy(_)) if save_attempt < 2 => {
+                    tokio::time::sleep(Duration::from_millis(50)).await
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Scoped streaming Gemini Interactions dispatch preserving the exact ledger,
+    /// live-budget, cancellation, retry, and unknown-outcome contracts.
+    pub async fn call_stream(
+        &self,
+        spec: NewRequestSpec,
+        on_event: impl FnMut(ProviderEvent),
+    ) -> Result<(LocalRequestId, ProviderOutcome)> {
+        self.call_stream_scoped(DispatchScope::Analysis(&self.scope), spec, on_event)
+            .await
+    }
+
+    /// Operation-scoped streaming Gemini Interactions dispatch (e.g., HTTP Chat SSE).
+    pub async fn call_stream_operation(
+        &self,
+        op_scope: &OperationScope,
+        spec: NewRequestSpec,
+        on_event: impl FnMut(ProviderEvent),
+    ) -> Result<(LocalRequestId, ProviderOutcome)> {
+        self.call_stream_scoped(DispatchScope::Operation(op_scope), spec, on_event)
+            .await
+    }
+
+    async fn call_stream_scoped(
+        &self,
+        scope: DispatchScope<'_>,
+        mut spec: NewRequestSpec,
+        mut on_event: impl FnMut(ProviderEvent),
+    ) -> Result<(LocalRequestId, ProviderOutcome)> {
+        if spec.provider != ProviderId::Gemini {
+            return Err(SasooError::Unsupported(
+                "SSE streaming is currently implemented for Gemini Interactions only".into(),
+            ));
+        }
+        self.check_external_budget()?;
+        if let Some(budget) = &self.live_budget {
+            spec.max_output_tokens
+                .get_or_insert(budget.max_output_tokens);
+        }
+        let key = self.keys.get(&spec.provider).ok_or_else(|| {
+            SasooError::CredentialUnavailable("Provider credential is unavailable".into())
+        })?;
+        for delay in
+            RETRY_DELAYS_SECS
+                .map(Some)
+                .into_iter()
+                .chain([None])
+                .skip(if spec.single_attempt {
+                    RETRY_DELAYS_SECS.len()
+                } else {
+                    0
+                })
+        {
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let request = gemini::build_stream_request(&spec, key.expose_secret())?;
+            let wire_sha256: [u8; 32] = Sha256::digest(&request.body).into();
+            let id = self.prepare_and_admit(scope, spec.clone(), wire_sha256)?;
+            let opened = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => Err(SasooError::OutcomeUnknown(
+                    "Provider stream request was interrupted; remote outcome unknown".into(),
+                )),
+                response = self.transport.send_stream(request) => response,
+            };
+            let now = i64::try_from(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| SasooError::Internal("Clock is before Unix epoch".into()))?
+                    .as_millis(),
+            )
+            .map_err(|_| SasooError::Internal("Clock is outside supported range".into()))?;
+            let outcome = match opened {
+                Ok((status, stream)) => {
+                    gemini::consume_sse_stream(
+                        &spec.model,
+                        status,
+                        stream,
+                        Some(&self.cancel),
+                        &mut on_event,
+                    )
+                    .await
+                }
+                Err(_) => {
+                    let outcome = transport_error_outcome(
+                        "Provider stream transport failed; remote outcome unknown",
+                        now,
+                    );
+                    on_event(ProviderEvent::TransportError(
+                        "Provider stream transport failed; remote outcome unknown".into(),
+                    ));
+                    on_event(ProviderEvent::Terminal(outcome.clone()));
+                    outcome
+                }
+            };
+            self.append_and_settle(scope, id, &outcome).await?;
+            if outcome.terminal == RequestOutcome::OutcomeUnknown {
+                return Err(SasooError::ProviderTransport(
+                    "Provider stream transport failed; remote outcome unknown".into(),
+                ));
+            }
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let retry = is_retryable(&outcome);
+            let Some(delay) = delay.filter(|_| retry) else {
+                return Ok((id, outcome));
+            };
+            tokio::select! {
+                _ = self.cancel.cancelled() => return Err(SasooError::Conflict("Analysis cancellation was requested".into())),
+                _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+            }
+        }
+        unreachable!()
+    }
+
+    /// Analysis-scoped ledgered dispatch for Gemini `v1beta` Decisions API (`gemini-decision-1`).
+    pub async fn call_decision(
+        &self,
+        spec: gemini::DecisionRequestSpec,
+    ) -> Result<(LocalRequestId, gemini::DecisionOutcome)> {
+        self.call_decision_scoped(DispatchScope::Analysis(&self.scope), spec)
+            .await
+    }
+
+    /// Operation-scoped ledgered dispatch for Gemini `v1beta` Decisions API (`gemini-decision-1`).
+    pub async fn call_decision_operation(
+        &self,
+        op_scope: &OperationScope,
+        spec: gemini::DecisionRequestSpec,
+    ) -> Result<(LocalRequestId, gemini::DecisionOutcome)> {
+        self.call_decision_scoped(DispatchScope::Operation(op_scope), spec)
+            .await
+    }
+
+    async fn call_decision_scoped(
+        &self,
+        scope: DispatchScope<'_>,
+        spec: gemini::DecisionRequestSpec,
+    ) -> Result<(LocalRequestId, gemini::DecisionOutcome)> {
+        self.check_external_budget()?;
+        let key = self.keys.get(&ProviderId::Gemini).ok_or_else(|| {
+            SasooError::CredentialUnavailable("Provider credential is unavailable".into())
+        })?;
+        let single_attempt = self.live_budget.is_some();
+        for delay in RETRY_DELAYS_SECS
+            .map(Some)
+            .into_iter()
+            .chain([None])
+            .skip(if single_attempt {
+                RETRY_DELAYS_SECS.len()
+            } else {
+                0
+            })
+        {
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let request = gemini::build_decision_request(&spec, key.expose_secret())?;
+            let wire_sha256: [u8; 32] = Sha256::digest(&request.body).into();
+            let ledger_spec = NewRequestSpec {
+                provider: ProviderId::Gemini,
+                single_attempt,
+                model: spec.model.clone(),
+                input: spec.input.clone(),
+                instructions: Some("gemini_decisions_v1beta".into()),
+                schema: None,
+                strict_schema: false,
+                effort: None,
+                previous_id: None,
+                store: false,
+                max_output_tokens: Some(1),
+                service_tier: None,
+                source_identity: self.live_budget.as_ref().map(|b| b.source_sha256),
+            };
+            let id = self.prepare_and_admit(scope, ledger_spec, wire_sha256)?;
+            let received = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => Err(SasooError::OutcomeUnknown(
+                    "Decision request was interrupted; remote outcome unknown".into(),
+                )),
+                response = self.transport.send(request) => response,
+            };
+            let now = i64::try_from(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| SasooError::Internal("Clock is before Unix epoch".into()))?
+                    .as_millis(),
+            )
+            .map_err(|_| SasooError::Internal("Clock is outside supported range".into()))?;
+            let (decision, ledger_outcome) = match received {
+                Ok(response) => {
+                    let parsed = gemini::parse_decision_response(
+                        &spec.model,
+                        response.status,
+                        &response.body,
+                        now,
+                    );
+                    let mut content = json!({
+                        "model": spec.model,
+                        "answers": &parsed.answers,
+                        "prompt_feedback": &parsed.prompt_feedback,
+                        "error": &parsed.error,
+                    });
+                    if !(200..300).contains(&response.status) {
+                        content["http_status"] = json!(response.status);
+                    }
+                    let outcome = ProviderOutcome {
+                        remote_id: None,
+                        terminal: parsed.terminal,
+                        content: Some(content),
+                        usage: parsed.usage.clone(),
+                        raw_response: parsed.raw_response.clone(),
+                        received_at: parsed.received_at,
+                    };
+                    (parsed, outcome)
+                }
+                Err(_) => {
+                    let outcome = transport_error_outcome(
+                        "Decision transport failed; remote outcome unknown",
+                        now,
+                    );
+                    let parsed = gemini::DecisionOutcome {
+                        terminal: RequestOutcome::OutcomeUnknown,
+                        model: spec.model.clone(),
+                        answers: std::collections::BTreeMap::new(),
+                        prompt_feedback: None,
+                        usage: outcome.usage.clone(),
+                        error: outcome.content.clone(),
+                        http_status: None,
+                        raw_response: Vec::new(),
+                        received_at: now,
+                    };
+                    (parsed, outcome)
+                }
+            };
+            self.append_and_settle(scope, id, &ledger_outcome).await?;
+            if ledger_outcome.terminal == RequestOutcome::OutcomeUnknown {
+                return Err(SasooError::ProviderTransport(
+                    "Decision transport failed; remote outcome unknown".into(),
+                ));
+            }
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let retry = is_retryable(&ledger_outcome);
+            let Some(delay) = delay.filter(|_| retry) else {
+                return Ok((id, decision));
+            };
+            tokio::select! {
+                _ = self.cancel.cancelled() => return Err(SasooError::Conflict("Analysis cancellation was requested".into())),
+                _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+            }
+        }
+        unreachable!()
+    }
+
+    /// Analysis-scoped ledgered dispatch for Gemini image generation (`gemini-nano-banana-3`
+    /// transparent PNG, `svg_layering`, or opaque raster).
+    pub async fn call_image(
+        &self,
+        spec: gemini::ImageRequestSpec,
+    ) -> Result<(LocalRequestId, ProviderOutcome, Vec<gemini::GeneratedImage>)> {
+        self.call_image_scoped(DispatchScope::Analysis(&self.scope), spec)
+            .await
+    }
+
+    /// Operation-scoped ledgered dispatch for Gemini image generation (e.g., PaperBanana /
+    /// visualization regenerate HTTP endpoints).
+    pub async fn call_image_operation(
+        &self,
+        op_scope: &OperationScope,
+        spec: gemini::ImageRequestSpec,
+    ) -> Result<(LocalRequestId, ProviderOutcome, Vec<gemini::GeneratedImage>)> {
+        self.call_image_scoped(DispatchScope::Operation(op_scope), spec)
+            .await
+    }
+
+    async fn call_image_scoped(
+        &self,
+        scope: DispatchScope<'_>,
+        mut spec: gemini::ImageRequestSpec,
+    ) -> Result<(LocalRequestId, ProviderOutcome, Vec<gemini::GeneratedImage>)> {
+        self.check_external_budget()?;
+        if let Some(budget) = &self.live_budget {
+            spec.max_output_tokens
+                .get_or_insert(budget.max_output_tokens);
+        }
+        let key = self.keys.get(&ProviderId::Gemini).ok_or_else(|| {
+            SasooError::CredentialUnavailable("Provider credential is unavailable".into())
+        })?;
+        let single_attempt = self.live_budget.is_some();
+        for delay in RETRY_DELAYS_SECS
+            .map(Some)
+            .into_iter()
+            .chain([None])
+            .skip(if single_attempt {
+                RETRY_DELAYS_SECS.len()
+            } else {
+                0
+            })
+        {
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let request = gemini::build_image_request(&spec, key.expose_secret())?;
+            let wire_sha256: [u8; 32] = Sha256::digest(&request.body).into();
+            let ledger_spec = NewRequestSpec {
+                provider: ProviderId::Gemini,
+                single_attempt,
+                model: spec.model.clone(),
+                input: spec.input.clone(),
+                instructions: spec
+                    .instructions
+                    .clone()
+                    .or_else(|| Some("gemini_image_generation".into())),
+                schema: None,
+                strict_schema: false,
+                effort: spec.thinking_level.clone(),
+                previous_id: spec.previous_id.clone(),
+                store: spec.store,
+                max_output_tokens: spec.max_output_tokens.or(Some(4096)),
+                service_tier: None,
+                source_identity: self.live_budget.as_ref().map(|b| b.source_sha256),
+            };
+            let id = self.prepare_and_admit(scope, ledger_spec, wire_sha256)?;
+            let received = tokio::select! {
+                biased;
+                _ = self.cancel.cancelled() => Err(SasooError::OutcomeUnknown(
+                    "Image request was interrupted; remote outcome unknown".into(),
+                )),
+                response = self.transport.send(request) => response,
+            };
+            let now = i64::try_from(
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_err(|_| SasooError::Internal("Clock is before Unix epoch".into()))?
+                    .as_millis(),
+            )
+            .map_err(|_| SasooError::Internal("Clock is outside supported range".into()))?;
+            let (outcome, images) = match received {
+                Ok(response) => {
+                    let parsed =
+                        gemini::parse_response(&spec.model, response.status, &response.body, now);
+                    let images = if parsed.terminal == RequestOutcome::Completed {
+                        serde_json::from_slice::<serde_json::Value>(&response.body)
+                            .map(|v| gemini::extract_output_images(&v))
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    (parsed, images)
+                }
+                Err(_) => (
+                    transport_error_outcome("Image transport failed; remote outcome unknown", now),
+                    Vec::new(),
+                ),
+            };
+            self.append_and_settle(scope, id, &outcome).await?;
+            if outcome.terminal == RequestOutcome::OutcomeUnknown {
+                return Err(SasooError::ProviderTransport(
+                    "Image transport failed; remote outcome unknown".into(),
+                ));
+            }
+            if self.cancel.is_cancelled() {
+                return Err(SasooError::Conflict(
+                    "Analysis cancellation was requested".into(),
+                ));
+            }
+            let retry = is_retryable(&outcome);
+            let Some(delay) = delay.filter(|_| retry) else {
+                return Ok((id, outcome, images));
+            };
+            tokio::select! {
+                _ = self.cancel.cancelled() => return Err(SasooError::Conflict("Analysis cancellation was requested".into())),
+                _ = tokio::time::sleep(Duration::from_secs(delay)) => {}
+            }
+        }
+        unreachable!()
+    }
+}
 
 impl ProviderGateway for LedgerGateway {
     fn scope(&self) -> CommitScope {
@@ -72,6 +551,9 @@ impl ProviderGateway for LedgerGateway {
         mut spec: NewRequestSpec,
     ) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
         Box::pin(async move {
+            if spec.provider == ProviderId::Gemini {
+                gemini::normalize_legacy_effort(&mut spec);
+            }
             let live_budget = self.budget_for(spec.provider)?;
             if live_budget.is_none() && self.transport.is_external() {
                 return Err(SasooError::Forbidden(
@@ -223,6 +705,20 @@ impl ProviderGateway for LedgerGateway {
             }
             unreachable!()
         })
+    }
+
+    fn call_decision(
+        &self,
+        spec: gemini::DecisionRequestSpec,
+    ) -> BoxFuture<'_, Result<(LocalRequestId, gemini::DecisionOutcome)>> {
+        Box::pin(async move { LedgerGateway::call_decision(self, spec).await })
+    }
+
+    fn call_image(
+        &self,
+        spec: gemini::ImageRequestSpec,
+    ) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome, Vec<gemini::GeneratedImage>)>> {
+        Box::pin(async move { LedgerGateway::call_image(self, spec).await })
     }
 }
 

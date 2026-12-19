@@ -608,18 +608,16 @@ async fn verify_gemini_pdf(hydrogen: bool) {
     });
     let files = GeminiFilesTransport::new(gateway.clone(), 2, 2).unwrap();
     let key = SecretString::from("fixture-only");
-    let file = sasoo_backend::providers::gemini::upload_pdf(
-        &prepared.pdf_path,
-        &prepared.budget.source_sha256,
-        &files,
-        &key,
-    )
-    .await
-    .unwrap();
-    sasoo_backend::providers::gemini::poll_pdf_ready(
-        "files/fixture",
+    let policy = sasoo_backend::providers::gemini::FilePollPolicy::bounded(
         2,
         std::time::Duration::ZERO,
+        std::time::Duration::from_secs(5),
+    )
+    .unwrap();
+    let file = sasoo_backend::providers::gemini::upload_pdf_with_policy(
+        &prepared.pdf_path,
+        &prepared.budget.source_sha256,
+        policy,
         &files,
         &key,
     )
