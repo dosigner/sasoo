@@ -95,7 +95,11 @@ impl KeyStore for TestKeyStore {
 fn settings_service() -> (TempDir, SettingsService) {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
-    std::fs::write(root.join(".sasoo-rust-isolated-fixture"), "synthetic-only\n").unwrap();
+    std::fs::write(
+        root.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
     let paths = RuntimePaths {
         app_data_root: root.clone(),
         db_path: root.join("sasoo.db"),
@@ -106,7 +110,8 @@ fn settings_service() -> (TempDir, SettingsService) {
         owner_lock_path: root.join("owner.lock"),
     };
     let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
-    conn.execute_batch(include_str!("fixtures/legacy/schema.sql")).unwrap();
+    conn.execute_batch(include_str!("fixtures/legacy/schema.sql"))
+        .unwrap();
     drop(conn);
     let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
     let backup = create_backup(&db, &root.join("before.sqlite")).unwrap();
@@ -140,11 +145,38 @@ fn defaults_stored_settings_and_role_selection_cover_text_and_image_roles() {
         ("image_provider".into(), "gemini".into()),
     ]))
     .unwrap();
-    assert_eq!(resolve_role("screening", &gemini_hydrogen).unwrap().model, "gemini-4-hydrogen");
-    assert_eq!(resolve_role("screening", &gemini_hydrogen).unwrap().effort.as_deref(), Some("low"));
-    assert_eq!(resolve_role("naming", &gemini_hydrogen).unwrap().effort.as_deref(), Some("low"));
-    assert_eq!(resolve_role("recipe", &gemini_hydrogen).unwrap().effort.as_deref(), Some("medium"));
-    assert_eq!(resolve_role("deep_dive", &gemini_hydrogen).unwrap().effort.as_deref(), Some("high"));
+    assert_eq!(
+        resolve_role("screening", &gemini_hydrogen).unwrap().model,
+        "gemini-4-hydrogen"
+    );
+    assert_eq!(
+        resolve_role("screening", &gemini_hydrogen)
+            .unwrap()
+            .effort
+            .as_deref(),
+        Some("low")
+    );
+    assert_eq!(
+        resolve_role("naming", &gemini_hydrogen)
+            .unwrap()
+            .effort
+            .as_deref(),
+        Some("low")
+    );
+    assert_eq!(
+        resolve_role("recipe", &gemini_hydrogen)
+            .unwrap()
+            .effort
+            .as_deref(),
+        Some("medium")
+    );
+    assert_eq!(
+        resolve_role("deep_dive", &gemini_hydrogen)
+            .unwrap()
+            .effort
+            .as_deref(),
+        Some("high")
+    );
     assert_eq!(resolve_role("chat", &gemini_hydrogen).unwrap().effort, None);
     let image_choice = resolve_role("image", &gemini_hydrogen).unwrap();
     assert_eq!(image_choice.provider, ProviderId::Gemini);
@@ -168,9 +200,18 @@ fn defaults_stored_settings_and_role_selection_cover_text_and_image_roles() {
         ("openai_model".into(), "gpt-6.1-terra".into()),
     ]))
     .unwrap();
-    assert_eq!(resolve_role("screening", &upgraded).unwrap().model, "gemini-4-neon");
-    assert_eq!(resolve_role("deep_dive", &upgraded).unwrap().model, "gemini-4-neon");
-    assert_eq!(resolve_role("image", &upgraded).unwrap().model, "gemini-nano-banana-3");
+    assert_eq!(
+        resolve_role("screening", &upgraded).unwrap().model,
+        "gemini-4-neon"
+    );
+    assert_eq!(
+        resolve_role("deep_dive", &upgraded).unwrap().model,
+        "gemini-4-neon"
+    );
+    assert_eq!(
+        resolve_role("image", &upgraded).unwrap().model,
+        "gemini-nano-banana-3"
+    );
     let terra_dd = resolve_role_for_provider("deep_dive", ProviderId::OpenAi, &upgraded).unwrap();
     assert_eq!(terra_dd.model, "gpt-6.1-terra");
     assert_eq!(terra_dd.effort.as_deref(), Some("xhigh"));
@@ -185,7 +226,10 @@ fn invalid_stored_models_and_invalid_thinking_levels_are_rejected_at_settings_an
         ("ai_provider", "anthropic"),
     ] {
         let rows = BTreeMap::from([(key.into(), value.into())]);
-        assert!(ModelSettings::from_stored_rows(&rows).is_err(), "{key}={value}");
+        assert!(
+            ModelSettings::from_stored_rows(&rows).is_err(),
+            "{key}={value}"
+        );
         if key != "ai_provider" {
             assert!(
                 settings_from_rows(&rows, "/library", SecretDisplay::default()).is_err(),
@@ -207,20 +251,28 @@ fn invalid_stored_models_and_invalid_thinking_levels_are_rejected_at_settings_an
     assert!(resolve_config(&cfg).is_ok());
 
     let mut bad_g4 = cfg.clone();
-    bad_g4.efforts.insert("screening".into(), Some("minimal".into()));
+    bad_g4
+        .efforts
+        .insert("screening".into(), Some("minimal".into()));
     assert!(resolve_config(&bad_g4).is_err());
 
     let mut bad_img_low = cfg.clone();
-    bad_img_low.efforts.insert("image".into(), Some("low".into()));
+    bad_img_low
+        .efforts
+        .insert("image".into(), Some("low".into()));
     assert!(resolve_config(&bad_img_low).is_err());
 
     let mut bad_img_xhigh = cfg.clone();
-    bad_img_xhigh.efforts.insert("image".into(), Some("xhigh".into()));
+    bad_img_xhigh
+        .efforts
+        .insert("image".into(), Some("xhigh".into()));
     assert!(resolve_config(&bad_img_xhigh).is_err());
 
     for valid_img in ["minimal", "medium", "high"] {
         let mut ok_img = cfg.clone();
-        ok_img.efforts.insert("image".into(), Some(valid_img.into()));
+        ok_img
+            .efforts
+            .insert("image".into(), Some(valid_img.into()));
         assert!(resolve_config(&ok_img).is_ok(), "{valid_img}");
     }
 
@@ -290,7 +342,10 @@ async fn persisted_settings_flow_into_frozen_snapshot_rerun_consistency_and_stag
         fn scope(&self) -> CommitScope {
             self.scope.clone()
         }
-        fn call(&self, spec: NewRequestSpec) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
+        fn call(
+            &self,
+            spec: NewRequestSpec,
+        ) -> BoxFuture<'_, Result<(LocalRequestId, ProviderOutcome)>> {
             Box::pin(async move {
                 let req = gemini::build_request(&spec, "fixture-key")?;
                 assert_eq!(req.url, gemini::INTERACTIONS_URL);
@@ -324,7 +379,8 @@ async fn persisted_settings_flow_into_frozen_snapshot_rerun_consistency_and_stag
                     }
                 })
                 .to_string();
-                let outcome = gemini::parse_response(&spec.model, 200, response.as_bytes(), 1797206400000);
+                let outcome =
+                    gemini::parse_response(&spec.model, 200, response.as_bytes(), 1797206400000);
                 Ok((LocalRequestId(Uuid::new_v4()), outcome))
             })
         }

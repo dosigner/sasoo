@@ -97,7 +97,9 @@ pub fn parse_output_modalities(
             }
             "audio" | "video" | "document" if tokens == 0 => {}
             "audio" | "video" | "document" => {
-                return Err(invalid("Unsupported non-zero output modality cannot be priced"));
+                return Err(invalid(
+                    "Unsupported non-zero output modality cannot be priced",
+                ));
             }
             _ => {
                 return Err(invalid("Unknown output modality in usage"));
@@ -158,7 +160,9 @@ pub fn reported_interactions_usage(usage: &Value) -> Result<KnownUsage> {
             .and_then(|n| n.checked_add(tool_use_tokens))
             .ok_or_else(|| invalid("Token total overflows"))?;
         if total < minimum {
-            return Err(invalid("total_tokens is smaller than component token counts"));
+            return Err(invalid(
+                "total_tokens is smaller than component token counts",
+            ));
         }
     }
     let output_modalities = match usage.get("output_tokens_by_modality") {
@@ -311,6 +315,8 @@ pub fn price(usage: &KnownUsage, rates: &PinnedRates, at: UtcMillis) -> Result<D
             (Some(c), Some(w)) => (c, w),
             _ => (0, usage.tokens_in),
         }
+    } else if rates.model == crate::providers::gemini::HYDROGEN {
+        (usage.tokens_cached.unwrap_or(0), 0)
     } else {
         (0, 0)
     };
@@ -438,6 +444,7 @@ pub fn python_quantize_8(text: &str) -> Result<String> {
 // historical contract reproduction (`tests/pricing_contract.rs`), not current prices.
 pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<PinnedRates> {
     let selected = match model {
+        crate::providers::gemini::HYDROGEN => model,
         "gemini-3.1-pro-preview" => model,
         "gemini-3.8-flash" => model,
         "gemini-3.7-flash" => model,
@@ -462,6 +469,7 @@ pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinned
         _ => "gemini-3-flash-preview",
     };
     let (input, output, cached, write) = match selected {
+        crate::providers::gemini::HYDROGEN => ("1.5", "7.5", "0.075", "1.5"),
         "gemini-3.1-pro-preview" => ("2.0", "12.0", "2.0", "2.0"),
         "gemini-3.8-flash" => ("1.5", "7.5", "1.5", "1.5"),
         "gemini-3.7-flash" => ("1.5", "7.5", "1.5", "1.5"),
@@ -495,11 +503,12 @@ pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinned
     } else {
         (input, output)
     };
-    let (cached, write) = if selected.starts_with("gpt-") {
-        (cached, write)
-    } else {
-        (input, input)
-    };
+    let (cached, write) =
+        if selected.starts_with("gpt-") || selected == crate::providers::gemini::HYDROGEN {
+            (cached, write)
+        } else {
+            (input, input)
+        };
     Ok(PinnedRates {
         model: selected.into(),
         source_sha256: LEGACY_RATES_SOURCE_SHA256,
@@ -577,4 +586,27 @@ pub fn python_decimal_str(text: &str) -> Result<String> {
         )
     };
     Ok(format!("{sign}{fixed}"))
+}
+
+/// Use the two rates saved at dispatch, matching the live permit calculation.
+/// Never substitute a current model rate or the reservation for a missing price.
+pub(crate) fn frozen_request_estimate(spec: &Value, usage: &KnownUsage) -> Option<Decimal> {
+    validate_usage(usage).ok()?;
+    let component = |name: &str, tokens: u64| {
+        let field = &spec[name];
+        let rate = match field {
+            Value::String(s) => Decimal::from_str_exact(s).ok()?,
+            Value::Number(n) => Decimal::from_str_exact(&n.to_string()).ok()?,
+            _ => return None,
+        };
+        if rate < Decimal::ZERO {
+            return None;
+        }
+        rate.checked_mul(Decimal::from(tokens))
+    };
+    let input = component("input_usd_per_million", usage.tokens_in)?;
+    let output = component("output_usd_per_million", usage.tokens_out)?;
+    input
+        .checked_add(output)?
+        .checked_div(Decimal::from(1_000_000))
 }

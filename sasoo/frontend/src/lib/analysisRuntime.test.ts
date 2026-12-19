@@ -33,6 +33,13 @@ describe('Rust execution state', () => {
     expect(analysisNeedsReconciliation(status(state))).toBe(true);
   });
 
+  it('distinguishes a completed single stage from a completed analysis', () => {
+    const scoped: AnalysisStatus = { ...status('partial', 'partial'), retry_stage: 'synthesis',
+      completion_checks: [{ stage: 'synthesis', status: 'completed', label: '종합', reason: '', required: [], result_id: null }] };
+    expect(runtimeStatusCopy(scoped)?.label).toBe('Stage completed');
+    expect(runtimeStatusCopy({ ...scoped, runtime_state: 'failed' })?.label).toBe('Failed');
+  });
+
   it('preserves legacy running behavior', () => {
     const { runtime_state: _, ...legacy } = status('running', 'running');
     expect(analysisIsActive(legacy)).toBe(true);

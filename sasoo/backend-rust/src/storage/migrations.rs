@@ -234,7 +234,9 @@ pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
         .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
     // A Rust owner lock cannot attest that the legacy Python owner has stopped.
     if std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
-        .ok().as_deref() != Some(ISOLATION_MARKER)
+        .ok()
+        .as_deref()
+        != Some(ISOLATION_MARKER)
         && crate::runtime::validation_input::validate_validation_root(root).is_err()
     {
         return Err(SasooError::Forbidden("Backup/migration requires an isolated synthetic or validation root; live roots need frozen-writes evidence".into()));
@@ -271,7 +273,7 @@ pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
         // Hash the consistent destination, not independently read source pages.
         Ok((content_hash(&dest)?, schema_hash(&dest)?))
     })?;
-    File::open(&destination)?.sync_all()?;
+    crate::storage::durability::sync_file(&destination)?;
     let destination_sha256 = hash_file(&destination)?;
     Ok(BackupReceipt {
         destination,
@@ -280,6 +282,188 @@ pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
         source_content_sha256,
         source_schema_sha256,
         owner_id,
+    })
+}
+
+// Reuse the same baseline as development bootstrap. Only known Python upgrades
+// may extend existing tables. Never infer missing paper or settings data.
+const LEGACY_BASELINE: &str = include_str!("../../tests/fixtures/legacy/schema.sql");
+const LEGACY_EXTENSIONS: &str = "
+    ALTER TABLE analysis_results ADD COLUMN config_hash TEXT;
+    ALTER TABLE discussion_messages ADD COLUMN context_json TEXT;
+    CREATE INDEX IF NOT EXISTS idx_analysis_config_hash
+        ON analysis_results(paper_id, phase, config_hash);";
+
+fn legacy_changes(conn: &Connection) -> Result<Vec<String>> {
+    let expected = Connection::open_in_memory().map_err(db_sql_error)?;
+    expected
+        .execute_batch(LEGACY_BASELINE)
+        .map_err(db_sql_error)?;
+    expected
+        .execute_batch(LEGACY_EXTENSIONS)
+        .map_err(db_sql_error)?;
+    let columns = |db: &Connection, table: &str| {
+        db.prepare("SELECT name,type,pk FROM pragma_table_info(?1)")
+            .map_err(db_sql_error)?
+            .query_map([table], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(db_sql_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(db_sql_error)
+    };
+    let mut changes = Vec::new();
+    let schema = schema_rows(conn)?;
+    for (kind, table, sql) in schema_rows(&expected)? {
+        if table.starts_with("sqlite_") {
+            continue;
+        }
+        let existing = schema.iter().find(|(_, name, _)| name == &table);
+        if existing.is_some_and(|(actual, _, _)| actual != &kind) {
+            return Err(SasooError::Conflict(
+                "Legacy object has an incompatible kind".into(),
+            ));
+        }
+        if kind == "index" {
+            if existing.is_none() {
+                // Indexes follow the table and column upgrades below.
+                changes.push(sql);
+            }
+            continue;
+        }
+        if existing.is_none() {
+            if matches!(
+                table.as_str(),
+                "papers" | "analysis_results" | "settings" | "figures"
+            ) {
+                return Err(SasooError::Unsupported(
+                    "Legacy library is missing a core table".into(),
+                ));
+            }
+            changes.insert(0, sql);
+            continue;
+        }
+        let actual = columns(conn, &table)?;
+        for (name, ty, pk) in columns(&expected, &table)? {
+            if let Some((_, actual_ty, actual_pk)) = actual.iter().find(|(n, _, _)| n == &name) {
+                if !actual_ty.eq_ignore_ascii_case(&ty) || *actual_pk != pk {
+                    return Err(SasooError::Conflict(
+                        "Incompatible legacy column type or primary key".into(),
+                    ));
+                }
+                continue;
+            }
+            let suffix = match (table.as_str(), name.as_str()) {
+                (
+                    "papers",
+                    "analysis_focus"
+                    | "explanation_level"
+                    | "pdf_file_uri"
+                    | "pdf_file_expires_at"
+                    | "openalex_subfield_id",
+                )
+                | ("analysis_results", "input_hash" | "interaction_id" | "config_hash")
+                | ("discussion_messages", "context_json")
+                | (
+                    "figures",
+                    "detailed_explanation"
+                    | "page_number"
+                    | "bbox_json"
+                    | "extraction_engine"
+                    | "confidence"
+                    | "classifier_label"
+                    | "classifier_model"
+                    | "parent_figure_id"
+                    | "is_composite"
+                    | "resolver_version"
+                    | "extraction_status",
+                )
+                | ("tables", "repair_reason" | "repair_confidence") => "",
+                ("tables", "repair_attempted" | "review_required") => " DEFAULT 0",
+                _ => {
+                    return Err(SasooError::Unsupported(
+                        "Unrecognized partial legacy schema".into(),
+                    ));
+                }
+            };
+            // All identifiers and types originate from the embedded baseline.
+            changes.insert(
+                0,
+                format!("ALTER TABLE {table} ADD COLUMN {name} {ty}{suffix}"),
+            );
+        }
+    }
+    Ok(changes)
+}
+
+pub fn needs_legacy_compat(db: &Db) -> Result<bool> {
+    db.blocking_call(|conn| Ok(!legacy_changes(conn)?.is_empty()))
+}
+
+pub fn ensure_legacy_compat(db: &Db) -> Result<Option<BackupReceipt>> {
+    db.owner_id()?;
+    if !needs_legacy_compat(db)? {
+        return Ok(None);
+    }
+    let backup = db
+        .path()
+        .with_file_name(format!("before-legacy-{}.sqlite", uuid::Uuid::new_v4()));
+    let receipt = create_backup(db, &backup)?;
+    migrate_legacy_compat(db, &receipt)?;
+    Ok(Some(receipt))
+}
+
+pub fn migrate_legacy_compat(db: &Db, receipt: &BackupReceipt) -> Result<MigrationReport> {
+    if db.owner_id()? != receipt.owner_id
+        || db.path() != receipt.source
+        || hash_file(&receipt.destination)? != receipt.destination_sha256
+    {
+        return Err(SasooError::Conflict(
+            "Legacy backup receipt no longer matches".into(),
+        ));
+    }
+    let content = receipt.source_content_sha256;
+    db.blocking_call(move |conn| {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        if content_hash(&tx)? != content {
+            return Err(SasooError::Conflict(
+                "Database changed after the legacy backup".into(),
+            ));
+        }
+        let changes = legacy_changes(&tx)?;
+        if !changes.is_empty() {
+            // A verified Rust runtime may have completed history or unfinished
+            // work for startup recovery. Only a legacy-only DB must be idle.
+            let state = inspect_connection(&tx)?;
+            match state.runtime_revision {
+                None if state.runtime_collisions.is_empty() => {
+                    crate::http::papers::ensure_idle(&tx)?
+                }
+                Some(1) => validate_runtime_schema(&tx)?,
+                Some(2) => validate_figure_runtime_schema(&tx)?,
+                _ => return Err(SasooError::Unsupported("Unknown runtime schema".into())),
+            }
+            for sql in changes {
+                tx.execute(&sql, []).map_err(db_sql_error)?;
+            }
+            if !legacy_changes(&tx)?.is_empty() {
+                return Err(SasooError::Conflict(
+                    "Legacy migration did not converge".into(),
+                ));
+            }
+        }
+        let revision = inspect_connection(&tx)?.runtime_revision.unwrap_or(0);
+        tx.commit().map_err(db_sql_error)?;
+        Ok(MigrationReport {
+            revision,
+            legacy_rows_changed: 0,
+        })
     })
 }
 
@@ -421,17 +605,24 @@ pub fn migrate_pdf_candidate(db: &Db, receipt: &BackupReceipt) -> Result<()> {
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
     {
-        return Err(SasooError::Conflict("PDF backup receipt no longer matches".into()));
+        return Err(SasooError::Conflict(
+            "PDF backup receipt no longer matches".into(),
+        ));
     }
     let content = receipt.source_content_sha256;
     let schema = receipt.source_schema_sha256;
     db.blocking_call(move |conn| {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
         if content_hash(&tx)? != content || schema_hash(&tx)? != schema {
-            return Err(SasooError::Conflict("Database changed after the PDF backup".into()));
+            return Err(SasooError::Conflict(
+                "Database changed after the PDF backup".into(),
+            ));
         }
         crate::http::papers::ensure_idle(&tx)?;
-        tx.execute_batch(include_str!("../../migrations/pdf_candidate.sql")).map_err(db_sql_error)?;
+        tx.execute_batch(include_str!("../../migrations/pdf_candidate.sql"))
+            .map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
     })
 }
@@ -442,17 +633,24 @@ pub fn migrate_pdf_process(db: &Db, receipt: &BackupReceipt) -> Result<()> {
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
     {
-        return Err(SasooError::Conflict("PDF backup receipt no longer matches".into()));
+        return Err(SasooError::Conflict(
+            "PDF backup receipt no longer matches".into(),
+        ));
     }
     let content = receipt.source_content_sha256;
     let schema = receipt.source_schema_sha256;
     db.blocking_call(move |conn| {
-        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
         if content_hash(&tx)? != content || schema_hash(&tx)? != schema {
-            return Err(SasooError::Conflict("Database changed after the PDF backup".into()));
+            return Err(SasooError::Conflict(
+                "Database changed after the PDF backup".into(),
+            ));
         }
         crate::http::papers::ensure_idle(&tx)?;
-        tx.execute_batch(include_str!("../../migrations/pdf_process.sql")).map_err(db_sql_error)?;
+        tx.execute_batch(include_str!("../../migrations/pdf_process.sql"))
+            .map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
     })
 }

@@ -190,7 +190,10 @@ async fn phase_dispatch_uses_injected_replay_gateway_and_rejects_wrong_or_missin
         run_phase(&deps, AnalysisPhase::ReviewMap, &cancelled, &input).await,
         Err(SasooError::Conflict(_))
     ));
-    let wrong_source = StageInput { source_sha256: [3; 32], ..input };
+    let wrong_source = StageInput {
+        source_sha256: [3; 32],
+        ..input
+    };
     assert!(matches!(
         run_phase(&deps, AnalysisPhase::ReviewMap, &ctx, &wrong_source).await,
         Err(SasooError::InvalidInput(_))

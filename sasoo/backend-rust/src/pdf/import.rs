@@ -35,6 +35,7 @@ pub struct PdfCandidate {
     pub library_root: PathBuf,
     root: PathBuf,
     validation: bool,
+    runtime: bool,
     execution: Option<super::process::Policy>,
     // A producer owns admission until extraction and publication have both returned.
     pub admission: Arc<tokio::sync::Semaphore>,
@@ -47,10 +48,10 @@ pub struct OperationGuard {
 }
 impl Drop for OperationGuard {
     fn drop(&mut self) {
-        if let Ok(mut active) = self.service.active.lock() {
-            if active.as_ref().is_some_and(|(id, _)| *id == self.id) {
-                *active = None;
-            }
+        if let Ok(mut active) = self.service.active.lock()
+            && active.as_ref().is_some_and(|(id, _)| *id == self.id)
+        {
+            *active = None;
         }
     }
 }
@@ -109,7 +110,7 @@ impl PdfCandidate {
         options: &super::PdfOptions,
         cancel: &CancellationToken,
         operation: uuid::Uuid,
-    ) -> Result<DocumentArtifact> {
+    ) -> Result<super::enrichment::NativeDocument> {
         let policy = self.execution.as_ref().ok_or_else(|| {
             SasooError::Unsupported("PDF child execution policy is required".into())
         })?;
@@ -124,17 +125,25 @@ impl PdfCandidate {
             ));
         }
         contained(&self.library_root, &work)?;
-        super::process::extract(policy, input, options, cancel, operation, &work)
+        super::process::extract_enriched(policy, input, options, cancel, operation, &work)
     }
     pub fn open(root: &Path) -> Result<Self> {
-        Self::open_in(validate_isolated_root(root)?, false)
+        Self::open_in(validate_isolated_root(root)?, false, false)
     }
 
     pub fn open_validation(root: &Path) -> Result<Self> {
-        Self::open_in(crate::runtime::validation_input::validate_validation_root(root)?, true)
+        Self::open_in(
+            crate::runtime::validation_input::validate_validation_root(root)?,
+            true,
+            false,
+        )
     }
 
-    fn open_in(root: PathBuf, validation: bool) -> Result<Self> {
+    pub(crate) fn open_runtime(root: &Path) -> Result<Self> {
+        Self::open_in(validate_isolated_root(root)?, false, true)
+    }
+
+    fn open_in(root: PathBuf, validation: bool, runtime: bool) -> Result<Self> {
         let marker = root.join(".sasoo-rust-pdf-candidate");
         if marker.symlink_metadata()?.file_type().is_symlink()
             || fs::read_to_string(marker)? != CANDIDATE_MARKER
@@ -176,8 +185,14 @@ impl PdfCandidate {
             owner_lock_path: root.join("sasoo.db.runtime-owner.lock"),
         };
         let db = open_db(&paths, DbAccess::ServerOwner)?;
-        let exists = db.blocking_call(|conn| {
-            ensure_idle(conn)?;
+        if runtime && root.join(".sasoo-rust-development").try_exists()? {
+            crate::storage::rollback::backup_before_rust(&db)?;
+            crate::storage::migrations::ensure_legacy_compat(&db)?;
+        }
+        let exists = db.blocking_call(move |conn| {
+            if !runtime {
+                ensure_idle(conn)?;
+            }
             conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='pdf_candidate_versions')",
                 [],
@@ -214,6 +229,7 @@ impl PdfCandidate {
             library_root: library,
             root,
             validation,
+            runtime,
             admission: Arc::new(tokio::sync::Semaphore::new(1)),
             active: Mutex::new(None),
             execution: None,
@@ -290,7 +306,9 @@ impl PdfCandidate {
     fn check_authority(&self) -> Result<()> {
         let root = if self.validation {
             crate::runtime::validation_input::validate_validation_root(&self.root)?
-        } else { validate_isolated_root(&self.root)? };
+        } else {
+            validate_isolated_root(&self.root)?
+        };
         if self.db.access() != DbAccess::ServerOwner
             || root != self.root
             || read_bounded(&self.root.join(".sasoo-rust-pdf-candidate"), 128)?
@@ -301,7 +319,10 @@ impl PdfCandidate {
                 "PDF candidate authority changed".into(),
             ));
         }
-        self.db.blocking_call(|conn| ensure_idle(conn))
+        if !self.runtime {
+            self.db.blocking_call(|conn| ensure_idle(conn))?;
+        }
+        Ok(())
     }
 
     fn folder(&self, id: PaperId) -> Result<PathBuf> {
@@ -329,6 +350,14 @@ impl PdfCandidate {
         id: PaperId,
         historical: Option<String>,
     ) -> Result<(VersionReceipt, DocumentArtifact)> {
+        self.load_enriched(id, historical)
+            .map(|(receipt, artifact)| (receipt, artifact.document))
+    }
+    pub(crate) fn load_enriched(
+        &self,
+        id: PaperId,
+        historical: Option<String>,
+    ) -> Result<(VersionReceipt, super::enrichment::NativeDocument)> {
         self.check_authority()?;
         let folder = self.folder(id)?;
         let history = historical.is_some();
@@ -385,20 +414,45 @@ impl PdfCandidate {
         }
     }
 
-    pub fn analysis_source(&self, id: PaperId) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
+    pub(crate) fn verify_chat_pages(
+        &self,
+        input: &PdfInput,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<String>> {
+        let artifact = self.extract(input, &native_options(), cancel, uuid::Uuid::new_v4())?;
+        Ok(super::artifacts::page_text(&artifact.document))
+    }
+
+    pub fn analysis_source(
+        &self,
+        id: PaperId,
+    ) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
         let (receipt, document) = self.load(id, None)?;
+        if receipt.pages_with_text == 0 {
+            return Err(SasooError::InvalidInput(
+                "No native text was found. Import a searchable PDF after optical character recognition (OCR).".into(),
+            ));
+        }
         let version = receipt.version.clone();
         let filename: String = self.db.blocking_call(move |conn| {
-            conn.query_row("SELECT filename FROM pdf_candidate_versions WHERE paper_id=?1 AND version=?2",
-                params![id.0, version], |row| row.get(0)).map_err(db_sql_error)
+            conn.query_row(
+                "SELECT filename FROM pdf_candidate_versions WHERE paper_id=?1 AND version=?2",
+                params![id.0, version],
+                |row| row.get(0),
+            )
+            .map_err(db_sql_error)
         })?;
         component(&filename)?;
         let folder = self.folder(id)?;
-        Ok((contained(&folder, &folder.join(filename))?, receipt, document))
+        Ok((
+            contained(&folder, &folder.join(filename))?,
+            receipt,
+            document,
+        ))
     }
 
-    pub fn paper(&self, id: PaperId) -> Result<Value> {
-        let (text_ready, extraction) = match self.load(id, None) {
+    pub(crate) fn extraction_status(&self, id: PaperId) -> Result<(bool, Value)> {
+        Ok(match self.load(id, None) {
             Ok((receipt, _)) => (
                 receipt.pages_with_text > 0,
                 serde_json::to_value(receipt).map_err(|e| SasooError::Internal(e.to_string()))?,
@@ -416,8 +470,19 @@ impl PdfCandidate {
                 json!({"text_state":"missing","analysis_state":"not_run"}),
             ),
             Err(error) => return Err(error),
+        })
+    }
+
+    pub fn paper(&self, id: PaperId) -> Result<Value> {
+        let (text_ready, extraction) = self.extraction_status(id)?;
+        let service = self.service(id, text_ready);
+        let PaperDto { fields } = if self.runtime {
+            let row = crate::storage::legacy::read_paper(&self.db, id)?
+                .ok_or_else(|| SasooError::NotFound(format!("Paper {} not found.", id.0)))?;
+            service.present(row.fields)?
+        } else {
+            service.get_paper(id)?
         };
-        let PaperDto { fields } = self.service(id, text_ready).get_paper(id)?;
         let mut value = Value::Object(fields);
         value["read_only"] = json!(true);
         value["pdf_candidate"] = json!(true);
@@ -469,7 +534,7 @@ impl PdfCandidate {
         let source_path = staged.join(&filename);
         write_new(&source_path, bytes)?;
         let options = native_options();
-        let artifact = self.extract(
+        let mut artifact = self.extract(
             &PdfInput {
                 path: source_path.clone(),
                 source_sha256: Sha256::digest(bytes).into(),
@@ -479,6 +544,14 @@ impl PdfCandidate {
             operation,
         )?;
         cancelled(cancel)?;
+        let figures = staged.join("figures");
+        if !artifact.images.is_empty() {
+            fs::create_dir(&figures)?;
+        }
+        for (index, image) in artifact.images.iter_mut().enumerate() {
+            cancelled(cancel)?;
+            image.stage(&figures, index)?;
+        }
         let version = uuid::Uuid::new_v4().to_string();
         fs::create_dir_all(staged.join(".sasoo-runtime/pdf"))?;
         let receipt = save_version(
@@ -505,7 +578,13 @@ impl PdfCandidate {
             fs::rename(&path, final_dir.join(path.file_name().unwrap()))?;
         }
         cancelled(cancel)?;
-        let title = filename.trim_end_matches(".pdf").to_owned();
+        let metadata = artifact
+            .metadata
+            .ok_or_else(|| SasooError::Incomplete("Missing PDF metadata report".into()))?;
+        let title = metadata
+            .title
+            .unwrap_or_else(|| filename.trim_end_matches(".pdf").to_owned());
+        let runtime = self.runtime;
         let saved = receipt.clone();
         let token = cancel.clone();
         #[cfg(test)]
@@ -516,13 +595,21 @@ impl PdfCandidate {
             .map_err(|_| SasooError::Internal("PDF publication fence stopped".into()))?;
         let id = self.db.blocking_call(move |conn| {
             let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
-            ensure_idle(&tx)?;
+            if runtime {
+                let accepting: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0)", [], |r| r.get(0)).map_err(db_sql_error)?;
+                if !accepting { return Err(SasooError::Conflict("Development runtime is shutting down".into())); }
+            } else {
+                ensure_idle(&tx)?;
+            }
             cancelled(&token)?;
             if hash(&read_bounded(&final_dir.join(&filename),MAX_PDF_BYTES as u64)?) != saved.source_sha256 {
                 return Err(SasooError::Conflict("Source changed before publication".into()));
             }
-            tx.execute("INSERT INTO papers(title,folder_name,domain,agent_used,status) VALUES(?1,?2,'general','general','pending')",params![title,folder_name]).map_err(db_sql_error)?;
+            tx.execute("INSERT INTO papers(title,folder_name,domain,agent_used,status,authors,doi,year) VALUES(?1,?2,?3,'general','pending',?4,?5,?6)",params![title,folder_name,metadata.domain,metadata.authors,metadata.doi,metadata.year]).map_err(db_sql_error)?;
             let id=PaperId(tx.last_insert_rowid());
+            for (index,image) in artifact.images.iter().enumerate(){
+                image.insert(&tx,id.0,&folder_name,index)?;
+            }
             insert_version(&tx,id,&filename,&saved)?;
             publish_operation(&tx, operation, &saved.version)?;
             tx.commit().map_err(db_sql_error)?;
@@ -543,7 +630,7 @@ impl PdfCandidate {
         let source = contained(&folder, &folder.join(&filename))?;
         let bytes = read_bounded(&source, MAX_PDF_BYTES as u64)?;
         let options = native_options();
-        let artifact = self.extract(
+        let mut artifact = self.extract(
             &PdfInput {
                 path: source.clone(),
                 source_sha256: Sha256::digest(&bytes).into(),
@@ -552,6 +639,10 @@ impl PdfCandidate {
             cancel,
             operation,
         )?;
+        // Refresh retains registered PNGs and their user-visible identities.
+        for image in &mut artifact.images {
+            image.encoded.clear();
+        }
         let parent = folder.join(".sasoo-runtime/pdf");
         contained(&folder, &parent)?;
         let version = uuid::Uuid::new_v4().to_string();
@@ -572,11 +663,17 @@ impl PdfCandidate {
             .active
             .lock()
             .map_err(|_| SasooError::Internal("PDF publication fence stopped".into()))?;
+        let runtime = self.runtime;
         self.db.blocking_call(move |conn| {
             let tx = conn
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(db_sql_error)?;
-            ensure_idle(&tx)?;
+            if runtime {
+                let allowed:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0) AND NOT EXISTS(SELECT 1 FROM runtime_executions WHERE paper_id=?1 AND state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')) AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1) AND EXISTS(SELECT 1 FROM pdf_candidate_versions WHERE version=?2 AND paper_id=?1 AND source_sha256=?3)",params![id.0,previous,receipt.source_sha256],|row|row.get(0)).map_err(db_sql_error)?;
+                if !allowed {return Err(SasooError::Conflict("Refresh requires an idle paper and unchanged PDF. Import a changed PDF separately.".into()));}
+            } else {
+                ensure_idle(&tx)?;
+            }
             cancelled(&token)?;
             let current: String = tx
                 .query_row(

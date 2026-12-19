@@ -33,7 +33,7 @@ interface MermaidRendererProps {
    * (or null when repair is unavailable/failed). Called at most once per
    * diagram source.
    */
-  onRepair?: (code: string, errorMessage: string) => Promise<string | null>;
+  onRepair?: (code: string, errorMessage: string, source?: string) => Promise<string | null>;
   /**
    * 종합 뷰 카드용. 헤더와 설명과 코드 편집기를 숨기고 렌더 결과만 그린다.
    * 렌더 사다리와 LLM 복구와 테마 재렌더는 그대로 동작한다.
@@ -371,13 +371,14 @@ export default function MermaidRenderer({
       const onRepairFn = onRepairRef.current;
       if (
         'error' in outcome &&
+        currentRenderId === renderIdRef.current &&
         onRepairFn &&
         repairAttemptedForRef.current !== sanitized
       ) {
         repairAttemptedForRef.current = sanitized;
         if (currentRenderId === renderIdRef.current) setIsRepairing(true);
         try {
-          const fixed = await onRepairFn(sanitized, outcome.error);
+          const fixed = await onRepairFn(sanitized, outcome.error, code);
           const fixedSanitized = fixed ? sanitizeMermaidCode(fixed) : '';
           if (fixedSanitized) {
             const second = await attemptRender(fixedSanitized, currentRenderId);

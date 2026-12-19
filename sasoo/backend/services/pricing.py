@@ -26,6 +26,7 @@ from typing import Final, NamedTuple
 
 # Pricing table (USD per 1M tokens). 한시 할인이 끝난 뒤의 표준가.
 PRICING: dict[str, dict[str, float]] = {
+    "gemini-4-hydrogen": {"input": 1.50, "output": 7.50, "cached_input": 0.075},
     # --- Gemini 3.x text ---
     "gemini-3.1-pro-preview": {"input": 2.00, "output": 12.00},
     # NOTE: >200K-token prompts are billed at $4.00 / $18.00. calc_cost applies
@@ -209,6 +210,10 @@ def calc_result_cost(result: Mapping[str, object], *, model: str | None = None) 
         raise PricingUsageError("Incomplete usage cannot be priced")
     tokens_in = _token_count(result.get("tokens_in"), "tokens_in")
     tokens_out = _token_count(result.get("tokens_out"), "tokens_out")
+    if used_model == "gemini-4-hydrogen":
+        cached = result.get("tokens_cached")
+        return calc_cost(used_model, tokens_in, tokens_out,
+                         cached_input_tokens=0 if cached is None else _token_count(cached, "tokens_cached"))
     if not used_model.startswith("gpt-"):
         return calc_cost(used_model, tokens_in, tokens_out)
     cached, written = result.get("tokens_cached"), result.get("tokens_cache_write")

@@ -131,8 +131,8 @@ impl DiagramService {
             .optional()
             .map_err(db_sql_error)
         })?;
-        let (title, folder) = row
-            .ok_or_else(|| SasooError::NotFound(format!("Paper {} not found.", paper_id.0)))?;
+        let (title, folder) =
+            row.ok_or_else(|| SasooError::NotFound(format!("Paper {} not found.", paper_id.0)))?;
         let mut comps = Path::new(&folder).components();
         if !matches!(comps.next(), Some(Component::Normal(name)) if !name.to_string_lossy().starts_with('.'))
             || comps.next().is_some()
@@ -207,11 +207,8 @@ impl DiagramService {
 
         let (chosen_mode, decision) = match target.render_mode {
             VisualizationRenderMode::Auto => {
-                let dec_spec = visualization_decision_spec(
-                    &target.title,
-                    &target.description,
-                    &target.style,
-                );
+                let dec_spec =
+                    visualization_decision_spec(&target.title, &target.description, &target.style);
                 let (dec_id, dec_outcome) =
                     gateway.call_decision_operation(&op_scope, dec_spec).await?;
                 request_ids.push(dec_id.0.to_string());
@@ -230,8 +227,7 @@ impl DiagramService {
             target,
             chosen_mode,
         )?;
-        let (img_id, outcome, images) =
-            gateway.call_image_operation(&op_scope, image_spec).await?;
+        let (img_id, outcome, images) = gateway.call_image_operation(&op_scope, image_spec).await?;
         request_ids.push(img_id.0.to_string());
 
         let (_img_in, _img_out, img_cost) = price_image_outcome(&image_choice.model, &outcome)?;
@@ -242,8 +238,13 @@ impl DiagramService {
         };
 
         let stem = format!("{}_{}", safe_artifact_stem(&target.title), target.id.max(0));
-        let (image_path, image_url, svg_path, svg_url, width, height) =
-            decode_and_persist_images(&images, chosen_mode, &stem, Some(output_dir), Some(url_prefix))?;
+        let (image_path, image_url, svg_path, svg_url, width, height) = decode_and_persist_images(
+            &images,
+            chosen_mode,
+            &stem,
+            Some(output_dir),
+            Some(url_prefix),
+        )?;
         let image_path = image_path
             .ok_or_else(|| SasooError::Internal("Persisted image path is missing".into()))?;
         let image_url = image_url

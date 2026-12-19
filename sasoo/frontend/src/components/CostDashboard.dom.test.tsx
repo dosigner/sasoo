@@ -61,3 +61,39 @@ it('keeps unknown runtime token totals separate from measured zero', async () =>
   expect(cells[3]?.textContent?.trim()).toBe('Unknown');
   expect(cells[4]?.textContent).toContain('Unknown');
 });
+
+it('keeps priced subtotals separate from missing costs and measured token counts', async () => {
+  const base = summary(1);
+  base.efficiency = null;
+  base.by_model[0].cost_usd = 0.75;
+  base.by_model[0].unknown_token_count = 0;
+  base.by_model[0].tokens_in = 42;
+  const container = await render(base);
+  expect(container.querySelector('tbody')?.textContent).toContain('Unknown (확인된 금액 $0.75)');
+  expect(container.querySelector('tbody')?.textContent).toContain('42');
+  expect(container.textContent).not.toContain('$0.00');
+  expect(container.querySelector('dl')?.textContent).toContain('2026-10Unknown');
+});
+
+it('queries a UTC month range, shows the filtered total, then restores all months', async () => {
+  const data = summary(0);
+  data.totals.total_cost_usd = 2.5;
+  api.getCostSummary.mockResolvedValue(data);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root!.render(<CostDashboard enablePeriodFilter />));
+  const inputs = container.querySelectorAll('input');
+  for (const [index, value] of ['2026-08', '2026-10'].entries()) {
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(inputs[index], value);
+      inputs[index].dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  await act(async () => container.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
+  expect(api.getCostSummary).toHaveBeenLastCalledWith({ from: '2026-08', to: '2026-10' });
+  expect(container.textContent).toContain('2026-08 ~ 2026-10 (UTC)');
+  expect(container.textContent).toContain('$2.50');
+  await act(async () => container.querySelector<HTMLButtonElement>('button[type=button]')!.click());
+  expect(api.getCostSummary).toHaveBeenLastCalledWith(undefined);
+});

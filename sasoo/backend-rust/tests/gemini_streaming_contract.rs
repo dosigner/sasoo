@@ -1,5 +1,6 @@
 //! Contract tests for Gemini Interactions SSE streaming, UTF-8/byte-boundary
 //! framing, thought signatures, non-completed responses, and ledgered streaming.
+use rust_decimal::Decimal;
 use sasoo_backend::{
     analysis::{
         pricing::{price, standard_rates},
@@ -30,7 +31,6 @@ use sasoo_backend::{
     },
     types::{AttemptId, CommitScope, ExecutionId, Generation, LocalRequestId, PaperId, ProviderId},
 };
-use rust_decimal::Decimal;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use std::{
@@ -161,12 +161,21 @@ fn sse_parser_handles_one_byte_utf8_splits_crlf_bom_comments_and_multiline_data(
 
     // Unterminated frame without blank line is flagged as truncated.
     let mut truncated = SseParser::new();
-    assert!(truncated.push(b"event: step.delta\ndata: {\"a\":1}\n").unwrap().is_empty());
+    assert!(
+        truncated
+            .push(b"event: step.delta\ndata: {\"a\":1}\n")
+            .unwrap()
+            .is_empty()
+    );
     assert!(truncated.finish().unwrap());
 
     // Invalid UTF-8 bytes are rejected.
     let mut bad_utf8 = SseParser::new();
-    assert!(bad_utf8.push(&[b'd', b'a', b't', b'a', b':', 0xFF, b'\n']).is_err());
+    assert!(
+        bad_utf8
+            .push(&[b'd', b'a', b't', b'a', b':', 0xFF, b'\n'])
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -174,7 +183,11 @@ async fn stream_generate_assembles_lifecycle_thought_signatures_and_modality_usa
     let spec = gemini_spec("gemini-4-hydrogen", Some("high"));
     let req = build_stream_request(&spec, "fixture-key").unwrap();
     assert_eq!(req.url, INTERACTIONS_URL);
-    assert!(req.headers.iter().any(|(k, v)| k == "accept" && v == "text/event-stream"));
+    assert!(
+        req.headers
+            .iter()
+            .any(|(k, v)| k == "accept" && v == "text/event-stream")
+    );
     let body: Value = serde_json::from_slice(&req.body).unwrap();
     assert_eq!(body["stream"], true);
     assert_eq!(body["model"], "gemini-4-hydrogen");
@@ -238,9 +251,21 @@ async fn stream_generate_assembles_lifecycle_thought_signatures_and_modality_usa
     assert_eq!(content["tokens_thought"], 300);
     assert_eq!(content["usage_complete"], true);
 
-    assert!(events.iter().any(|e| matches!(e, ProviderEvent::StatusUpdate(s) if s == "in_progress")));
-    assert!(events.iter().any(|e| matches!(e, ProviderEvent::ThoughtSummary(s) if s == "핵심 정리 중")));
-    assert!(events.iter().any(|e| matches!(e, ProviderEvent::ThoughtSignature(s) if s == "sig_encrypted_abc")));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ProviderEvent::StatusUpdate(s) if s == "in_progress"))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ProviderEvent::ThoughtSummary(s) if s == "핵심 정리 중"))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, ProviderEvent::ThoughtSignature(s) if s == "sig_encrypted_abc"))
+    );
     let streamed_tokens: String = events
         .iter()
         .filter_map(|e| match e {
@@ -254,11 +279,22 @@ async fn stream_generate_assembles_lifecycle_thought_signatures_and_modality_usa
         panic!("expected known usage");
     };
     let m = known.output_modalities.as_ref().unwrap();
-    assert_eq!((m.total_output_tokens, m.thought_tokens, m.text_tokens, m.image_tokens), (200, 300, 200, 0));
+    assert_eq!(
+        (
+            m.total_output_tokens,
+            m.thought_tokens,
+            m.text_tokens,
+            m.image_tokens
+        ),
+        (200, 300, 200, 0)
+    );
     let at = 1797206400000i64; // 2026-12-14 UTC
     let rates = standard_rates("gemini-4-hydrogen", at, 1000).unwrap();
     // (1000 * 1.50 + (200 + 300) * 7.50) / 1e6 = (1500 + 3750) / 1e6 = 0.00525
-    assert_eq!(price(known, &rates, at).unwrap(), Decimal::from_str("0.00525").unwrap());
+    assert_eq!(
+        price(known, &rates, at).unwrap(),
+        Decimal::from_str("0.00525").unwrap()
+    );
     assert!((result_cost(content, at).unwrap() - 0.00525).abs() < 1e-12);
 }
 
@@ -273,7 +309,10 @@ fn thought_signatures_extract_from_unary_and_round_trip_in_stateless_history() {
             {"type": "model_output", "content": [{"type": "text", "text": "done"}]}
         ]
     });
-    assert_eq!(extract_thought_signatures(&unary), vec!["sig_1", "sig_search"]);
+    assert_eq!(
+        extract_thought_signatures(&unary),
+        vec!["sig_1", "sig_search"]
+    );
 
     let req = build_stateless_request(
         "gemini-4-neon",
@@ -399,7 +438,10 @@ async fn incomplete_failed_cancelled_error_missing_completion_and_disconnect_nev
     ];
 
     for (name, sse, expected_terminal) in cases {
-        let transport = StreamFake::new(vec![FakeStreamItem::Ok(200, vec![Ok(sse.as_bytes().to_vec())])]);
+        let transport = StreamFake::new(vec![FakeStreamItem::Ok(
+            200,
+            vec![Ok(sse.as_bytes().to_vec())],
+        )]);
         let outcome = stream_generate(
             &RequestSpec {
                 id: LocalRequestId(Uuid::new_v4()),
@@ -413,12 +455,18 @@ async fn incomplete_failed_cancelled_error_missing_completion_and_disconnect_nev
         .unwrap();
         assert_eq!(outcome.terminal, expected_terminal, "{name}");
         assert_ne!(outcome.terminal, RequestOutcome::Completed, "{name}");
-        assert!(matches!(outcome.usage, UsageState::Unknown { .. }), "{name}");
+        assert!(
+            matches!(outcome.usage, UsageState::Unknown { .. }),
+            "{name}"
+        );
         assert!(!is_retryable(&outcome), "{name} must not blindly retry");
         let content = outcome.content.as_ref().unwrap();
         assert_eq!(content["usage_complete"], false, "{name}");
         assert_eq!(content["incomplete"], true, "{name}");
-        assert!(result_cost(content, 1797206400000).is_err(), "{name} must not finalize cost");
+        assert!(
+            result_cost(content, 1797206400000).is_err(),
+            "{name} must not finalize cost"
+        );
     }
 
     // Mid-stream transport disconnect -> OutcomeUnknown, unknown usage, never retryable.
@@ -464,8 +512,15 @@ fn unary_non_completed_statuses_never_report_completed_or_confirm_usage() {
         .to_string();
         let outcome = gemini::parse_response("gemini-4-hydrogen", 200, body.as_bytes(), 1);
         assert_eq!(outcome.terminal, RequestOutcome::Incomplete, "{status}");
-        assert!(matches!(outcome.usage, UsageState::Unknown { .. }), "{status}");
-        assert_eq!(outcome.content.as_ref().unwrap()["usage_complete"], false, "{status}");
+        assert!(
+            matches!(outcome.usage, UsageState::Unknown { .. }),
+            "{status}"
+        );
+        assert_eq!(
+            outcome.content.as_ref().unwrap()["usage_complete"],
+            false,
+            "{status}"
+        );
     }
 
     // Missing status field altogether.
@@ -493,7 +548,11 @@ fn stream_accumulator_rejects_mismatched_event_header_and_payload_type() {
 fn setup_gateway_db() -> (TempDir, Db, CommitScope, String, Uuid) {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
-    std::fs::write(root.join(".sasoo-rust-isolated-fixture"), "synthetic-only\n").unwrap();
+    std::fs::write(
+        root.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
     let paths = RuntimePaths {
         app_data_root: root.clone(),
         db_path: root.join("sasoo.db"),
@@ -504,7 +563,8 @@ fn setup_gateway_db() -> (TempDir, Db, CommitScope, String, Uuid) {
         owner_lock_path: root.join("owner.lock"),
     };
     let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
-    conn.execute_batch(include_str!("fixtures/legacy/schema.sql")).unwrap();
+    conn.execute_batch(include_str!("fixtures/legacy/schema.sql"))
+        .unwrap();
     drop(conn);
     let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
     let backup = create_backup(&db, &root.join("before.sqlite")).unwrap();
@@ -518,10 +578,17 @@ fn setup_gateway_db() -> (TempDir, Db, CommitScope, String, Uuid) {
     let instance = Uuid::new_v4();
     let owner: String = db
         .blocking_call(|c| {
-            Ok(c.query_row("SELECT owner_id FROM runtime_server_state WHERE singleton=1", [], |r| r.get(0)).unwrap())
+            Ok(c.query_row(
+                "SELECT owner_id FROM runtime_server_state WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap())
         })
         .unwrap();
-    let identity = json!({"owner_id": owner, "pid": std::process::id(), "instance_id": instance.to_string()}).to_string();
+    let identity =
+        json!({"owner_id": owner, "pid": std::process::id(), "instance_id": instance.to_string()})
+            .to_string();
     let s = scope.clone();
     db.blocking_call(move |c| {
         c.execute("INSERT INTO papers(id,title,folder_name,status) VALUES(1,'s','s','analyzing')", []).unwrap();
@@ -542,6 +609,7 @@ async fn ledger_gateway_call_stream_preserves_cancellation_unknown_and_retry_con
         let transport = Arc::new(StreamFake::new(vec![FakeStreamItem::Pending]));
         let cancel = CancellationToken::new();
         let budget = LiveBudget {
+            one_shot_epoch: None,
             policy_version: "a".repeat(64),
             config_sha256: [7; 32],
             source_sha256: [7; 32],
@@ -568,9 +636,14 @@ async fn ledger_gateway_call_stream_preserves_cancellation_unknown_and_retry_con
         spec.single_attempt = true;
         let ready = transport.entered.notified();
         let task = tokio::spawn(async move { gateway.call_stream(spec, |_| {}).await });
-        tokio::time::timeout(std::time::Duration::from_secs(2), ready).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), ready)
+            .await
+            .unwrap();
         cancel.cancel();
-        assert!(matches!(task.await.unwrap(), Err(SasooError::ProviderTransport(_))));
+        assert!(matches!(
+            task.await.unwrap(),
+            Err(SasooError::ProviderTransport(_))
+        ));
         assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
         let row: (String, String) = db
             .blocking_call(|c| {
@@ -583,6 +656,17 @@ async fn ledger_gateway_call_stream_preserves_cancellation_unknown_and_retry_con
             })
             .unwrap();
         assert_eq!(row, ("outcome_unknown".into(), "remote_unknown".into()));
+        let events: i64 = db
+            .blocking_call(|c| {
+                Ok(
+                    c.query_row("SELECT COUNT(*) FROM runtime_usage_events", [], |r| {
+                        r.get(0)
+                    })
+                    .unwrap(),
+                )
+            })
+            .unwrap();
+        assert_eq!(events, 1, "One dispatch must produce one usage event");
     }
 
     // 2. HTTP 503 before stream opens retries with distinct ledger IDs; complete stream settles cleanly.
@@ -622,8 +706,16 @@ async fn ledger_gateway_call_stream_preserves_cancellation_unknown_and_retry_con
         assert_eq!(transport.calls.load(Ordering::SeqCst), 2);
         let rows: Vec<(String, String, Option<String>)> = db
             .blocking_call(|c| {
-                let mut st = c.prepare("SELECT request_id, state, terminal FROM runtime_requests ORDER BY rowid").unwrap();
-                Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(std::result::Result::unwrap).collect())
+                let mut st = c
+                    .prepare(
+                        "SELECT request_id, state, terminal FROM runtime_requests ORDER BY rowid",
+                    )
+                    .unwrap();
+                Ok(st
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .unwrap()
+                    .map(std::result::Result::unwrap)
+                    .collect())
             })
             .unwrap();
         assert_eq!(rows.len(), 2);
@@ -659,8 +751,10 @@ async fn ledger_gateway_call_stream_preserves_cancellation_unknown_and_retry_con
         assert_eq!(transport.calls.load(Ordering::SeqCst), 1);
         let state: String = db
             .blocking_call(|c| {
-                Ok(c.query_row("SELECT state FROM runtime_requests", [], |r| r.get(0))
-                    .unwrap())
+                Ok(
+                    c.query_row("SELECT state FROM runtime_requests", [], |r| r.get(0))
+                        .unwrap(),
+                )
             })
             .unwrap();
         assert_eq!(state, "outcome_unknown");
@@ -752,7 +846,10 @@ async fn loopback_http_chunked_sse_streams_through_reqwest_and_gemini_stream_gen
                     .strip_prefix("https://generativelanguage.googleapis.com")
                     .filter(|p| *p == "/v1/interactions")
                     .ok_or_else(|| SasooError::Forbidden("loopback only".into()))?;
-                let mut builder = self.client.post(format!("{}{path}", self.base)).body(req.body);
+                let mut builder = self
+                    .client
+                    .post(format!("{}{path}", self.base))
+                    .body(req.body);
                 for (k, v) in req.headers {
                     builder = builder.header(k, v);
                 }
@@ -772,7 +869,9 @@ async fn loopback_http_chunked_sse_streams_through_reqwest_and_gemini_stream_gen
                             }
                             Ok(None) => break,
                             Err(e) => {
-                                let _ = tx.send(Err(SasooError::OutcomeUnknown(e.to_string()))).await;
+                                let _ = tx
+                                    .send(Err(SasooError::OutcomeUnknown(e.to_string())))
+                                    .await;
                                 break;
                             }
                         }

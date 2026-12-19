@@ -7,6 +7,15 @@ interface ReportContent {
   markdown: string;
 }
 
+// Keep the normal Markdown URL policy. Only the exporter's standalone PNG
+// lines need a data URL, and no raw HTML is imported into the document.
+function ReportBody({ markdown }: { markdown: string }) {
+  const parts = markdown.split(/^!\[Sasoo PNG\]\((data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2})\)$/m);
+  return parts.map((part, index) => index % 2 === 0
+    ? <Markdown key={index}>{part}</Markdown>
+    : <img key={index} src={part} alt="보고서 그림" />);
+}
+
 export function buildReportHtml(report: ReportContent): string {
   const html = renderToStaticMarkup(
     <html lang="ko">
@@ -17,6 +26,7 @@ export function buildReportHtml(report: ReportContent): string {
         <style>{`
           :root { color-scheme: light dark; }
           body { font-family: Pretendard, system-ui, sans-serif; max-width: 44rem; margin: 2rem auto; padding: 0 1rem; font-size: .9375rem; line-height: 1.625rem; overflow-wrap: anywhere; word-break: keep-all; }
+          img { max-width: 100%; height: auto; }
           strong, h1, h2, h3, h4 { font-weight: 650; }
           h1 { font-size: 1.5rem; line-height: 2rem; }
           h2 { font-size: 1.25rem; } h3 { font-size: 1.0625rem; }
@@ -30,7 +40,7 @@ export function buildReportHtml(report: ReportContent): string {
           .katex-html { display: none; }
         `}</style>
       </head>
-      <body><main><Markdown>{report.markdown}</Markdown></main></body>
+      <body><main><ReportBody markdown={report.markdown} /></main></body>
     </html>,
   );
   // React hoists image preloads before JSX CSP metadata.

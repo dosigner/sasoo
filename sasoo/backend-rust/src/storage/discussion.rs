@@ -79,8 +79,7 @@ pub fn append_user(db: &Db, paper: PaperId, content: String) -> Result<i64> {
     })
 }
 
-pub fn append_answer(db: &Db, paper: PaperId, answer: Answer) -> Result<i64> {
-    require_owner(db)?;
+fn validate_answer(answer: &Answer) -> Result<()> {
     if !matches!(answer.status.as_str(), "complete" | "interrupted")
         || answer.tokens_in.is_some_and(|v| v < 0)
         || answer.tokens_out.is_some_and(|v| v < 0)
@@ -94,6 +93,12 @@ pub fn append_answer(db: &Db, paper: PaperId, answer: Answer) -> Result<i64> {
             "Invalid answer status or usage".into(),
         ));
     }
+    Ok(())
+}
+
+pub fn append_answer(db: &Db, paper: PaperId, answer: Answer) -> Result<i64> {
+    require_owner(db)?;
+    validate_answer(&answer)?;
     let context = answer
         .context
         .map(|v| serde_json::to_string(&v))
@@ -195,4 +200,79 @@ pub fn list_messages(db: &Db, paper: PaperId) -> Result<Vec<Message>> {
 }
 pub fn active_context(db: &Db, paper: PaperId) -> Result<Vec<Message>> {
     read_messages(db, paper, true)
+}
+
+/// Add discussion metadata only after backing up the development database.
+pub fn ensure_discussion_context(db: &Db) -> Result<()> {
+    require_owner(db)?;
+    if !db.blocking_call(|conn| has_context_column(conn))? {
+        let root = db
+            .path()
+            .parent()
+            .ok_or_else(|| SasooError::InvalidInput("Missing discussion root".into()))?;
+        let backup = super::migrations::create_backup(
+            db,
+            &root.join(format!("before-discussion-{}.sqlite", uuid::Uuid::new_v4())),
+        )?;
+        super::migrations::migrate_discussion_context(db, &backup)?;
+    }
+    Ok(())
+}
+
+pub fn delete_all(db: &Db, paper: PaperId) -> Result<()> {
+    require_owner(db)?;
+    db.blocking_call(move |conn| {
+        conn.execute(
+            "DELETE FROM discussion_messages WHERE paper_id=?1",
+            [paper.0],
+        )
+        .map_err(db_sql_error)?;
+        Ok(())
+    })
+}
+
+pub struct Turn {
+    pub history: Vec<Message>,
+    pub reset: Option<Message>,
+    pub user_id: i64,
+    pub answer_id: i64,
+}
+
+/// Start with an interrupted answer so even abrupt shutdown cannot invent a completed turn.
+pub fn reserve_turn(db: &Db, paper: PaperId, question: String, context: Value) -> Result<Turn> {
+    require_owner(db)?;
+    if question.trim().is_empty() {
+        return Err(SasooError::InvalidInput("Message is required".into()));
+    }
+    db.blocking_call(move|conn|{
+        let tx=conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        let mut history=query_messages(&tx,paper,true)?;
+        let prior=history.iter().rev().find(|m|m.kind=="sasoo");
+        let estimated=prior.map_or(0,|m|m.tokens_in.unwrap_or_default().max(0) as usize + m.content.chars().count()).saturating_add(question.chars().count());
+        let reset=if estimated>260_000 || history.iter().map(|m|m.content.chars().count()).sum::<usize>()>260_000{
+            tx.execute("INSERT INTO discussion_messages(paper_id,kind,reset_reason) VALUES(?1,'reset','budget')",[paper.0]).map_err(db_sql_error)?;
+            history.clear();
+            query_messages(&tx,paper,false)?.pop()
+        }else{None};
+        tx.execute("INSERT INTO discussion_messages(paper_id,kind,content) VALUES(?1,'user',?2)",params![paper.0,question]).map_err(db_sql_error)?;
+        let user_id=tx.last_insert_rowid();
+        tx.execute("INSERT INTO discussion_messages(paper_id,kind,status,context_json) VALUES(?1,'sasoo','interrupted',?2)",params![paper.0,context.to_string()]).map_err(db_sql_error)?;
+        let answer_id=tx.last_insert_rowid();
+        tx.commit().map_err(db_sql_error)?;
+        Ok(Turn{history,reset,user_id,answer_id})
+    })
+}
+
+/// A deleted or reset conversation must never be resurrected by a late provider response.
+pub fn save_turn(db: &Db, paper: PaperId, id: i64, answer: Answer) -> Result<()> {
+    require_owner(db)?;
+    validate_answer(&answer)?;
+    db.blocking_call(move|conn|{
+        let changed=conn.execute("UPDATE discussion_messages SET content=?1,status=?2,model_used=?3,tokens_in=?4,tokens_out=?5,cost_usd=?6,context_json=?7
+            WHERE paper_id=?8 AND id=?9 AND kind='sasoo' AND status='interrupted'
+            AND NOT EXISTS(SELECT 1 FROM discussion_messages WHERE paper_id=?8 AND kind='reset' AND id>?9)",
+            params![answer.content,answer.status,answer.model_used,answer.tokens_in,answer.tokens_out,answer.cost_usd,answer.context.map(|v|v.to_string()),paper.0,id]).map_err(db_sql_error)?;
+        if changed!=1{return Err(SasooError::Conflict("The discussion changed during the answer".into()))}
+        Ok(())
+    })
 }

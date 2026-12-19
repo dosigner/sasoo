@@ -8,8 +8,8 @@ use crate::{
     error::{Result, SasooError},
     providers::{
         gemini::{
-            DECISION_MODEL, DecisionAnswer, DecisionOutcome, DecisionQuestion,
-            DecisionRequestSpec, NoulCriteria,
+            DECISION_MODEL, DecisionAnswer, DecisionOutcome, DecisionQuestion, DecisionRequestSpec,
+            NoulCriteria,
         },
         types::{InputPart, ProviderInput, RequestOutcome, UsageState},
     },
@@ -81,11 +81,26 @@ pub fn screening_decision_spec(screening_input: &str) -> DecisionRequestSpec {
         DecisionQuestion::Choice {
             instructions: "Classify the primary scientific domain of this paper.".into(),
             criteria: BTreeMap::from([
-                ("optics".into(), "Optics, photonics, lasers, or imaging physics".into()),
-                ("bio".into(), "Biology, medicine, biochemistry, or life sciences".into()),
-                ("ai_ml".into(), "Machine learning, AI, or computer vision/NLP".into()),
-                ("ee".into(), "Electrical, RF, semiconductor, or circuit engineering".into()),
-                ("general".into(), "Other scientific or engineering discipline".into()),
+                (
+                    "optics".into(),
+                    "Optics, photonics, lasers, or imaging physics".into(),
+                ),
+                (
+                    "bio".into(),
+                    "Biology, medicine, biochemistry, or life sciences".into(),
+                ),
+                (
+                    "ai_ml".into(),
+                    "Machine learning, AI, or computer vision/NLP".into(),
+                ),
+                (
+                    "ee".into(),
+                    "Electrical, RF, semiconductor, or circuit engineering".into(),
+                ),
+                (
+                    "general".into(),
+                    "Other scientific or engineering discipline".into(),
+                ),
             ]),
         },
     );
@@ -95,18 +110,32 @@ pub fn screening_decision_spec(screening_input: &str) -> DecisionRequestSpec {
             instructions: "Classify the publication type of this paper.".into(),
             criteria: BTreeMap::from([
                 ("article".into(), "Full original research article".into()),
-                ("letter".into(), "Short original letter or communication".into()),
-                ("review".into(), "Review or survey paper summarizing prior work".into()),
+                (
+                    "letter".into(),
+                    "Short original letter or communication".into(),
+                ),
+                (
+                    "review".into(),
+                    "Review or survey paper summarizing prior work".into(),
+                ),
             ]),
         },
     );
     questions.insert(
         "recipe_applicable".into(),
         DecisionQuestion::Noul {
-            instructions: "Does the paper contain reproducible experimental, training, or design procedures?".into(),
+            instructions:
+                "Does the paper contain reproducible experimental, training, or design procedures?"
+                    .into(),
             criteria: Some(NoulCriteria {
-                true_description: Some("Concrete parameters, materials, equipment, or training steps are reported".into()),
-                false_description: Some("Review, opinion, or abstract-only document without reproducible procedure".into()),
+                true_description: Some(
+                    "Concrete parameters, materials, equipment, or training steps are reported"
+                        .into(),
+                ),
+                false_description: Some(
+                    "Review, opinion, or abstract-only document without reproducible procedure"
+                        .into(),
+                ),
             }),
         },
     );
@@ -123,7 +152,8 @@ pub fn screening_decision_spec(screening_input: &str) -> DecisionRequestSpec {
     questions.insert(
         "is_experimental".into(),
         DecisionQuestion::Noul {
-            instructions: "Does the paper report physical laboratory or empirical experiments?".into(),
+            instructions: "Does the paper report physical laboratory or empirical experiments?"
+                .into(),
             criteria: Some(NoulCriteria {
                 true_description: Some("Reports measurements or empirical experiments".into()),
                 false_description: Some("Purely theoretical or survey paper".into()),
@@ -144,7 +174,8 @@ pub fn screening_decision_spec(screening_input: &str) -> DecisionRequestSpec {
     questions.insert(
         "complexity".into(),
         DecisionQuestion::Score {
-            instructions: "Rate technical complexity on a 0..2 scale (0=low, 1=medium, 2=high).".into(),
+            instructions: "Rate technical complexity on a 0..2 scale (0=low, 1=medium, 2=high)."
+                .into(),
             criteria: vec![
                 "Low complexity".into(),
                 "Medium complexity".into(),
@@ -168,18 +199,27 @@ pub fn visualization_decision_spec(
     description: &str,
     style: &str,
 ) -> DecisionRequestSpec {
-    let prompt = format!(
-        "Diagram request:\nTitle: {title}\nStyle: {style}\nDescription:\n{description}"
-    );
+    let prompt =
+        format!("Diagram request:\nTitle: {title}\nStyle: {style}\nDescription:\n{description}");
     let mut questions = BTreeMap::new();
     questions.insert(
         "diagram_purpose".into(),
         DecisionQuestion::Choice {
-            instructions: "Classify the primary visual purpose of this scientific illustration.".into(),
+            instructions: "Classify the primary visual purpose of this scientific illustration."
+                .into(),
             criteria: BTreeMap::from([
-                ("structure".into(), "System architecture, optical/experimental setup, or component layout".into()),
-                ("process".into(), "Multi-step experimental or algorithmic workflow".into()),
-                ("comparison".into(), "Baseline vs proposed visual comparison".into()),
+                (
+                    "structure".into(),
+                    "System architecture, optical/experimental setup, or component layout".into(),
+                ),
+                (
+                    "process".into(),
+                    "Multi-step experimental or algorithmic workflow".into(),
+                ),
+                (
+                    "comparison".into(),
+                    "Baseline vs proposed visual comparison".into(),
+                ),
             ]),
         },
     );
@@ -212,15 +252,17 @@ pub fn visualization_decision_spec(
     }
 }
 
-fn decision_cost(outcome: &DecisionOutcome, at: i64) -> Result<(Option<u64>, Option<u64>, Option<f64>)> {
+fn decision_cost(
+    outcome: &DecisionOutcome,
+    at: i64,
+) -> Result<(Option<u64>, Option<u64>, Option<f64>)> {
     match &outcome.usage {
         UsageState::Known(usage) => {
             let rates = standard_rates(DECISION_MODEL, at, usage.tokens_in)?;
             let cost = price(usage, &rates, at)?;
-            let usd = cost
-                .to_string()
-                .parse::<f64>()
-                .map_err(|_| SasooError::Internal("Decision price could not be represented".into()))?;
+            let usd = cost.to_string().parse::<f64>().map_err(|_| {
+                SasooError::Internal("Decision price could not be represented".into())
+            })?;
             Ok((Some(usage.tokens_in), Some(usage.tokens_out), Some(usd)))
         }
         UsageState::Unknown { .. } | UsageState::Conflicting { .. } => Ok((None, None, None)),
@@ -238,7 +280,9 @@ fn require_completed(outcome: &DecisionOutcome) -> Result<()> {
 
 fn expect_choice(outcome: &DecisionOutcome, key: &str) -> Result<(String, f64)> {
     match outcome.answers.get(key) {
-        Some(DecisionAnswer::Choice { choice, confidence, .. }) => Ok((choice.clone(), *confidence)),
+        Some(DecisionAnswer::Choice {
+            choice, confidence, ..
+        }) => Ok((choice.clone(), *confidence)),
         _ => Err(SasooError::Incomplete(format!(
             "Decision answer `{key}` is missing or not a choice"
         ))),

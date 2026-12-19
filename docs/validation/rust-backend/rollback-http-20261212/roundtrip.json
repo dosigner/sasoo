@@ -1,0 +1,124 @@
+{
+  "rust_binary_sha256": "77050c7b0ffb8df9656e3b32512c6f507069499808595fc130ab7bbfc812c176",
+  "driver_sha256": "7e853f076fdedacb793b896056d21dbe85274989e4561c33d009dfdbe46cac21",
+  "rust_core_sha256": "7ea5e1da462f801b86175f804c2715db6d55d14690b48a429fdb3a99a644e035",
+  "rust_inline_png_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+  "before": {
+    "phases": [],
+    "row_count": 0,
+    "export_count": 0,
+    "rows_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "ledger": {
+      "runtime_requests": 7,
+      "runtime_usage_events": 7,
+      "runtime_executions": 1
+    },
+    "png_count": 0
+  },
+  "passes": [
+    {
+      "post_cli": {
+        "phases": [
+          "citation",
+          "deep_dive",
+          "recipe",
+          "screening",
+          "synthesis",
+          "visual",
+          "visualization"
+        ],
+        "row_count": 7,
+        "export_count": 7,
+        "rows_sha256": "0bc482fbdadaadf347db68be6be59d9d7411c159c3cfc604ddd661e7a49181aa",
+        "ledger": {
+          "runtime_requests": 7,
+          "runtime_usage_events": 7,
+          "runtime_executions": 1
+        },
+        "png_count": 1
+      },
+      "python_http": {
+        "status": "completed",
+        "progress_pct": 100.0,
+        "checks": {
+          "screening": "completed",
+          "citation": "completed",
+          "visual": "completed",
+          "recipe": "completed",
+          "deep_dive": "completed",
+          "synthesis": "completed",
+          "visualization": "completed",
+          "review_map": "skipped"
+        },
+        "core_sha256": "7ea5e1da462f801b86175f804c2715db6d55d14690b48a429fdb3a99a644e035",
+        "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+        "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+        "image_size_px": [
+          1024,
+          512
+        ],
+        "image_http_status": 200,
+        "cost_totals": {
+          "total_papers": 1,
+          "total_cost_usd": 0.001,
+          "unknown_cost_count": 1,
+          "avg_cost_per_paper": 0.001,
+          "total_tokens_in": 5195,
+          "total_tokens_out": 2163
+        }
+      }
+    },
+    {
+      "post_cli": {
+        "phases": [
+          "citation",
+          "deep_dive",
+          "recipe",
+          "screening",
+          "synthesis",
+          "visual",
+          "visualization"
+        ],
+        "row_count": 7,
+        "export_count": 7,
+        "rows_sha256": "0bc482fbdadaadf347db68be6be59d9d7411c159c3cfc604ddd661e7a49181aa",
+        "ledger": {
+          "runtime_requests": 7,
+          "runtime_usage_events": 7,
+          "runtime_executions": 1
+        },
+        "png_count": 1
+      },
+      "python_http": {
+        "status": "completed",
+        "progress_pct": 100.0,
+        "checks": {
+          "screening": "completed",
+          "citation": "completed",
+          "visual": "completed",
+          "recipe": "completed",
+          "deep_dive": "completed",
+          "synthesis": "completed",
+          "visualization": "completed",
+          "review_map": "skipped"
+        },
+        "core_sha256": "7ea5e1da462f801b86175f804c2715db6d55d14690b48a429fdb3a99a644e035",
+        "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+        "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+        "image_size_px": [
+          1024,
+          512
+        ],
+        "image_http_status": 200,
+        "cost_totals": {
+          "total_papers": 1,
+          "total_cost_usd": 0.001,
+          "unknown_cost_count": 1,
+          "avg_cost_per_paper": 0.001,
+          "total_tokens_in": 5195,
+          "total_tokens_out": 2163
+        }
+      }
+    }
+  ]
+}

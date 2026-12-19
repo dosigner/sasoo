@@ -6,7 +6,7 @@ import { S } from '@/lib/strings';
 import { assetExtension, downloadBlob, safeAssetFilename } from '@/lib/download';
 import { resolveArtifactPlaceholder } from '@/lib/artifactState';
 import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
-import { generateFigureExplanation } from '@/lib/api';
+import { cancelFigureExplanation, generateFigureExplanation } from '@/lib/api';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { AppIcon } from '@/components/icons';
 import { Badge, Tooltip } from '@/components/ui';
@@ -23,6 +23,7 @@ interface FigureGalleryProps {
   figures: Figure[];
   paperId: string;
   generationSupported?: boolean;
+  cancelSupported?: boolean;
   loading?: boolean;
   visualState?: VisualState;
   visualError?: string | null;
@@ -174,6 +175,7 @@ interface LightboxProps {
   figures: Figure[];
   paperId: string;
   generationSupported: boolean;
+  cancelSupported: boolean;
   currentIndex: number;
   isClosing: boolean;
   onClose: () => void;
@@ -181,10 +183,36 @@ interface LightboxProps {
   onNext: () => void;
 }
 
+function CancelExplanation({ paperId, figureId }: { paperId: string; figureId: number }) {
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState('');
+  const cancel = async () => {
+    setPending(true);
+    setMessage('');
+    try {
+      // Only the stream can confirm whether cancellation won the race with completion.
+      if (await cancelFigureExplanation(paperId, figureId)) return;
+      setMessage('취소할 요청을 찾지 못했어요. 응답을 기다리고 있어요.');
+    } catch {
+      setMessage('취소 요청을 확인하지 못했어요. 다시 시도해 주세요.');
+    }
+    setPending(false);
+  };
+  return (
+    <div className="flex items-center gap-2 px-6 pt-4">
+      <button type="button" className="btn-secondary text-xs" disabled={pending} onClick={cancel}>
+        {pending ? '취소 요청 중' : '그림 설명 취소'}
+      </button>
+      {message && <span role="status" className="text-xs text-fg-muted">{message}</span>}
+    </div>
+  );
+}
+
 function Lightbox({
   figures,
   paperId,
   generationSupported,
+  cancelSupported,
   currentIndex,
   isClosing,
   onClose,
@@ -418,6 +446,9 @@ function Lightbox({
             className="flex-1 overflow-y-auto min-w-0 min-h-0 figure-explanation-panel"
             onScroll={handleRightPanelScroll}
           >
+            {cancelSupported && generationSupported && isLoading && (
+              <CancelExplanation key={figureId} paperId={paperId} figureId={figureId} />
+            )}
             {isLoading && !streamedText ? (
               <ExplanationSkeleton />
             ) : error ? (
@@ -471,7 +502,7 @@ function Lightbox({
               <div className="flex flex-col items-center justify-center h-full text-center p-8">
                 <AppIcon name="library" className="w-10 h-10 text-fg-muted mb-3" />
                 <p className="text-sm text-fg-muted">
-                  {generationSupported ? S.figures.clickForExplanation : 'Unsupported: 이 실행 모드에서는 새 Figure 설명을 만들 수 없어요.'}
+                  {generationSupported ? S.figures.clickForExplanation : cancelSupported ? '그림 설명을 생성하려면 이 논문의 그림 모델을 승인해 주세요.' : 'Unsupported: 이 실행 모드에서는 새 Figure 설명을 만들 수 없어요.'}
                 </p>
               </div>
             )}
@@ -646,6 +677,7 @@ export default function FigureGallery({
   figures,
   paperId,
   generationSupported = true,
+  cancelSupported = false,
   loading = false,
   // 기본값이 'ready'면 "아직 모른다"가 "없다"로 바뀐다.
   // 부모는 visualState={figures?.visual_state}를 넘기는데, /figures 응답이 도착하기
@@ -854,6 +886,7 @@ export default function FigureGallery({
           figures={figures}
           paperId={paperId}
           generationSupported={generationSupported}
+          cancelSupported={cancelSupported}
           currentIndex={lightboxIndex}
           isClosing={lightboxClosing}
           onClose={closeLightbox}

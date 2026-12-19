@@ -26,11 +26,7 @@ use sasoo_backend::{
         gemini::{DECISIONS_URL, INTERACTIONS_BETA_URL, INTERACTIONS_URL},
         transport::{BoxFuture, HttpRequest, HttpResponse, ResponseStream, Transport},
     },
-    runtime::{
-        gateway::LedgerGateway,
-        ledger::Ledger,
-        publish::AnalysisPublisher,
-    },
+    runtime::{gateway::LedgerGateway, ledger::Ledger, publish::AnalysisPublisher},
     storage::{
         db::{Db, DbAccess, open_db},
         migrations::{create_backup, migrate_owned_db},
@@ -102,10 +98,10 @@ impl Transport for ScriptedProvider {
     fn send(&self, req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse>> {
         Box::pin(async move {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
-            self.seen.lock().unwrap().push(RecordedCall {
-                url: req.url,
-                body,
-            });
+            self.seen
+                .lock()
+                .unwrap()
+                .push(RecordedCall { url: req.url, body });
             let next = self
                 .queue
                 .lock()
@@ -128,10 +124,10 @@ impl Transport for ScriptedProvider {
     fn send_stream(&self, req: HttpRequest) -> BoxFuture<'_, Result<(u16, ResponseStream)>> {
         Box::pin(async move {
             let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
-            self.seen.lock().unwrap().push(RecordedCall {
-                url: req.url,
-                body,
-            });
+            self.seen
+                .lock()
+                .unwrap()
+                .push(RecordedCall { url: req.url, body });
             let next = self
                 .queue
                 .lock()
@@ -161,7 +157,11 @@ impl Transport for ScriptedProvider {
 fn setup_runtime_db(settings: &[(&str, &str)]) -> (TempDir, RuntimePaths, Db, String) {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
-    std::fs::write(root.join(".sasoo-rust-isolated-fixture"), "synthetic-only\n").unwrap();
+    std::fs::write(
+        root.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
     std::fs::create_dir_all(root.join("library/paper_one")).unwrap();
     let paths = RuntimePaths {
         app_data_root: root.clone(),
@@ -253,7 +253,9 @@ async fn chat_http_sse_streams_through_ledger_gateway_and_persists_discussion() 
         .chunks(3)
         .map(|c| Ok(c.to_vec()))
         .collect();
-    let provider = Arc::new(ScriptedProvider::new(vec![ScriptedResp::Stream(200, chunks)]));
+    let provider = Arc::new(ScriptedProvider::new(vec![ScriptedResp::Stream(
+        200, chunks,
+    )]));
     let ledger = Arc::new(Ledger::open(db.clone(), dir.path().join("spool")).unwrap());
     let chat_service = Arc::new(ChatService {
         db: db.clone(),
@@ -282,7 +284,10 @@ async fn chat_http_sse_streams_through_ledger_gateway_and_persists_discussion() 
         resp.headers()["content-type"].to_str().unwrap(),
         "text/event-stream; charset=utf-8"
     );
-    assert_eq!(resp.headers()["cache-control"].to_str().unwrap(), "no-cache");
+    assert_eq!(
+        resp.headers()["cache-control"].to_str().unwrap(),
+        "no-cache"
+    );
     assert_eq!(resp.headers()["x-accel-buffering"].to_str().unwrap(), "no");
 
     let raw_sse = resp.text().await.unwrap();
@@ -342,7 +347,10 @@ async fn chat_http_sse_streams_through_ledger_gateway_and_persists_discussion() 
             .unwrap())
         })
         .unwrap();
-    assert_eq!((state.as_str(), terminal.as_deref(), has_op), ("settled", Some("complete"), true));
+    assert_eq!(
+        (state.as_str(), terminal.as_deref(), has_op),
+        ("settled", Some("complete"), true)
+    );
     server.abort();
 }
 
@@ -555,7 +563,12 @@ async fn paperbanana_and_regenerate_http_routes_wire_decisions_and_nano_banana_3
     assert_eq!(pb_auto["height"], 3);
     assert_eq!(pb_auto["model_used"], "gemini-nano-banana-3");
     assert_eq!(pb_auto["render_mode"], "svg_layering");
-    assert!(pb_auto["image_url"].as_str().unwrap().starts_with("/static/library/paper_one/paperbanana/"));
+    assert!(
+        pb_auto["image_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("/static/library/paper_one/paperbanana/")
+    );
     assert!(pb_auto["svg_url"].as_str().unwrap().ends_with(".svg"));
     assert!(PathBuf::from(pb_auto["image_path"].as_str().unwrap()).is_file());
     assert!(PathBuf::from(pb_auto["svg_path"].as_str().unwrap()).is_file());
@@ -582,7 +595,9 @@ async fn paperbanana_and_regenerate_http_routes_wire_decisions_and_nano_banana_3
 
     // 3. Visualization regenerate route -> returns OpenAPI VisualizationItem.
     let regen: Value = client
-        .post(format!("http://{addr}/api/analysis/1/visualizations/42/regenerate"))
+        .post(format!(
+            "http://{addr}/api/analysis/1/visualizations/42/regenerate"
+        ))
         .header("Authorization", "Bearer test-local-token")
         .json(&json!({"title": "Beam Path", "render_mode": "opaque"}))
         .send()
@@ -596,7 +611,12 @@ async fn paperbanana_and_regenerate_http_routes_wire_decisions_and_nano_banana_3
     assert_eq!(regen["status"], "completed");
     assert_eq!(regen["provider"], "gemini");
     assert_eq!(regen["image_model"], "gemini-nano-banana-3");
-    assert!(regen["image_url"].as_str().unwrap().starts_with("/static/library/paper_one/visualizations/"));
+    assert!(
+        regen["image_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("/static/library/paper_one/visualizations/")
+    );
     assert!(PathBuf::from(regen["image_path"].as_str().unwrap()).is_file());
 
     // Verify exact wire URLs and payloads across all 4 calls.
@@ -606,7 +626,10 @@ async fn paperbanana_and_regenerate_http_routes_wire_decisions_and_nano_banana_3
     assert_eq!(seen[0].body["model"], "gemini-decision-1");
     assert_eq!(seen[1].url, INTERACTIONS_BETA_URL);
     assert_eq!(seen[1].body["model"], "gemini-nano-banana-3");
-    assert_eq!(seen[1].body["generation_config"]["image_config"]["task"], "svg_layering");
+    assert_eq!(
+        seen[1].body["generation_config"]["image_config"]["task"],
+        "svg_layering"
+    );
     assert_eq!(seen[2].url, INTERACTIONS_BETA_URL);
     assert_eq!(seen[2].body["response_format"]["background"], "transparent");
     assert_eq!(seen[3].url, INTERACTIONS_BETA_URL);
@@ -802,7 +825,8 @@ async fn pipeline_driver_wires_screening_decisions_and_nano_banana_3_visualizati
         live_budget: None,
     });
     let pub_db = open_db(&paths, DbAccess::Worker).unwrap();
-    let publisher = AnalysisPublisher::open(pub_db, dir.path().join("artifacts"), owner, instance).unwrap();
+    let publisher =
+        AnalysisPublisher::open(pub_db, dir.path().join("artifacts"), owner, instance).unwrap();
     let ctx = RunContext {
         scope,
         snapshot,
@@ -828,7 +852,8 @@ async fn pipeline_driver_wires_screening_decisions_and_nano_banana_3_visualizati
         ctx,
         gateway,
         publisher,
-        "Abstract: Free-space optical communication with adaptive optics wave-front correction.".into(),
+        "Abstract: Free-space optical communication with adaptive optics wave-front correction."
+            .into(),
         VisualSnapshot {
             contract: json!({"visual_state": "ready"}),
             figures: vec![],
@@ -864,10 +889,20 @@ async fn pipeline_driver_wires_screening_decisions_and_nano_banana_3_visualizati
     };
     assert_eq!(screening_stage.payload["model_used"], "gemini-4-hydrogen");
     assert_eq!(screening_stage.payload["decisions"]["domain"], "optics");
-    assert_eq!(screening_stage.payload["decisions"]["recipe_applicable"], true);
+    assert_eq!(
+        screening_stage.payload["decisions"]["recipe_applicable"],
+        true
+    );
     assert_eq!(screening_stage.payload["decisions"]["tokens_out"], 0);
     // Decision cost: 1000 * 0.10 / 1e6 = 0.0001
-    assert!((screening_stage.payload["decisions"]["cost_usd"].as_f64().unwrap() - 0.0001).abs() < 1e-12);
+    assert!(
+        (screening_stage.payload["decisions"]["cost_usd"]
+            .as_f64()
+            .unwrap()
+            - 0.0001)
+            .abs()
+            < 1e-12
+    );
 
     // Run Visualization stage wired to Decisions API + Nano Banana 3.
     let viz_stage = match driver
@@ -881,7 +916,8 @@ async fn pipeline_driver_wires_screening_decisions_and_nano_banana_3_visualizati
         }
     };
     assert_eq!(viz_stage.payload["model_used"], "gemini-nano-banana-3");
-    let viz_result: Value = serde_json::from_str(viz_stage.payload["result"].as_str().unwrap()).unwrap();
+    let viz_result: Value =
+        serde_json::from_str(viz_stage.payload["result"].as_str().unwrap()).unwrap();
     let item = &viz_result["items"][0];
     assert_eq!(item["render_mode"], "transparent");
     assert_eq!(item["diagram_type"], "process");

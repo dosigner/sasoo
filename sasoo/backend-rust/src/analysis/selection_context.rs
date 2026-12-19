@@ -142,7 +142,7 @@ pub fn match_selection(pages: &[String], selection: Selection) -> Result<Selecti
                 .rev()
                 .collect();
             if needle != raw_trimmed
-                && !chars[start..end].iter().any(|c| *c == '\u{ad}')
+                && !chars[start..end].contains(&'\u{ad}')
                 && !chars[start..end]
                     .windows(2)
                     .any(|w| w[0] == '-' && w[1] == '\n')

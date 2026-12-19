@@ -7,7 +7,7 @@ fn script() -> PathBuf {
 
 #[test]
 fn stored_evidence_rejects_missing_metrics_and_false_provenance() {
-    let output = Command::new("python3")
+    let output = Command::new(if cfg!(windows) { "python" } else { "python3" })
         .arg(script())
         .arg("--self-test")
         .output()
@@ -23,7 +23,7 @@ fn stored_evidence_rejects_missing_metrics_and_false_provenance() {
 fn unmeasured_corpus_keeps_legacy_without_quality_claims() {
     let fixture_root =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../contract-fixtures/rust-backend-v2/pdf");
-    let output = Command::new("python3")
+    let output = Command::new(if cfg!(windows) { "python" } else { "python3" })
         .arg(script())
         .arg("--corpus")
         .arg(fixture_root.join("corpus.json"))

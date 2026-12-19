@@ -8,6 +8,7 @@ import { HtmlVisualization } from '../HtmlVisualization';
 const MermaidRenderer = lazy(() => import('../MermaidRenderer'));
 const T = S.synthesis;
 const imageModelLabels: Record<string, string> = {
+  'gemini-nano-banana-3': 'Nano Banana 3',
   'gpt-image-2.5-flare': 'Flare',
   'gpt-image-2.5-sunburst': 'Sunburst',
   'gpt-image-2.6-flare': 'Flare 2.6',

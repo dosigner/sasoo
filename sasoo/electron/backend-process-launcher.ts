@@ -1,13 +1,15 @@
 import { type ChildProcess, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isolatedEnvironment } from './internal-backend';
 
 type BackendProcessLaunchConfig = {
   readonly backendPath: string;
   readonly port: number;
   readonly isDev: boolean;
   readonly pythonPath: string;
-  readonly backendMode?: 'python' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  readonly backendMode?: 'python' | 'rust' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  readonly internalMode?: boolean;
   readonly rustRoot?: string;
   readonly rustBinary?: string;
 };
@@ -61,9 +63,13 @@ export function launchBackendProcess(
   config: BackendProcessLaunchConfig,
   credentials: BackendProcessCredentials,
 ): ChildProcess {
+  if (config.internalMode && (!config.rustRoot || !config.rustBinary ||
+      (config.backendMode !== 'rust' && config.backendMode !== 'python'))) {
+    throw new Error('Internal launch requires an isolated root, binary and backend choice');
+  }
   const upload = config.backendMode === 'rust-upload-preflight' || config.backendMode === 'rust-upload-once';
-  if (upload || config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
-    if (!config.isDev || !config.rustRoot || !config.rustBinary) {
+  if (upload || config.backendMode === 'rust' || config.backendMode === 'rust-synthetic' || config.backendMode === 'rust-validation-results') {
+    if ((!config.isDev && !config.internalMode) || !config.rustRoot || !config.rustBinary) {
       throw new Error('Rust backend requires an explicit development root and binary');
     }
     const program = upload ? path.join(path.dirname(config.rustBinary), 'examples', process.platform === 'win32' ? 'approved_openai_run.exe' : 'approved_openai_run') : config.rustBinary;
@@ -76,11 +82,15 @@ export function launchBackendProcess(
       windowsHide: true,
       env: {
         PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
         TMPDIR: process.env.TMPDIR,
         LANG: process.env.LANG,
         SASOO_ENV: 'development',
         SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
-        ...(config.backendMode === 'rust-synthetic' ? { SASOO_RUST_SYNTHETIC_REPLAY: '1' } : !upload && { SASOO_RUST_VALIDATION_RESULTS: '1' }),
+        ...(config.internalMode && isolatedEnvironment(config.rustRoot)),
+        ...(config.backendMode === 'rust' && { SASOO_RUST_DEV_RUNTIME: '1', SASOO_ELECTRON_PARENT: '1' }),
+        ...(config.backendMode === 'rust-synthetic' && { SASOO_RUST_SYNTHETIC_REPLAY: '1' }),
+        ...(config.backendMode === 'rust-validation-results' && { SASOO_RUST_VALIDATION_RESULTS: '1' }),
         SASOO_API_TOKEN: credentials.apiToken,
         SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
       },
@@ -92,6 +102,17 @@ export function launchBackendProcess(
 
   const bundledBackend = getBundledBackendPath(config.backendPath);
   console.log('[PythonManager] Bundled backend path:', bundledBackend);
+
+  const pythonEnv = config.internalMode && config.rustRoot ? {
+    ...isolatedEnvironment(config.rustRoot),
+    SASOO_APP_DATA_ROOT: config.rustRoot,
+    SASOO_USE_FILE_KEY: '1',
+    PYTHON_DOTENV_DISABLED: '1',
+    PYTHON_KEYRING_BACKEND: 'keyring.backends.null.Keyring',
+  } : process.env;
+  if (config.internalMode && !config.isDev && !bundledBackend) {
+    throw new Error('Internal Python bundle is missing');
+  }
 
   if (bundledBackend && !config.isDev) {
     console.log(`[PythonManager] Starting bundled backend on port ${config.port}`);
@@ -107,7 +128,7 @@ export function launchBackendProcess(
       // console window pops up alongside the app on Windows.
       windowsHide: true,
       env: {
-        ...process.env,
+        ...pythonEnv,
         PYTHONUTF8: '1',
         PYTHONUNBUFFERED: '1',
         SASOO_PORT: String(config.port),
@@ -136,11 +157,11 @@ export function launchBackendProcess(
     // Suppress the console window uvicorn/python would otherwise open on Windows.
     windowsHide: true,
     env: {
-      ...process.env,
+      ...pythonEnv,
       PYTHONUTF8: '1',
       PYTHONUNBUFFERED: '1',
       SASOO_PORT: String(config.port),
-      SASOO_ENV: config.isDev ? 'development' : 'production',
+      SASOO_ENV: config.isDev && !config.internalMode ? 'development' : 'production',
       SASOO_API_TOKEN: credentials.apiToken,
       SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
       SASOO_ANALYSIS_SUBPROCESS: '1',

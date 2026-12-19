@@ -5,7 +5,8 @@ use sasoo_backend::http::settings::{
 
 #[test]
 fn model_settings_have_defaults_and_reject_unsupported_values() {
-    let dto = settings_from_rows(&Default::default(), "/library", SecretDisplay::default()).unwrap();
+    let dto =
+        settings_from_rows(&Default::default(), "/library", SecretDisplay::default()).unwrap();
     assert_eq!(dto.openai_model, "gpt-6-luna");
     assert_eq!(dto.gemini_model, "gemini-4-hydrogen");
     for (key, value, valid) in [
@@ -15,7 +16,10 @@ fn model_settings_have_defaults_and_reject_unsupported_values() {
         ("openai_model", "other", false),
     ] {
         let patch: SettingsPatch = serde_json::from_value(json!({key: value})).unwrap();
-        assert_eq!(prepare_settings_patch(patch, "library_path", |_| unreachable!()).is_ok(), valid);
+        assert_eq!(
+            prepare_settings_patch(patch, "library_path", |_| unreachable!()).is_ok(),
+            valid
+        );
     }
 }
 use serde_json::json;

@@ -1,0 +1,514 @@
+//! A local approval funds a bounded interactive session. A dropped HTTP consumer
+//! does not release the reservation or discard a later provider usage report.
+use super::{
+    ledger::Ledger,
+    synthetic_server::{child_dir, read_file},
+    validation_input::development_model,
+};
+use crate::{
+    analysis::{
+        pricing::{legacy_rates, price},
+        visualization::IMAGE_MODEL,
+    },
+    error::{Result, SasooError},
+    providers::{
+        gemini, openai, sse,
+        transport::{HttpRequest, HttpsTransport, Transport},
+        types::{
+            InputPart, NewRequestSpec, ProviderInput, ProviderOutcome, RequestOutcome, UsageState,
+            http_error_outcome, now_ms, transport_error_outcome,
+        },
+    },
+    storage::{
+        credentials::{CredentialManager, OsKeyStore},
+        db::{Db, db_sql_error},
+    },
+    types::{Json, LocalRequestId, ProviderId},
+};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use rusqlite::{TransactionBehavior, params};
+use rust_decimal::Decimal;
+use secrecy::ExposeSecret;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{path::Path, sync::Arc};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+#[derive(Default)]
+pub struct InteractiveRequest {
+    pub paper_id: i64,
+    pub purpose: String,
+    pub prompt: String,
+    pub instructions: Option<String>,
+    pub images: Vec<(String, Vec<u8>)>,
+    pub schema: Option<Json>,
+    pub previous_id: Option<String>,
+    pub model: Option<String>,
+}
+
+impl InteractiveRequest {
+    pub fn new(paper_id: i64, purpose: &str, prompt: String) -> Self {
+        Self {
+            paper_id,
+            purpose: purpose.into(),
+            prompt,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Approvals {
+    pub approvals: Vec<Approval>,
+}
+
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Approval {
+    pub approval_id: Uuid,
+    pub paper_id: i64,
+    pub purpose: String,
+    pub provider: ProviderId,
+    pub model: String,
+    pub credential_epoch: i64,
+    pub max_requests: u32,
+    pub max_output_tokens: u32,
+    pub max_usd: String,
+    pub image_max_usd: Option<String>,
+}
+
+fn blocked() -> SasooError {
+    SasooError::BudgetBlocked("Interactive approval is absent, invalid or exhausted".into())
+}
+
+impl Approval {
+    // Long-context GPT cache writes can cost 2 x 0.125 per million.
+    fn limits(&self) -> (&'static str, u64, u32, &'static str, &'static str) {
+        let (model, context, limit, input, output) = development_model(self.provider);
+        let input = if self.provider == ProviderId::OpenAi {
+            "0.25"
+        } else {
+            input
+        };
+        (model, context, limit, input, output)
+    }
+
+    pub fn reservation(&self) -> Result<Decimal> {
+        let (model, context, limit, input, output) = self.limits();
+        if self.approval_id.is_nil()
+            || self.paper_id <= 0
+            || self.credential_epoch <= 0
+            || !(1..=100).contains(&self.max_requests)
+            || !(1..=limit).contains(&self.max_output_tokens)
+            || !matches!(
+                self.purpose.as_str(),
+                "chat" | "figure" | "visualization" | "image" | "experiment"
+            )
+        {
+            return Err(blocked());
+        }
+        let reserve = if self.purpose == "image" {
+            if !matches!(
+                (self.provider, self.model.as_str()),
+                (ProviderId::Gemini, IMAGE_MODEL)
+                    | (
+                        ProviderId::OpenAi,
+                        "gpt-image-2.6-flare" | "gpt-image-2.6-sunburst"
+                    )
+            ) {
+                return Err(blocked());
+            }
+            self.image_max_usd
+                .as_deref()
+                .ok_or_else(blocked)?
+                .parse::<Decimal>()
+                .map_err(|_| blocked())?
+        } else {
+            if self.model != model || self.image_max_usd.is_some() {
+                return Err(blocked());
+            }
+            (Decimal::from(context) * input.parse::<Decimal>().map_err(|_| blocked())?
+                + Decimal::from(self.max_output_tokens)
+                    * output.parse::<Decimal>().map_err(|_| blocked())?)
+                / Decimal::from(1_000_000)
+        };
+        if reserve <= Decimal::ZERO
+            || reserve > self.max_usd.parse::<Decimal>().map_err(|_| blocked())?
+        {
+            return Err(blocked());
+        }
+        Ok(reserve)
+    }
+}
+
+fn approval(root: &Path, paper_id: i64, purpose: &str) -> Result<Approval> {
+    if read_file(root, ".sasoo-rust-development", 64).map_err(|_| blocked())?
+        != b"isolated-replay-v1\n"
+    {
+        return Err(blocked());
+    }
+    let raw = read_file(root, "interactive-approval.json", 64 * 1024).map_err(|_| blocked())?;
+    let all: Approvals = serde_json::from_slice(&raw).map_err(|_| blocked())?;
+    let mut entries = all
+        .approvals
+        .into_iter()
+        .filter(|a| a.paper_id == paper_id && a.purpose == purpose);
+    let policy = entries.next().ok_or_else(blocked)?;
+    if entries.next().is_some() {
+        return Err(blocked());
+    }
+    policy.reservation()?;
+    Ok(policy)
+}
+
+pub fn approved_model(root: &Path, paper_id: i64, purpose: &str) -> Option<String> {
+    approval(root, paper_id, purpose).ok().map(|p| p.model)
+}
+
+pub fn enabled(root: &Path, paper_id: i64, purpose: &str) -> bool {
+    approval(root, paper_id, purpose).is_ok()
+}
+
+fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Result<HttpRequest> {
+    if req.model.as_ref().is_some_and(|m| m != &p.model)
+        || req.prompt.trim().is_empty()
+        || req.prompt.len() > 2 * 1024 * 1024
+        || req.images.len() > 8
+        || (p.purpose == "image"
+            && (stream
+                || !req.images.is_empty()
+                || req.schema.is_some()
+                || req.previous_id.is_some()))
+    {
+        return Err(blocked());
+    }
+    if p.purpose == "image" && p.provider == ProviderId::OpenAi {
+        return Ok(HttpRequest {
+            method:"POST".into(),url:openai::IMAGES_URL.into(),
+            headers:vec![("authorization".into(),format!("Bearer {key}")),("content-type".into(),"application/json".into())],
+            body:serde_json::to_vec(&json!({"model":p.model,"prompt":req.prompt,"size":"1536x1024","quality":"high","output_format":"png"})).map_err(|_|blocked())?,
+        });
+    }
+    let spec = NewRequestSpec {
+        provider: p.provider,
+        single_attempt: true,
+        model: p.model.clone(),
+        input: ProviderInput {
+            parts: vec![InputPart::Text(req.prompt)],
+        },
+        instructions: req.instructions,
+        schema: req.schema,
+        strict_schema: true,
+        effort: None,
+        previous_id: req.previous_id,
+        store: false,
+        max_output_tokens: Some(p.max_output_tokens),
+        service_tier: None,
+        source_identity: None,
+    };
+    let mut wire = match p.provider {
+        ProviderId::OpenAi => openai::build_request(&spec, key)?,
+        ProviderId::Gemini => gemini::build_request(&spec, key)?,
+    };
+    let mut body: Json = serde_json::from_slice(&wire.body).map_err(|_| blocked())?;
+    if stream {
+        body["stream"] = json!(true);
+    }
+    if !req.images.is_empty() {
+        let text = body["input"].take();
+        let mut content = vec![match p.provider {
+            ProviderId::OpenAi => json!({"type":"input_text","text":text}),
+            ProviderId::Gemini => json!({"type":"text","text":text}),
+        }];
+        let mut size = 0usize;
+        for (mime, bytes) in req.images {
+            size = size.saturating_add(bytes.len());
+            if size > 12 * 1024 * 1024
+                || bytes.is_empty()
+                || !matches!(mime.as_str(), "image/png" | "image/jpeg" | "image/webp")
+            {
+                return Err(SasooError::InvalidInput(
+                    "Unsupported interactive image".into(),
+                ));
+            }
+            let data = B64.encode(bytes);
+            content.push(match p.provider {
+                ProviderId::OpenAi => {
+                    json!({"type":"input_image","image_url":format!("data:{mime};base64,{data}")})
+                }
+                ProviderId::Gemini => json!({"type":"image","mime_type":mime,"data":data}),
+            });
+        }
+        body["input"] = match p.provider {
+            ProviderId::OpenAi => json!([{"role":"user","content":content}]),
+            ProviderId::Gemini => json!([{"type":"user_input","content":content}]),
+        };
+    }
+    wire.body = serde_json::to_vec(&body).map_err(|_| blocked())?;
+    Ok(wire)
+}
+
+// Check the credential again under the same write lock as the reservation.
+// Persist hashes and usage only, never prompts, inline images or API keys.
+fn admit(db: &Db, p: &Approval, request: &HttpRequest) -> Result<LocalRequestId> {
+    let reserve = p.reservation()?;
+    let ceiling = p.max_usd.parse::<Decimal>().map_err(|_| blocked())?;
+    let hash = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(p).map_err(|_| blocked())?)
+    );
+    let id = LocalRequestId(Uuid::new_v4());
+    let p = p.clone();
+    let (_, _, _, input, output) = p.limits();
+    let provider = match p.provider {
+        ProviderId::OpenAi => "openai",
+        ProviderId::Gemini => "gemini",
+    };
+    let spec = json!({
+        "purpose":p.purpose, "approval_hash":hash,
+        "spec":{"provider":p.provider, "model":p.model, "single_attempt":true,
+                "max_output_tokens":p.max_output_tokens},
+        "request_sha256":format!("{:x}",Sha256::digest(&request.body)),
+        "reservation_usd":reserve.to_string(),
+        "input_usd_per_million":(p.purpose!="image").then_some(input),
+        "output_usd_per_million":(p.purpose!="image").then_some(output)
+    })
+    .to_string();
+    db.blocking_call(move |conn| {
+        let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
+        if matches!(p.purpose.as_str(),"chat"|"image") {
+            let setting=if p.purpose=="chat" {"ai_provider"} else {"image_provider"};
+            let mismatch:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1 AND value!=?2)",params![setting,provider],|r|r.get(0)).map_err(db_sql_error)?;
+            if mismatch { return Err(SasooError::BudgetBlocked("Selected provider differs from the interactive approval".into())); }
+        }
+        let valid:bool=tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1)
+             AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
+             AND EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?2 AND epoch=?3)
+             AND NOT EXISTS(SELECT 1 FROM runtime_permits WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))",
+            params![p.paper_id,provider,p.credential_epoch],|r|r.get(0)).map_err(db_sql_error)?;
+        if !valid {return Err(blocked());}
+        let session=p.approval_id.to_string();
+        let (used,bad):(u32,u32)=tx.query_row(
+            "SELECT count(*),count(CASE WHEN json_extract(r.spec_json,'$.approval_hash') IS NOT ?2 OR p.state!='settled_known' THEN 1 END)
+             FROM runtime_permits p LEFT JOIN runtime_requests r USING(request_id) WHERE p.class='interactive' AND p.policy_version=?1",
+            params![session,hash],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+        if bad>0 || used>=p.max_requests || reserve.checked_mul(Decimal::from(used+1)).is_none_or(|n|n>ceiling) { return Err(blocked());}
+        let now=now_ms();
+        let rid=id.0.to_string();
+        tx.execute("INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+            VALUES(?1,?2,?3,'dispatched',?4,?5,?5)",params![rid,p.paper_id,Uuid::new_v4().to_string(),spec,now]).map_err(db_sql_error)?;
+        tx.execute("INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+            VALUES(?1,?2,'interactive',?3,?4,'reserved',?5)",params![rid,provider,reserve.to_string(),session,now]).map_err(db_sql_error)?;
+        tx.commit().map_err(db_sql_error)?;
+        Ok(id)
+    })
+}
+
+pub async fn call(
+    db: &Db,
+    root: &Path,
+    request: InteractiveRequest,
+    cancel: CancellationToken,
+    tokens: Option<mpsc::Sender<String>>,
+) -> Result<Json> {
+    if db.path().parent() != Some(root) {
+        return Err(SasooError::Forbidden(
+            "Interactive approval must belong to the active database".into(),
+        ));
+    }
+    let p = approval(root, request.paper_id, &request.purpose)?;
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    if credentials.epoch(p.provider)?.0 != p.credential_epoch {
+        return Err(blocked());
+    }
+    let key = credentials.read_secret(p.provider)?.ok_or_else(|| {
+        SasooError::CredentialUnavailable("Interactive credential is unavailable".into())
+    })?;
+    let wire = wire(request, &p, key.expose_secret(), tokens.is_some())?;
+    let ledger = Ledger::open(db.clone(), child_dir(root, "interactive-spool", true)?)?;
+    dispatch(
+        db,
+        p,
+        wire,
+        ledger,
+        Arc::new(HttpsTransport::new()?),
+        cancel,
+        tokens,
+    )
+    .await
+}
+
+async fn dispatch(
+    db: &Db,
+    p: Approval,
+    wire: HttpRequest,
+    ledger: Ledger,
+    transport: Arc<dyn Transport>,
+    cancel: CancellationToken,
+    tokens: Option<mpsc::Sender<String>>,
+) -> Result<Json> {
+    if cancel.is_cancelled() || tokens.as_ref().is_some_and(|tx| tx.is_closed()) {
+        return Err(SasooError::Conflict(
+            "Interactive call was cancelled".into(),
+        ));
+    }
+    let id = admit(db, &p, &wire)?;
+    let stop = cancel.clone();
+    let producer = tokio::spawn(async move {
+        let outcome = receive(&p, transport.as_ref(), wire, tokens, &stop)
+            .await
+            .unwrap_or_else(|_| {
+                transport_error_outcome("Interactive transport outcome unknown", now_ms())
+            });
+        settle(&ledger, id, &p, outcome)
+    });
+    tokio::select! {
+        biased;
+        _=cancel.cancelled()=>Err(SasooError::OutcomeUnknown("Interactive response cancelled; usage may arrive later".into())),
+        result=producer=>result.map_err(|_|SasooError::OutcomeUnknown("Interactive producer interrupted".into()))?,
+    }
+}
+
+async fn receive(
+    p: &Approval,
+    transport: &dyn Transport,
+    wire: HttpRequest,
+    tokens: Option<mpsc::Sender<String>>,
+    cancel: &CancellationToken,
+) -> Result<ProviderOutcome> {
+    if let Some(tokens) = tokens {
+        let (status, stream) = transport.send_stream(wire).await?;
+        if !(200..300).contains(&status) {
+            return Ok(http_error_outcome(status, &[], now_ms()));
+        }
+        return sse::collect(stream, p.provider, &p.model, tokens, cancel).await;
+    }
+    let response = transport.send(wire).await?;
+    if !(200..300).contains(&response.status) {
+        return Ok(http_error_outcome(response.status, &[], now_ms()));
+    }
+    if p.purpose == "image" && p.provider == ProviderId::OpenAi {
+        let body: Json = serde_json::from_slice(&response.body).map_err(|_| blocked())?;
+        let usage = &body["usage"];
+        let out = json!({"image_base64":body["data"][0]["b64_json"],"model":p.model,"incomplete":false,
+            "tokens_in":usage["input_tokens"],"tokens_out":usage["output_tokens"],
+            "image_cost":image_cost(usage)});
+        return Ok(crate::providers::types::outcome_from_result(
+            out,
+            &[],
+            now_ms(),
+        ));
+    }
+    let parse = match p.provider {
+        ProviderId::OpenAi => openai::parse_response,
+        ProviderId::Gemini => gemini::parse_response,
+    };
+    Ok(parse(&p.model, response.status, &response.body, now_ms()))
+}
+
+// Match the shipped GPT Image 2.6 token rates. Missing modality counts
+// must stay unknown, even when the service supplied an aggregate total.
+fn image_cost(usage: &Json) -> Option<Decimal> {
+    let details = &usage["input_tokens_details"];
+    let text = details["text_tokens"].as_u64()?;
+    let image = details["image_tokens"].as_u64()?;
+    if text.checked_add(image)? != usage["input_tokens"].as_u64()? {
+        return None;
+    }
+    let output = usage["output_tokens"].as_u64()?;
+    Some(
+        (Decimal::from(text) * Decimal::from(5)
+            + Decimal::from(image) * Decimal::from(8)
+            + Decimal::from(output) * Decimal::from(30))
+            / Decimal::from(1_000_000),
+    )
+}
+
+fn settle(
+    ledger: &Ledger,
+    id: LocalRequestId,
+    p: &Approval,
+    mut outcome: ProviderOutcome,
+) -> Result<Json> {
+    let status = crate::providers::types::http_status(&outcome);
+    let mut result = outcome.content.take().unwrap_or(Json::Null);
+    let mut cost = None;
+    let state = match &outcome.usage {
+        _ if matches!(status, Some(408 | 504))
+            || outcome.terminal == RequestOutcome::OutcomeUnknown =>
+        {
+            "remote_unknown"
+        }
+        _ if outcome.terminal == RequestOutcome::Failed => "failed",
+        UsageState::Known(usage) if p.purpose != "image" => {
+            let (_, context, _, _, _) = development_model(p.provider);
+            cost = legacy_rates(&p.model, outcome.received_at, usage.tokens_in)
+                .and_then(|rates| price(usage, &rates, outcome.received_at))
+                .ok();
+            if usage.tokens_in > context
+                || usage.tokens_out > u64::from(p.max_output_tokens)
+                || cost.is_none_or(|n| n > p.reservation().unwrap_or(Decimal::ZERO))
+            {
+                "over_budget"
+            } else {
+                "settled_known"
+            }
+        }
+        _ if p.purpose == "image" && result["image_base64"].is_string() => {
+            cost = result["image_cost"]
+                .as_str()
+                .and_then(|v| v.parse::<Decimal>().ok());
+            match cost {
+                Some(amount) if amount > p.reservation()? => "over_budget",
+                Some(_) => "settled_known",
+                None => "settled_usage_unknown",
+            }
+        }
+        _ => "remote_unknown",
+    };
+    outcome.raw_response.clear();
+    outcome.content =
+        Some(json!({"model":p.model,"cost_usd":cost,"http_status":status,"purpose":p.purpose}));
+    ledger.append_with_permit(id, &outcome, Some(("interactive", state)))?;
+    match state {
+        "remote_unknown" => {
+            return Err(SasooError::OutcomeUnknown(
+                "Interactive usage or remote outcome is unknown".into(),
+            ));
+        }
+        "over_budget" => return Err(blocked()),
+        "failed" => {
+            return Err(SasooError::ProviderTransport(format!(
+                "Provider returned HTTP {}",
+                status.unwrap_or_default()
+            )));
+        }
+        _ => {}
+    }
+    if p.purpose != "image"
+        && (outcome.terminal != RequestOutcome::Completed
+            || result["text"].as_str().is_none_or(|s| s.trim().is_empty()))
+    {
+        return Err(SasooError::Incomplete(
+            "Interactive response is incomplete".into(),
+        ));
+    }
+    if p.purpose == "image" {
+        crate::analysis::visualization::validate_png(
+            result["image_base64"].as_str().ok_or_else(blocked)?,
+        )?;
+    }
+    result["model"] = json!(p.model);
+    result["cost_usd"] = json!(cost.and_then(|c| c.to_string().parse::<f64>().ok()));
+    result["request_id"] = json!(id);
+    Ok(result)
+}
+
+#[cfg(test)]
+#[path = "../../tests/support/interactive.rs"]
+mod tests;

@@ -1,0 +1,20 @@
+[graph]
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "The optional native PDF engine still depends on chrono. Revisit with the P03/P05 PDF engine selection." },
+]

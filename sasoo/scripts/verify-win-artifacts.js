@@ -3,7 +3,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const DIST_DIR = path.join(ROOT_DIR, 'dist');
+const DIST_DIR = process.argv[2] === '--internal-win' && ['install', 'upgrade'].includes(process.argv[3])
+  ? path.join(ROOT_DIR, 'dist', 'internal-win', process.argv[3])
+  : path.join(ROOT_DIR, 'dist');
 const UPDATE_FILE = path.join(DIST_DIR, 'latest.yml');
 // 미서명 Windows 배포에서만 1로 설정된다(릴리스 워크플로가 인증서 시크릿 부재 시 지정).
 // 이 값이 없으면 기존대로 Authenticode 서명을 강제한다 — 기본값은 fail-closed 유지.

@@ -569,6 +569,15 @@ function makeCostSummary(perPaperTotals: number[], avgCostPerPaper: number): Cos
 }
 
 describe('buildAnalysisConfirmCopy — 4가지 최초/재분석 x 이력유무 조합', () => {
+  it('does not estimate a price from incomplete usage history', () => {
+    const costSummary = makeCostSummary([0], 0);
+    costSummary.totals.total_cost_usd = null;
+    costSummary.totals.avg_cost_per_paper = null;
+    const copy = buildAnalysisConfirmCopy({ isReanalyze: false, provider: 'openai', costSummary });
+    expect(copy.costLine).toContain('Unknown');
+    expect(copy.costLine).not.toContain('$');
+  });
+
   it('최초 분석 + 이력 없음: 제목은 "분석을 시작할까요?", 확인 버튼은 "분석 시작", 추정 비용 문구를 보여준다', () => {
     const copy = buildAnalysisConfirmCopy({
       isReanalyze: false,

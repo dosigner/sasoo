@@ -9,11 +9,10 @@ use sasoo_backend::{
     error::{Result, SasooError},
     providers::{
         gemini::{
-            DECISIONS_URL, DECISION_MODEL, DecisionAnswer, DecisionQuestion,
-            DecisionRequestSpec, FilePollPolicy, FILES_URL, INTERACTIONS_BETA_URL,
-            INTERACTIONS_URL, ImageRequestSpec, ImageResponseFormatOptions,
-            MAX_FILE_POLL_INTERVAL, MAX_FILE_POLL_TIMEOUT, MAX_FILE_POLLS,
-            NANO_BANANA_3_MODEL, NoulCriteria, UPLOAD_URL, build_decision_request,
+            DECISION_MODEL, DECISIONS_URL, DecisionAnswer, DecisionQuestion, DecisionRequestSpec,
+            FILES_URL, FilePollPolicy, INTERACTIONS_BETA_URL, INTERACTIONS_URL, ImageRequestSpec,
+            ImageResponseFormatOptions, MAX_FILE_POLL_INTERVAL, MAX_FILE_POLL_TIMEOUT,
+            MAX_FILE_POLLS, NANO_BANANA_3_MODEL, NoulCriteria, UPLOAD_URL, build_decision_request,
             build_image_request, create_decision, ensure_file_active, extract_output_images,
             parse_decision_response, poll_pdf_ready_with_policy, upload_pdf,
             upload_pdf_with_policy,
@@ -23,9 +22,7 @@ use sasoo_backend::{
             BoxFuture, HttpRequest, HttpResponse, HttpsTransport, ResponseStream, Transport,
             is_allowed_provider_url,
         },
-        types::{
-            InputPart, PdfPart, ProviderFileRef, ProviderInput, RequestOutcome, UsageState,
-        },
+        types::{InputPart, PdfPart, ProviderFileRef, ProviderInput, RequestOutcome, UsageState},
     },
     runtime::{
         gateway::{GeminiFilesTransport, LedgerGateway},
@@ -132,31 +129,43 @@ async fn files_upload_verifies_active_without_duplicate_polls_and_handles_all_st
     // 1. Finalize already ACTIVE -> 0 GET polls (no redundant polling).
     let active_immediately = ScriptedTransport::new(vec![
         upload_start_ok(),
-        json_ok(json!({"file": {"name": "files/fast1", "uri": "https://generativelanguage.googleapis.com/v1beta/files/fast1", "state": "ACTIVE"}})),
+        json_ok(
+            json!({"file": {"name": "files/fast1", "uri": "https://generativelanguage.googleapis.com/v1beta/files/fast1", "state": "ACTIVE"}}),
+        ),
     ]);
     let file = upload_pdf_with_policy(&pdf, &sha, fast_policy, &active_immediately, &key)
         .await
         .unwrap();
-    assert_eq!(file.uri, "https://generativelanguage.googleapis.com/v1beta/files/fast1");
+    assert_eq!(
+        file.uri,
+        "https://generativelanguage.googleapis.com/v1beta/files/fast1"
+    );
     assert_eq!(active_immediately.seen.lock().unwrap().len(), 2);
 
     // 2. Finalize PROCESSING -> poll PROCESSING -> ACTIVE -> succeeds with 2 GET polls.
     let processing_then_active = ScriptedTransport::new(vec![
         upload_start_ok(),
-        json_ok(json!({"file": {"name": "files/wait1", "uri": "https://generativelanguage.googleapis.com/v1beta/files/wait1", "state": "PROCESSING"}})),
+        json_ok(
+            json!({"file": {"name": "files/wait1", "uri": "https://generativelanguage.googleapis.com/v1beta/files/wait1", "state": "PROCESSING"}}),
+        ),
         json_ok(json!({"name": "files/wait1", "state": "PROCESSING"})),
         json_ok(json!({"name": "files/wait1", "state": "ACTIVE"})),
     ]);
     let file = upload_pdf_with_policy(&pdf, &sha, fast_policy, &processing_then_active, &key)
         .await
         .unwrap();
-    assert_eq!(file.uri, "https://generativelanguage.googleapis.com/v1beta/files/wait1");
+    assert_eq!(
+        file.uri,
+        "https://generativelanguage.googleapis.com/v1beta/files/wait1"
+    );
     assert_eq!(processing_then_active.seen.lock().unwrap().len(), 4);
 
     // 3. Finalize FAILED -> fails immediately with 0 polls and surfaces message.
     let finalize_failed = ScriptedTransport::new(vec![
         upload_start_ok(),
-        json_ok(json!({"file": {"name": "files/bad1", "uri": "files/bad1", "state": "FAILED", "error": {"message": "corrupt pdf"}}})),
+        json_ok(
+            json!({"file": {"name": "files/bad1", "uri": "files/bad1", "state": "FAILED", "error": {"message": "corrupt pdf"}}}),
+        ),
     ]);
     let err = upload_pdf_with_policy(&pdf, &sha, fast_policy, &finalize_failed, &key)
         .await
@@ -167,7 +176,9 @@ async fn files_upload_verifies_active_without_duplicate_polls_and_handles_all_st
     // 4. Poll returns FAILED.
     let poll_failed = ScriptedTransport::new(vec![
         json_ok(json!({"name": "files/f1", "state": "PROCESSING"})),
-        json_ok(json!({"name": "files/f1", "state": "FAILED", "error": {"message": "too many pages"}})),
+        json_ok(
+            json!({"name": "files/f1", "state": "FAILED", "error": {"message": "too many pages"}}),
+        ),
     ]);
     let err = poll_pdf_ready_with_policy("files/f1", fast_policy, &poll_failed, &key)
         .await
@@ -176,7 +187,8 @@ async fn files_upload_verifies_active_without_duplicate_polls_and_handles_all_st
 
     // 5. Poll returns unknown / unspecified state.
     for state in [json!("STATE_UNSPECIFIED"), json!("WEIRD"), Value::Null] {
-        let unknown = ScriptedTransport::new(vec![json_ok(json!({"name": "files/u1", "state": state}))]);
+        let unknown =
+            ScriptedTransport::new(vec![json_ok(json!({"name": "files/u1", "state": state}))]);
         let err = poll_pdf_ready_with_policy("files/u1", fast_policy, &unknown, &key)
             .await
             .unwrap_err();
@@ -219,7 +231,9 @@ async fn files_upload_verifies_active_without_duplicate_polls_and_handles_all_st
     assert!(err.to_string().contains("timed out"));
 
     // 9. Existing ProviderFileRef verified via ensure_file_active.
-    let verify_existing = ScriptedTransport::new(vec![json_ok(json!({"name": "files/cached9", "state": "ACTIVE"}))]);
+    let verify_existing = ScriptedTransport::new(vec![json_ok(
+        json!({"name": "files/cached9", "state": "ACTIVE"}),
+    )]);
     let cached_ref = ProviderFileRef {
         provider: ProviderId::Gemini,
         uri: "https://generativelanguage.googleapis.com/v1beta/files/cached9".into(),
@@ -229,14 +243,34 @@ async fn files_upload_verifies_active_without_duplicate_polls_and_handles_all_st
     ensure_file_active(&cached_ref, fast_policy, &verify_existing, &key)
         .await
         .unwrap();
-    assert_eq!(verify_existing.seen.lock().unwrap()[0].url, format!("{FILES_URL}/cached9"));
+    assert_eq!(
+        verify_existing.seen.lock().unwrap()[0].url,
+        format!("{FILES_URL}/cached9")
+    );
 
     // 10. Unbounded poll limits / intervals / timeouts are rejected before sending.
     assert!(FilePollPolicy::bounded(0, Duration::ZERO, Duration::from_secs(1)).is_err());
-    assert!(FilePollPolicy::bounded(MAX_FILE_POLLS + 1, Duration::ZERO, Duration::from_secs(1)).is_err());
-    assert!(FilePollPolicy::bounded(1, MAX_FILE_POLL_INTERVAL + Duration::from_secs(1), Duration::from_secs(5)).is_err());
+    assert!(
+        FilePollPolicy::bounded(MAX_FILE_POLLS + 1, Duration::ZERO, Duration::from_secs(1))
+            .is_err()
+    );
+    assert!(
+        FilePollPolicy::bounded(
+            1,
+            MAX_FILE_POLL_INTERVAL + Duration::from_secs(1),
+            Duration::from_secs(5)
+        )
+        .is_err()
+    );
     assert!(FilePollPolicy::bounded(1, Duration::ZERO, Duration::ZERO).is_err());
-    assert!(FilePollPolicy::bounded(1, Duration::ZERO, MAX_FILE_POLL_TIMEOUT + Duration::from_secs(1)).is_err());
+    assert!(
+        FilePollPolicy::bounded(
+            1,
+            Duration::ZERO,
+            MAX_FILE_POLL_TIMEOUT + Duration::from_secs(1)
+        )
+        .is_err()
+    );
 }
 
 fn json_ok_response(value: Value) -> HttpResponse {
@@ -251,7 +285,11 @@ fn json_ok_response(value: Value) -> HttpResponse {
 async fn files_upload_active_polling_honors_gemini_files_transport_budget_and_ledger() {
     let dir = TempDir::new().unwrap();
     let root = dir.path().to_path_buf();
-    std::fs::write(root.join(".sasoo-rust-isolated-fixture"), "synthetic-only\n").unwrap();
+    std::fs::write(
+        root.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
     let paths = RuntimePaths {
         app_data_root: root.clone(),
         db_path: root.join("sasoo.db"),
@@ -262,7 +300,8 @@ async fn files_upload_active_polling_honors_gemini_files_transport_budget_and_le
         owner_lock_path: root.join("owner.lock"),
     };
     let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
-    conn.execute_batch(include_str!("fixtures/legacy/schema.sql")).unwrap();
+    conn.execute_batch(include_str!("fixtures/legacy/schema.sql"))
+        .unwrap();
     drop(conn);
     let db: Db = open_db(&paths, DbAccess::ServerOwner).unwrap();
     let backup = create_backup(&db, &root.join("before.sqlite")).unwrap();
@@ -277,10 +316,17 @@ async fn files_upload_active_polling_honors_gemini_files_transport_budget_and_le
     let instance = Uuid::new_v4();
     let owner: String = db
         .blocking_call(|c| {
-            Ok(c.query_row("SELECT owner_id FROM runtime_server_state WHERE singleton=1", [], |r| r.get(0)).unwrap())
+            Ok(c.query_row(
+                "SELECT owner_id FROM runtime_server_state WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap())
         })
         .unwrap();
-    let identity = json!({"owner_id": owner, "pid": std::process::id(), "instance_id": instance.to_string()}).to_string();
+    let identity =
+        json!({"owner_id": owner, "pid": std::process::id(), "instance_id": instance.to_string()})
+            .to_string();
     let s = scope.clone();
     db.blocking_call(move |c| {
         c.execute("INSERT INTO papers(id,title,folder_name,status) VALUES(1,'s','s','analyzing')", []).unwrap();
@@ -298,6 +344,7 @@ async fn files_upload_active_polling_honors_gemini_files_transport_budget_and_le
         json_ok(json!({"name": "files/b1", "state": "PROCESSING"})),
     ]));
     let budget = LiveBudget {
+        one_shot_epoch: None,
         policy_version: "b".repeat(64),
         config_sha256: [7; 32],
         source_sha256: sha,
@@ -328,7 +375,12 @@ async fn files_upload_active_polling_honors_gemini_files_transport_budget_and_le
     assert!(matches!(err, SasooError::BudgetBlocked(_)));
     assert_eq!(inner.seen.lock().unwrap().len(), 3); // 2 uploads + 1 poll
     let ledger_count: i64 = db
-        .blocking_call(|c| Ok(c.query_row("SELECT COUNT(*) FROM runtime_requests", [], |r| r.get(0)).unwrap()))
+        .blocking_call(|c| {
+            Ok(
+                c.query_row("SELECT COUNT(*) FROM runtime_requests", [], |r| r.get(0))
+                    .unwrap(),
+            )
+        })
         .unwrap();
     assert_eq!(ledger_count, 3);
 }
@@ -352,7 +404,10 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
             instructions: "Select the primary research domain.".into(),
             criteria: BTreeMap::from([
                 ("optics".into(), "Photonics and optical systems".into()),
-                ("ai_ml".into(), "Machine learning and neural networks".into()),
+                (
+                    "ai_ml".into(),
+                    "Machine learning and neural networks".into(),
+                ),
             ]),
         },
     );
@@ -371,7 +426,9 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
     let spec = DecisionRequestSpec {
         model: DECISION_MODEL.into(),
         input: ProviderInput {
-            parts: vec![InputPart::Text("Laser wavelength 1550 nm measured in lab.".into())],
+            parts: vec![InputPart::Text(
+                "Laser wavelength 1550 nm measured in lab.".into(),
+            )],
         },
         questions,
     };
@@ -381,7 +438,10 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
     let body: Value = serde_json::from_slice(&req.body).unwrap();
     assert_eq!(body["model"], "gemini-decision-1");
     assert_eq!(body["questions"]["is_experimental"]["type"], "noul");
-    assert_eq!(body["questions"]["is_experimental"]["criteria"]["true_description"], "Lab measurements present");
+    assert_eq!(
+        body["questions"]["is_experimental"]["criteria"]["true_description"],
+        "Lab measurements present"
+    );
     assert_eq!(body["questions"]["domain"]["type"], "choice");
     assert_eq!(body["questions"]["reproducibility"]["type"], "score");
 
@@ -426,7 +486,12 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
     );
     assert_eq!(outcome.answers["domain"].confidence(), 0.92);
     match &outcome.answers["reproducibility"] {
-        DecisionAnswer::Score { score, confidence, probabilities, legend } => {
+        DecisionAnswer::Score {
+            score,
+            confidence,
+            probabilities,
+            legend,
+        } => {
             assert!((*score - 1.82).abs() < 1e-12);
             assert!((*confidence - 0.84).abs() < 1e-12);
             assert_eq!(probabilities["2"], 0.84);
@@ -441,7 +506,10 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
     let at = 1797206400000i64;
     let rates = standard_rates(DECISION_MODEL, at, 1000).unwrap();
     // 1000 * $0.10 / 1e6 = $0.0001
-    assert_eq!(price(known, &rates, at).unwrap(), Decimal::from_str("0.0001").unwrap());
+    assert_eq!(
+        price(known, &rates, at).unwrap(),
+        Decimal::from_str("0.0001").unwrap()
+    );
 
     // Blocked prompt feedback -> Incomplete, usage not confirmed.
     let blocked = parse_decision_response(
@@ -451,7 +519,9 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
         1,
     );
     assert_eq!(blocked.terminal, RequestOutcome::Incomplete);
-    assert!(matches!(blocked.usage, UsageState::Unknown { ref reason } if reason == "prompt_blocked"));
+    assert!(
+        matches!(blocked.usage, UsageState::Unknown { ref reason } if reason == "prompt_blocked")
+    );
 
     // Non-zero output tokens on Decisions API -> rejected as inconsistent usage.
     let nonzero_out = parse_decision_response(
@@ -473,12 +543,19 @@ async fn decisions_api_builds_and_parses_noul_choice_score_zero_output_usage_and
     assert_eq!(bad_prob.terminal, RequestOutcome::Incomplete);
 
     // HTTP 400 error & transport error.
-    let http_err = parse_decision_response(DECISION_MODEL, 400, br#"{"error":{"message":"invalid"}}"#, 1);
+    let http_err = parse_decision_response(
+        DECISION_MODEL,
+        400,
+        br#"{"error":{"message":"invalid"}}"#,
+        1,
+    );
     assert_eq!(http_err.terminal, RequestOutcome::Failed);
     assert_eq!(http_err.http_status, Some(400));
 
     let down = ScriptedTransport::new(vec![FakeAction::Err("network down".into())]);
-    let down_outcome = create_decision(&spec, &down, &SecretString::from("k")).await.unwrap();
+    let down_outcome = create_decision(&spec, &down, &SecretString::from("k"))
+        .await
+        .unwrap();
     assert_eq!(down_outcome.terminal, RequestOutcome::OutcomeUnknown);
 
     // Invalid request specs rejected pre-dispatch.
@@ -556,7 +633,10 @@ fn nano_banana_3_image_requests_enforce_v1beta_routing_casing_and_constraints() 
     let body: Value = serde_json::from_slice(&req.body).unwrap();
     assert_eq!(body["model"], "gemini-nano-banana-3");
     assert_eq!(body["response_modalities"], json!(["text", "image"]));
-    assert_eq!(body["generation_config"]["image_config"]["task"], "svg_layering");
+    assert_eq!(
+        body["generation_config"]["image_config"]["task"],
+        "svg_layering"
+    );
     assert_eq!(body["response_format"]["image_size"], "2K");
 
     // 4. Image thinking_level rules: minimal/medium/high ok; low/xhigh rejected.

@@ -1,0 +1,112 @@
+{
+  "before": {
+    "electron_pid": 70253,
+    "rust_pid": 70257,
+    "upload_http": 200,
+    "run_http": 202,
+    "core_status": "completed",
+    "workbench_status": "partial",
+    "state": {
+      "paper_id": 1,
+      "execution_id": "d357d3e2-ee7b-4b82-9c7d-c31d20b49a1a",
+      "extraction_version": "bd46bfa0-6db8-4ba7-be10-e29be5baba2e",
+      "pdf_sha256": "a806afe94f4bb5af55bc53618575970509de35460dc1ef7178b94938f3a26f53",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/753a147d-e990-43b8-b633-65574e1853e8.json",
+          "a8469cbf0876637c397c9cbd44c89cc6d40774f7bf1fb61f29be0310bf36c39f"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/5cd51faa-b0ad-4fbc-86ec-9709060d6852.json",
+          "cef3f71d9e188b96d13137f6199a6755e5a1f38c63a94a4da2f8f601a14c7492"
+        ],
+        [
+          "analysis/recipe",
+          "results/035bcf58-26c2-4747-ae44-a899b2bb4347.json",
+          "3c04e9f81545007768a38fd7750e08344ffc09b25efe7e18a408836493a86103"
+        ],
+        [
+          "analysis/screening",
+          "results/a8ecbc1e-3171-4615-8c50-4c8fd7a1fc88.json",
+          "4a11247c7e9fd4c0c1753533f2c5e040a9cfb3445288398c06755f88d43faaf7"
+        ],
+        [
+          "analysis/synthesis",
+          "results/8c9e6742-92d1-43e0-9123-d5179953df2a.json",
+          "d0c574355bdace8e3f248223356075bfc7ef5dcd8e198e7e0c28194b1adcceba"
+        ],
+        [
+          "analysis/visual",
+          "results/ef35d9c7-d05b-47a1-9a88-6fcf9ed24d07.json",
+          "30cd4f7442e0c61b402ade15eaae890b21321c77b5db1315125f1d1d8ff52b5a"
+        ]
+      ],
+      "ledger_rows": 5,
+      "executions": 1,
+      "manifest_sha256": "04c219e283fdc0cdab36e79a5886ff27f37515408323ee37934c65b52d04d3a9",
+      "paper_status": "partial"
+    },
+    "console_errors": [],
+    "blocked_hosts": []
+  },
+  "after": {
+    "electron_pid": 70586,
+    "rust_pid": 70591,
+    "state": {
+      "paper_id": 1,
+      "execution_id": "d357d3e2-ee7b-4b82-9c7d-c31d20b49a1a",
+      "extraction_version": "bd46bfa0-6db8-4ba7-be10-e29be5baba2e",
+      "pdf_sha256": "a806afe94f4bb5af55bc53618575970509de35460dc1ef7178b94938f3a26f53",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/753a147d-e990-43b8-b633-65574e1853e8.json",
+          "a8469cbf0876637c397c9cbd44c89cc6d40774f7bf1fb61f29be0310bf36c39f"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/5cd51faa-b0ad-4fbc-86ec-9709060d6852.json",
+          "cef3f71d9e188b96d13137f6199a6755e5a1f38c63a94a4da2f8f601a14c7492"
+        ],
+        [
+          "analysis/recipe",
+          "results/035bcf58-26c2-4747-ae44-a899b2bb4347.json",
+          "3c04e9f81545007768a38fd7750e08344ffc09b25efe7e18a408836493a86103"
+        ],
+        [
+          "analysis/screening",
+          "results/a8ecbc1e-3171-4615-8c50-4c8fd7a1fc88.json",
+          "4a11247c7e9fd4c0c1753533f2c5e040a9cfb3445288398c06755f88d43faaf7"
+        ],
+        [
+          "analysis/synthesis",
+          "results/8c9e6742-92d1-43e0-9123-d5179953df2a.json",
+          "d0c574355bdace8e3f248223356075bfc7ef5dcd8e198e7e0c28194b1adcceba"
+        ],
+        [
+          "analysis/visual",
+          "results/ef35d9c7-d05b-47a1-9a88-6fcf9ed24d07.json",
+          "30cd4f7442e0c61b402ade15eaae890b21321c77b5db1315125f1d1d8ff52b5a"
+        ]
+      ],
+      "ledger_rows": 5,
+      "executions": 1,
+      "manifest_sha256": "04c219e283fdc0cdab36e79a5886ff27f37515408323ee37934c65b52d04d3a9",
+      "paper_status": "partial"
+    },
+    "console_errors": [],
+    "blocked_hosts": [],
+    "api_posts": 0
+  },
+  "summary_sha256": "2b73f13709bb1d2edc44a178fc879df3b0f361abbda96af98e51ab53011e2da1",
+  "provider_mode": "offline synthetic cassette",
+  "database_cross_check": {
+    "quick_check": "ok",
+    "document_sha256": "2a9269d8d15d1b43dc032b39ebf399b818c301ed6883f2845065725c3345aef5",
+    "document_file": "document.json",
+    "manifest_versions_match_latest": true,
+    "latest_artifact_count": 6
+  }
+}

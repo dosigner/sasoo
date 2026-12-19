@@ -8,13 +8,14 @@ from services.model_registry import ModelChoice, ROLES, active_provider, resolve
 from services.models import MODEL_FLASH_HQ, MODEL_VISUAL
 
 
-class TestGeminiColumnMatchesProduction(unittest.TestCase):
-    """Gemini 열은 기존 실동작의 이식이다 — 값이 다르면 동작 변경이므로 버그다."""
+class TestGeminiHydrogenDefaults(unittest.TestCase):
+    def test_screening_uses_hydrogen_low(self):
+        self.assertEqual(resolve("screening", "gemini"), ModelChoice("gemini-4-hydrogen", "low"))
 
-    def test_screening_flash_lite_minimal(self):
-        choice = resolve("screening", "gemini")
-        self.assertEqual(choice.model, "gemini-3.5-flash-lite")
-        self.assertEqual(choice.effort, "minimal")  # analysis_routes.py:456 실값
+    def test_all_gemini_text_roles_use_hydrogen(self):
+        for role in ROLES:
+            if role != "image":
+                self.assertEqual(resolve(role, "gemini").model, "gemini-4-hydrogen")
 
     def test_citation_low(self):
         self.assertEqual(resolve("citation", "gemini").effort, "low")
@@ -26,48 +27,21 @@ class TestGeminiColumnMatchesProduction(unittest.TestCase):
         self.assertEqual(resolve("viz_planning", "gemini").effort, "medium")
 
     def test_resolvers_low(self):
-        """FLASH_HQ는 minimal을 400으로 거부한다(ai.google.dev, 2026-08-16 확인)
-        — main #51(159c5f2)이 같은 이유로 세 리졸버를 low로 올렸다.
-        2026-08-22, 병합 전에 이 표를 같은 값으로 맞췄다.
-
-        모델은 리터럴이 아니라 MODEL_FLASH_HQ로 비교한다. main 병합으로 프로덕션
-        FLASH_HQ가 3.6에서 3.7로 올라갔고, 이 클래스가 잠그는 것은 "레지스트리
-        값 == 프로덕션 실동작"이므로 상수를 따라가는 것이 그 계약이다. 레지스트리
-        안에서 엉뚱한 상수(MODEL_PRO 등)로 드리프트하면 여기서 걸린다.
-
-        상수가 가리키는 문자열 값은 여기서 보지 않는다 —
-        services/test_model_pins.py::test_flash_hq_is_the_38_flash_id가 잠근다."""
         for role in ("figure_resolver", "table_resolver", "subfigure"):
             with self.subTest(role=role):
                 choice = resolve(role, "gemini")
                 self.assertEqual(choice.model, MODEL_FLASH_HQ)
                 self.assertEqual(choice.effort, "low")
 
-    def test_naming_flash_lite(self):
-        self.assertEqual(resolve("naming", "gemini").model, "gemini-3.5-flash-lite")
+    def test_naming_uses_hydrogen_low(self):
+        self.assertEqual(resolve("naming", "gemini"), ModelChoice("gemini-4-hydrogen", "low"))
 
     def test_figure_explain_high(self):
         self.assertEqual(resolve("figure_explain", "gemini").effort, "high")
 
-    def test_viz_image_plan_uses_pro(self):
-        self.assertEqual(resolve("viz_image_plan", "gemini").model, "gemini-3.1-pro-preview")
-
-    def test_mermaid_and_chat_match_pre_task9_literals(self):
-        """Task 9 이전: get_mermaid/repair_mermaid/chat 핸들러가 레지스트리를 거치지
-        않고 MODEL_FLASH_HQ를 thinking_level 없이 직접 호출했다. Task 9가 이 두
-        role을 레지스트리 경유로 배선하므로, gemini 열이 그 실값과 바이트 단위로
-        같아야 provider가 gemini로 결정될 때 기존 경로가 무손상이다.
-
-        그 실값은 MODEL_FLASH_HQ다 — main 병합으로 3.6에서 3.7로 올라갔으므로
-        리터럴이 아니라 상수로 비교한다(test_resolvers_low와 같은 이유). 문자열
-        값 잠금은 services/test_model_pins.py에 있다."""
-        # 2026-09-06: mermaid만 사용자 결정으로 high. chat은 이식 당시 실값(None) 유지.
-        expected = {"mermaid": "high", "chat": None}
-        for role, effort in expected.items():
-            with self.subTest(role=role):
-                choice = resolve(role, "gemini")
-                self.assertEqual(choice.model, MODEL_FLASH_HQ)
-                self.assertEqual(choice.effort, effort)
+    def test_image_planning_mermaid_and_chat_efforts(self):
+        for role, effort in {"viz_image_plan": "medium", "mermaid": "high", "chat": "medium"}.items():
+            self.assertEqual(resolve(role, "gemini"), ModelChoice("gemini-4-hydrogen", effort))
 
 
 class TestActiveProvider(unittest.TestCase):

@@ -5,6 +5,7 @@ use crate::{
     analysis::{
         pricing::{KnownUsage, reported_decision_usage, reported_interactions_usage},
         prompts::system_instruction,
+        visualization::{IMAGE_MODEL, MAX_IMAGE_BASE64},
     },
     error::{Result, SasooError},
     providers::{
@@ -26,6 +27,7 @@ use std::path::Path;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+pub const HYDROGEN: &str = "gemini-4-hydrogen";
 pub const INTERACTIONS_URL: &str = "https://generativelanguage.googleapis.com/v1/interactions";
 pub const INTERACTIONS_BETA_URL: &str =
     "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -97,6 +99,36 @@ pub fn validate_thinking_level(model: &str, effort: Option<&str>) -> Result<()> 
     Ok(())
 }
 
+pub(crate) fn is_upload_url(url: &str) -> bool {
+    url == UPLOAD_URL
+        || url
+            .strip_prefix(UPLOAD_URL)
+            .and_then(|rest| rest.strip_prefix('?'))
+            .is_some_and(|query| {
+                !query.is_empty() && !query.contains('#') && !query.contains(char::is_whitespace)
+            })
+}
+
+fn valid_file_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub(crate) fn is_poll_url(url: &str) -> bool {
+    url.strip_prefix(FILES_URL)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(valid_file_id)
+}
+
+/// Translate legacy analysis effort before the strict wire validation.
+pub fn normalize_legacy_effort(spec: &mut NewRequestSpec) {
+    if spec.model == HYDROGEN && spec.effort.as_deref() == Some("minimal") {
+        spec.effort = Some("low".into());
+    }
+}
+
 pub fn build_request(spec: &NewRequestSpec, api_key: &str) -> Result<HttpRequest> {
     build_interactions_request(spec, api_key, false)
 }
@@ -111,6 +143,27 @@ fn build_interactions_request(
     stream: bool,
 ) -> Result<HttpRequest> {
     check_chain(spec)?;
+    if spec.model == IMAGE_MODEL {
+        let text = single_text(&spec.input)
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| {
+                SasooError::InvalidInput("Gemini image generation requires a text prompt".into())
+            })?;
+        return Ok(HttpRequest {
+            method: "POST".into(),
+            url: INTERACTIONS_BETA_URL.into(),
+            headers: vec![
+                ("content-type".into(), "application/json".into()),
+                ("x-goog-api-key".into(), api_key.into()),
+                ("api-revision".into(), "2026-05-20".into()),
+            ],
+            body: serde_json::to_vec(&json!({
+                "model":spec.model,"input":[{"type":"text","text":text}],"store":false,
+                "response_format":{"type":"image","mime_type":"image/png","image_size":"1K"}
+            }))
+            .expect("image request is serializable"),
+        });
+    }
     validate_thinking_level(&spec.model, spec.effort.as_deref())?;
     let mut body = Map::new();
     body.insert("model".into(), json!(spec.model));
@@ -124,7 +177,13 @@ fn build_interactions_request(
         body.insert("stream".into(), json!(true));
     }
     let mut generation = Map::new();
-    if let Some(effort) = spec.effort.as_deref().filter(|e| !e.is_empty()) {
+    let effort = spec.effort.as_deref().filter(|e| !e.is_empty());
+    let effort = if spec.model == HYDROGEN {
+        Some(effort.unwrap_or("medium"))
+    } else {
+        effort
+    };
+    if let Some(effort) = effort {
         generation.insert("thinking_level".into(), json!(effort));
     }
     if let Some(max) = spec.max_output_tokens {
@@ -150,6 +209,9 @@ fn build_interactions_request(
         ("content-type".into(), "application/json".into()),
         ("x-goog-api-key".into(), api_key.into()),
     ];
+    if spec.model == HYDROGEN {
+        headers.push(("api-revision".into(), "2026-05-20".into()));
+    }
     if stream {
         headers.push(("accept".into(), "text/event-stream".into()));
     }
@@ -261,7 +323,9 @@ fn input_content_blocks(provider_input: &ProviderInput) -> Result<Vec<Json>> {
                         "A provider file reference cannot cross providers".into(),
                     ));
                 }
-                content.push(json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}));
+                content.push(
+                    json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}),
+                );
             }
             InputPart::Pdf(PdfPart::Inline { .. }) => {
                 return Err(SasooError::InvalidInput(
@@ -308,7 +372,9 @@ fn parse_gemini_usage(model: &str, usage: Option<&Json>) -> ParsedUsage {
     let raw_in = field("total_input_tokens");
     let raw_out = field("total_output_tokens");
     let raw_thought = field("total_thought_tokens");
-    let raw_modalities = usage.get("output_tokens_by_modality").filter(|v| !v.is_null());
+    let raw_modalities = usage
+        .get("output_tokens_by_modality")
+        .filter(|v| !v.is_null());
     match reported_interactions_usage(usage) {
         Ok(known) => {
             if is_image_output_model(model)
@@ -385,10 +451,9 @@ pub fn extract_thought_signatures(interaction: &Json) -> Vec<String> {
             .get("signature")
             .and_then(Json::as_str)
             .filter(|s| !s.is_empty())
+            && !signatures.iter().any(|existing| existing == sig)
         {
-            if !signatures.iter().any(|existing| existing == sig) {
-                signatures.push(sig.to_owned());
-            }
+            signatures.push(sig.to_owned());
         }
     }
     signatures
@@ -437,7 +502,12 @@ pub fn extract_output_images(interaction: &Json) -> Vec<GeneratedImage> {
 
 /// Port of `_response_metadata` (call path, completed=False) plus the SDK `output_text`,
 /// raw modality usage validation, and strict status completeness checks.
-pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMillis) -> ProviderOutcome {
+pub fn parse_response(
+    model: &str,
+    status: u16,
+    body: &[u8],
+    received_at: UtcMillis,
+) -> ProviderOutcome {
     if !(200..300).contains(&status) {
         return http_error_outcome(status, body, received_at);
     }
@@ -481,7 +551,31 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
         }
         result.insert("output_tokens_by_modality".into(), modalities);
     }
-    outcome_from_result(Json::Object(result), body, received_at)
+    let mut result = Json::Object(result);
+    if model == HYDROGEN {
+        result["tokens_cached"] = field(&interaction["usage"], "total_cached_tokens");
+    }
+    if model == IMAGE_MODEL && result["response_status"] == "completed" {
+        let image = interaction["steps"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .rev()
+            .take_while(|step| step["type"] != "user_input")
+            .filter(|step| step["type"] == "model_output")
+            .flat_map(|step| step["content"].as_array().into_iter().flatten())
+            .find_map(|item| {
+                (item["type"] == "image" && item["mime_type"] == "image/png")
+                    .then(|| item["data"].as_str())
+                    .flatten()
+                    .filter(|encoded| !encoded.is_empty() && encoded.len() <= MAX_IMAGE_BASE64)
+            });
+        // The ledger retains the original response and nullable usage.
+        if let Some(image) = image {
+            result["image_base64"] = json!(image);
+        }
+    }
+    outcome_from_result(result, body, received_at)
 }
 
 /// SDK `_populate_output_helpers`: the last consecutive run of text in the trailing
@@ -617,7 +711,8 @@ impl GeminiStreamAccumulator {
         if self.raw_events.len() < MAX_RAW_STREAM_BYTES {
             let remaining = MAX_RAW_STREAM_BYTES - self.raw_events.len();
             let take = sse.data.len().min(remaining);
-            self.raw_events.extend_from_slice(&sse.data.as_bytes()[..take]);
+            self.raw_events
+                .extend_from_slice(&sse.data.as_bytes()[..take]);
             if self.raw_events.len() < MAX_RAW_STREAM_BYTES {
                 self.raw_events.push(b'\n');
             }
@@ -627,12 +722,12 @@ impl GeminiStreamAccumulator {
         })?;
         let json_type = payload.get("event_type").and_then(Json::as_str);
         let header_type = sse.event.as_deref().filter(|s| !s.is_empty());
-        if let (Some(h), Some(j)) = (header_type, json_type) {
-            if h != j {
-                return Err(SasooError::Incomplete(
-                    "Gemini SSE event header disagrees with payload event_type".into(),
-                ));
-            }
+        if let (Some(h), Some(j)) = (header_type, json_type)
+            && h != j
+        {
+            return Err(SasooError::Incomplete(
+                "Gemini SSE event header disagrees with payload event_type".into(),
+            ));
         }
         let event_type = json_type
             .or(header_type)
@@ -717,21 +812,18 @@ impl GeminiStreamAccumulator {
                     .ok_or_else(|| {
                         SasooError::Incomplete("Gemini SSE step.delta missing delta.type".into())
                     })?;
-                if !self.steps.contains_key(&index) {
+                self.steps.entry(index).or_insert_with(|| {
                     let inferred = match delta_type {
                         "text" | "image" | "audio" | "video" => "model_output",
                         "thought_signature" | "thought_summary" => "thought",
                         other => other,
                     };
-                    self.steps.insert(
-                        index,
-                        StreamStep {
-                            step_type: inferred.to_owned(),
-                            content: Vec::new(),
-                            closed: false,
-                        },
-                    );
-                }
+                    StreamStep {
+                        step_type: inferred.to_owned(),
+                        content: Vec::new(),
+                        closed: false,
+                    }
+                });
                 if let Some(sig) = delta.get("signature").and_then(Json::as_str) {
                     self.record_signature(sig, &mut emitted);
                 }
@@ -746,7 +838,9 @@ impl GeminiStreamAccumulator {
                             if let Some(step) = self.steps.get_mut(&index) {
                                 match step.content.last_mut() {
                                     Some(StreamContentPart::Text(buf)) => buf.push_str(text),
-                                    _ => step.content.push(StreamContentPart::Text(text.to_owned())),
+                                    _ => {
+                                        step.content.push(StreamContentPart::Text(text.to_owned()))
+                                    }
                                 }
                             }
                             if !text.is_empty() {
@@ -809,10 +903,9 @@ impl GeminiStreamAccumulator {
                     .get("index")
                     .and_then(Json::as_u64)
                     .and_then(|n| usize::try_from(n).ok())
+                    && let Some(step) = self.steps.get_mut(&index)
                 {
-                    if let Some(step) = self.steps.get_mut(&index) {
-                        step.closed = true;
-                    }
+                    step.closed = true;
                 }
             }
             "interaction.completed" => {
@@ -843,7 +936,9 @@ impl GeminiStreamAccumulator {
                         .and_then(Json::as_str),
                 )?;
                 self.status = Some("incomplete".into());
-                self.terminal = Some(StreamTerminal::Incomplete(payload.get("interaction").cloned()));
+                self.terminal = Some(StreamTerminal::Incomplete(
+                    payload.get("interaction").cloned(),
+                ));
             }
             "interaction.failed" => {
                 self.record_interaction_id(
@@ -865,7 +960,9 @@ impl GeminiStreamAccumulator {
                         .and_then(Json::as_str),
                 )?;
                 self.status = Some("cancelled".into());
-                self.terminal = Some(StreamTerminal::Cancelled(payload.get("interaction").cloned()));
+                self.terminal = Some(StreamTerminal::Cancelled(
+                    payload.get("interaction").cloned(),
+                ));
             }
             "error" => {
                 let err_obj = payload.get("error");
@@ -928,12 +1025,12 @@ impl GeminiStreamAccumulator {
     /// missing-completion stream as `Completed` and never confirms its usage.
     pub fn finish(self, truncated_frame: bool, received_at: UtcMillis) -> ProviderOutcome {
         let base_result = |text: String,
-                               status: Option<&str>,
-                               incomplete: bool,
-                               reason: Option<&str>,
-                               usage_complete: bool,
-                               parsed: Option<&ParsedUsage>,
-                               error_json: Option<Json>| {
+                           status: Option<&str>,
+                           incomplete: bool,
+                           reason: Option<&str>,
+                           usage_complete: bool,
+                           parsed: Option<&ParsedUsage>,
+                           error_json: Option<Json>| {
             let mut map = Map::new();
             map.insert("text".into(), json!(text));
             map.insert("model".into(), json!(self.model));
@@ -1034,7 +1131,10 @@ impl GeminiStreamAccumulator {
                 let text = self.assembled_text(payload.as_ref().and_then(|p| p.get("interaction")));
                 let err_json = payload
                     .as_ref()
-                    .and_then(|p| p.get("error").or_else(|| p.get("interaction")?.get("error")))
+                    .and_then(|p| {
+                        p.get("error")
+                            .or_else(|| p.get("interaction")?.get("error"))
+                    })
                     .cloned();
                 let content = base_result(
                     text,
@@ -1489,7 +1589,10 @@ pub async fn upload_pdf_with_policy(
             ("content-type".to_owned(), "application/json".to_owned()),
             ("x-goog-upload-protocol".to_owned(), "resumable".to_owned()),
             ("x-goog-upload-command".to_owned(), command.to_owned()),
-            ("x-goog-upload-header-content-length".to_owned(), size.clone()),
+            (
+                "x-goog-upload-header-content-length".to_owned(),
+                size.clone(),
+            ),
             (
                 "x-goog-upload-header-content-type".to_owned(),
                 "application/pdf".to_owned(),
@@ -1514,7 +1617,7 @@ pub async fn upload_pdf_with_policy(
         .ok_or_else(|| {
             SasooError::Incomplete(format!("Gemini upload start failed: HTTP {}", start.status))
         })?;
-    if !upload_url.starts_with(UPLOAD_URL) {
+    if !is_upload_url(&upload_url) || upload_url == UPLOAD_URL {
         return Err(SasooError::Forbidden(
             "Gemini upload URL leaves the upload endpoint".into(),
         ));
@@ -1825,10 +1928,18 @@ pub fn build_decision_request(spec: &DecisionRequestSpec, api_key: &str) -> Resu
                 obj.insert("instructions".into(), json!(instructions));
                 if let Some(c) = criteria {
                     let mut c_map = Map::new();
-                    if let Some(t) = c.true_description.as_deref().filter(|s| !s.trim().is_empty()) {
+                    if let Some(t) = c
+                        .true_description
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                    {
                         c_map.insert("true_description".into(), json!(t));
                     }
-                    if let Some(f) = c.false_description.as_deref().filter(|s| !s.trim().is_empty()) {
+                    if let Some(f) = c
+                        .false_description
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                    {
                         c_map.insert("false_description".into(), json!(f));
                     }
                     if !c_map.is_empty() {
@@ -1928,7 +2039,9 @@ fn parse_probability_map(value: Option<&Json>) -> Result<BTreeMap<String, f64>> 
         .and_then(Json::as_object)
         .filter(|m| !m.is_empty())
         .ok_or_else(|| {
-            SasooError::Incomplete("Decision answer probabilities must be a non-empty object".into())
+            SasooError::Incomplete(
+                "Decision answer probabilities must be a non-empty object".into(),
+            )
         })?;
     let mut out = BTreeMap::new();
     for (k, v) in obj {
@@ -1983,16 +2096,12 @@ fn parse_decision_answer(value: &Json) -> Result<DecisionAnswer> {
                 .get("legend")
                 .and_then(Json::as_object)
                 .filter(|m| !m.is_empty())
-                .ok_or_else(|| {
-                    SasooError::Incomplete("Score answer missing legend".into())
-                })?;
+                .ok_or_else(|| SasooError::Incomplete("Score answer missing legend".into()))?;
             let mut legend = BTreeMap::new();
             for (k, v) in legend_obj {
-                let text = v
-                    .as_str()
-                    .ok_or_else(|| {
-                        SasooError::Incomplete("Score answer legend values must be strings".into())
-                    })?;
+                let text = v.as_str().ok_or_else(|| {
+                    SasooError::Incomplete("Score answer legend values must be strings".into())
+                })?;
                 legend.insert(k.clone(), text.to_owned());
             }
             Ok(DecisionAnswer::Score {

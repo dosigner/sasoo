@@ -11,9 +11,9 @@ use crate::{
     types::{PaperId, VersionId},
 };
 use axum::{
+    Json,
     body::{Body, to_bytes},
     extract::Request,
-    Json,
     http::{Method, StatusCode},
     response::{IntoResponse, Response},
 };
@@ -59,12 +59,19 @@ pub struct AnalysisService {
 impl AnalysisService {
     pub(super) fn read_saved(db: Db, artifacts: std::path::PathBuf) -> Result<Self> {
         let reader = AnalysisReader::open(db.clone(), artifacts)?;
-        Ok(Self { db, reader,
+        Ok(Self {
+            db,
+            reader,
             prepare: Arc::new(|_| Err(SasooError::Forbidden("Saved analysis is read only".into()))),
-            synthetic_accept: false, shutdown_done: None, supervisor: None })
+            synthetic_accept: false,
+            shutdown_done: None,
+            supervisor: None,
+        })
     }
 
-    pub fn db(&self) -> &Db { &self.db }
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
 
     pub fn status(&self, paper: PaperId) -> Result<Value> {
         self.snapshot(paper).map(|(status, _)| status)
@@ -73,7 +80,9 @@ impl AnalysisService {
     pub async fn wait_shutdown(&self) -> Result<()> {
         if let Some(mut done) = self.shutdown_done.clone() {
             while !*done.borrow() {
-                done.changed().await.map_err(|_| SasooError::Incomplete("Runtime supervisor stopped before cleanup".into()))?;
+                done.changed().await.map_err(|_| {
+                    SasooError::Incomplete("Runtime supervisor stopped before cleanup".into())
+                })?;
             }
         }
         Ok(())
@@ -127,14 +136,20 @@ impl AnalysisService {
         self
     }
 
-    async fn run(&self, paper: PaperId) -> Result<Value> {
+    async fn run(
+        &self,
+        paper: PaperId,
+        rerun: Option<crate::runtime::rerun::Request>,
+    ) -> Result<Value> {
         let input = (self.prepare)(paper)?;
         if input.paper_id != paper {
             return Err(SasooError::InvalidInput(
                 "Prepared input does not match requested paper".into(),
             ));
         }
-        let accepted = if self.synthetic_accept {
+        let accepted = if rerun.is_some() {
+            crate::runtime::accept::accept(&self.db, input, self.synthetic_accept, rerun).await?
+        } else if self.synthetic_accept {
             crate::runtime::accept::accept_synthetic_run(&self.db, input).await?
         } else {
             accept_run(&self.db, input).await?
@@ -147,8 +162,74 @@ impl AnalysisService {
         )
     }
 
+    async fn synthesis(&self, paper: PaperId, regenerate: bool) -> Result<Value> {
+        let requested = if regenerate {
+            if self.supervisor.is_none() {
+                return Err(SasooError::Unsupported(
+                    "No analysis worker is available".into(),
+                ));
+            }
+            Some(
+                self.run(
+                    paper,
+                    Some(crate::runtime::rerun::Request {
+                        stage: "synthesis".into(),
+                        execution_id: None,
+                    }),
+                )
+                .await?["execution_id"]
+                    .clone(),
+            )
+        } else {
+            None
+        };
+        if let Some(id) = requested.as_ref() {
+            let execution = id.as_str().unwrap_or_default().to_owned();
+            loop {
+                let key = execution.clone();
+                let state: String = self
+                    .db
+                    .call(move |conn| {
+                        conn.query_row(
+                            "SELECT state FROM runtime_executions WHERE execution_id=?1",
+                            [key],
+                            |r| r.get(0),
+                        )
+                        .map_err(db_sql_error)
+                    })
+                    .await?;
+                match state.as_str() {
+                    "partial" => break,
+                    "queued" | "claimed" | "running" | "cancelling" => {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await
+                    }
+                    _ => {
+                        return Err(SasooError::Incomplete(
+                            "Synthesis regeneration failed".into(),
+                        ));
+                    }
+                }
+            }
+        }
+        let (status, rows) = self.snapshot(paper)?;
+        if requested.is_some_and(|id| id != status["execution_id"]) {
+            return Err(SasooError::Conflict("Synthesis was superseded".into()));
+        }
+        let row = rows
+            .get("synthesis")
+            .ok_or_else(|| SasooError::NotFound("No saved synthesis found".into()))?;
+        let mut value =
+            crate::analysis::stage::parse_summary_json(row["result"].as_str().unwrap_or_default())
+                .map_err(|_| SasooError::Incomplete("Invalid synthesis".into()))?;
+        value["paper_id"] = json!(paper.0);
+        for key in ["model_used", "cost_usd", "created_at"] {
+            value[key] = row[key].clone();
+        }
+        Ok(value)
+    }
+
     fn snapshot(&self, paper: PaperId) -> Result<(Value, BTreeMap<String, Value>)> {
-        let (state, execution, attempt, generation, versions, manifest, ledger_has_requests) = self.db.blocking_call(move |conn| {
+        let (state, execution, attempt, generation, versions, manifest, ledger_usage, rerun, imported) = self.db.blocking_call(move |conn| {
             let tx = conn.transaction().map_err(db_sql_error)?;
             let paper_state: String = tx.query_row("SELECT status FROM papers WHERE id=?1", [paper.0], |r| r.get(0))
                 .optional().map_err(db_sql_error)?
@@ -161,21 +242,33 @@ impl AnalysisService {
             }
             let mut versions = Vec::new();
             {
-                let mut stmt = tx.prepare("SELECT l.resource_key,v.version_id,v.metadata_json,v.execution_id FROM runtime_latest l JOIN runtime_artifact_versions v ON v.version_id=l.version_id AND v.paper_id=l.paper_id AND v.resource_key=l.resource_key WHERE l.paper_id=?1 AND v.state='ready'").map_err(db_sql_error)?;
-                let rows = stmt.query_map([paper.0], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?, r.get::<_,Option<String>>(3)?))).map_err(db_sql_error)?;
+                let mut stmt = tx.prepare("SELECT l.resource_key,v.version_id,v.metadata_json,v.execution_id,datetime(v.created_at_ms/1000,'unixepoch') FROM runtime_latest l JOIN runtime_artifact_versions v ON v.version_id=l.version_id AND v.paper_id=l.paper_id AND v.resource_key=l.resource_key WHERE l.paper_id=?1 AND v.state='ready'").map_err(db_sql_error)?;
+                let rows = stmt.query_map([paper.0], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,String>(2)?, r.get::<_,Option<String>>(3)?, r.get::<_,Option<String>>(4)?))).map_err(db_sql_error)?;
                 for row in rows { versions.push(row.map_err(db_sql_error)?); }
             }
-            if let Some((_, execution_id, Some(attempt_id), generation)) = &current {
-                let mut stmt = tx.prepare("SELECT resource_key,version_id,metadata_json FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?4 AND json_extract(metadata_json,'$.publication') IN ('checkpoint','transport_error') ORDER BY created_at_ms,rowid").map_err(db_sql_error)?;
-                let found = stmt.query_map(rusqlite::params![paper.0,execution_id,attempt_id,generation], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).map_err(db_sql_error)?;
-                for row in found {
-                    let (key,id,metadata) = row.map_err(db_sql_error)?;
-                    versions.push((format!("current/{key}"),id,metadata,Some(execution_id.clone())));
+            let rerun=if let Some((_,id,_,_))=&current{
+                crate::runtime::rerun::Plan::read(&tx,id)?
+            }else{None};
+            if let Some(plan)=&rerun{
+                for (stage,version) in &plan.versions{
+                    if stage==&plan.stage && current.as_ref().is_some_and(|(state,_,_,_)|state=="partial"){continue}
+                    let key=format!("analysis/{stage}");
+                    let (meta,created):(String,Option<String>)=tx.query_row("SELECT metadata_json,datetime(created_at_ms/1000,'unixepoch') FROM runtime_artifact_versions WHERE paper_id=?1 AND resource_key=?2 AND version_id=?3 AND state='ready'", rusqlite::params![paper.0,key,version.0.to_string()], |r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+                    versions.push((format!("inherited/{key}"),version.0.to_string(),meta,None,created));
                 }
             }
-            let ledger_has_requests: bool = if let Some((_, execution_id, _, _)) = &current {
-                tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE paper_id=?1 AND execution_id=?2)", rusqlite::params![paper.0,execution_id], |r| r.get(0)).map_err(db_sql_error)?
-            } else { false };
+            if let Some((_, execution_id, Some(attempt_id), generation)) = &current {
+                let mut stmt = tx.prepare("SELECT resource_key,version_id,metadata_json,datetime(created_at_ms/1000,'unixepoch') FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?4 AND json_extract(metadata_json,'$.publication') IN ('checkpoint','transport_error') ORDER BY created_at_ms,rowid").map_err(db_sql_error)?;
+                let found = stmt.query_map(rusqlite::params![paper.0,execution_id,attempt_id,generation], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?))).map_err(db_sql_error)?;
+                for row in found {
+                    let (key,id,metadata,created) = row.map_err(db_sql_error)?;
+                    versions.push((format!("current/{key}"),id,metadata,Some(execution_id.clone()),created));
+                }
+            }
+            let ledger_usage = match &current {
+                Some((_, id, _, _)) => super::execution_usage::read(&tx, paper, id)?,
+                None => super::execution_usage::Usage::Stages,
+            };
             let manifest = if let Some((state, execution_id, Some(attempt_id), generation)) = &current {
                 if state == "completed" {
                     let mut stmt = tx.prepare("SELECT version_id,metadata_json FROM runtime_artifact_versions WHERE paper_id=?1 AND execution_id=?2 AND attempt_id=?3 AND resource_key='analysis/core_completion' AND state='ready' AND json_valid(metadata_json) AND json_extract(metadata_json,'$.generation')=?4 AND json_extract(metadata_json,'$.publication')='completion_manifest'").map_err(db_sql_error)?;
@@ -184,17 +277,45 @@ impl AnalysisService {
                     found.into_iter().next()
                 } else { None }
             } else { None };
+            // Read prior Python results only before the first Rust execution.
+            let mut imported = BTreeMap::new();
+            if current.is_none() && versions.is_empty() {
+                let mut stmt = tx.prepare(
+                    "SELECT phase,result,model_used,tokens_in,tokens_out,cost_usd,created_at
+                     FROM analysis_results WHERE paper_id=?1 ORDER BY created_at DESC,id DESC"
+                ).map_err(db_sql_error)?;
+                let mut saved = stmt.query([paper.0]).map_err(db_sql_error)?;
+                while let Some(row) = saved.next().map_err(db_sql_error)? {
+                    let phase: String = row.get(0).map_err(db_sql_error)?;
+                    if !CHECK_PHASES.contains(&phase.as_str()) || imported.contains_key(&phase) {
+                        continue;
+                    }
+                    let fields = crate::storage::legacy::row_json(row).map_err(db_sql_error)?;
+                    if fields["result"].as_str().and_then(|text| serde_json::from_str::<Value>(text).ok()).is_some_and(|data| data.is_object()) {
+                        imported.insert(phase, Value::Object(fields));
+                    }
+                }
+            }
             tx.commit().map_err(db_sql_error)?;
             let (state, execution, attempt, generation) = current.map(|(state, id, attempt, generation)| (state, Some(id), attempt, Some(generation))).unwrap_or((paper_state, None, None, None));
-            Ok((state, execution, attempt, generation, versions, manifest, ledger_has_requests))
+            Ok((state, execution, attempt, generation, versions, manifest, ledger_usage, rerun, imported))
         })?;
         let mut rows = BTreeMap::new();
         let mut verdicts = BTreeMap::new();
+        let legacy = !imported.is_empty();
+        for (phase, row) in imported {
+            verdicts.insert(phase.clone(), "partial");
+            rows.insert(format!("current/{phase}"), row.clone());
+            rows.insert(phase, row);
+        }
         let mut current_versions = BTreeMap::new();
         let mut published_versions = BTreeMap::new();
-        for (key, version, metadata, row_execution) in versions {
+        let mut visualization_execution_id = None;
+        for (key, version, metadata, row_execution, created) in versions {
+            let inherited = key.starts_with("inherited/");
+            let key = key.strip_prefix("inherited/").unwrap_or(&key);
             let is_current = key.starts_with("current/");
-            let key = key.strip_prefix("current/").unwrap_or(&key);
+            let key = key.strip_prefix("current/").unwrap_or(key);
             let Some(phase) = key.strip_prefix("analysis/") else {
                 continue;
             };
@@ -204,8 +325,11 @@ impl AnalysisService {
             let version = uuid::Uuid::parse_str(&version)
                 .map_err(|_| SasooError::Incomplete("Invalid result version".into()))?;
             let bytes = self.reader.read_version(VersionId(version))?;
-            let row: Value = serde_json::from_slice(&bytes)
+            let mut row: Value = serde_json::from_slice(&bytes)
                 .map_err(|_| SasooError::Incomplete("Invalid result row".into()))?;
+            if row.is_object() && row["created_at"].is_null() {
+                row["created_at"] = json!(created);
+            }
             let metadata: Value = serde_json::from_str(&metadata)
                 .map_err(|_| SasooError::Incomplete("Invalid result metadata".into()))?;
             let verdict = metadata
@@ -237,12 +361,34 @@ impl AnalysisService {
                     "Result content is not an object".into(),
                 ));
             }
-            if is_current && execution.is_some() && row_execution == execution {
+            if inherited {
+                verdicts.insert(phase.to_owned(), status);
+                rows.insert(phase.to_owned(), row.clone());
+                rows.insert(format!("current/{phase}"), row);
+            } else if is_current && execution.is_some() && row_execution == execution {
                 verdicts.insert(phase.to_owned(), status);
                 current_versions.insert(phase.to_owned(), version.to_string());
-                rows.insert(format!("current/{phase}"), row);
+                if rerun.is_none()
+                    || status != "error"
+                    || !rows.contains_key(&format!("current/{phase}"))
+                {
+                    rows.insert(format!("current/{phase}"), row);
+                }
             } else if !is_current {
-                if execution.is_none() || row_execution != execution {
+                if phase == "visualization"
+                    && status == "completed"
+                    && rerun.as_ref().is_some_and(|plan| {
+                        plan.versions.get(phase) == Some(&VersionId(version))
+                            || (plan.stage == phase && row_execution == execution)
+                    })
+                {
+                    visualization_execution_id = row_execution.clone();
+                }
+                if (execution.is_none() || row_execution != execution)
+                    && !rerun
+                        .as_ref()
+                        .is_some_and(|p| p.versions.get(phase) == Some(&VersionId(version)))
+                {
                     rows.insert(format!("previous/{phase}"), row.clone());
                 }
                 if state == "completed" && execution.is_some() && row_execution != execution {
@@ -256,17 +402,33 @@ impl AnalysisService {
             }
         }
         let core_completed = if let Some((manifest_id, metadata)) = manifest {
-            let id = uuid::Uuid::parse_str(&manifest_id).map_err(|_| SasooError::Incomplete("Invalid completion manifest ID".into()))?;
+            let id = uuid::Uuid::parse_str(&manifest_id)
+                .map_err(|_| SasooError::Incomplete("Invalid completion manifest ID".into()))?;
             let value: Value = serde_json::from_slice(&self.reader.read_version(VersionId(id))?)
                 .map_err(|_| SasooError::Incomplete("Invalid completion manifest".into()))?;
-            let meta: Value = serde_json::from_str(&metadata).map_err(|_| SasooError::Incomplete("Invalid completion manifest metadata".into()))?;
-            let version_list = value.get("versions").and_then(Value::as_array).ok_or_else(|| SasooError::Incomplete("Completion manifest versions are missing".into()))?;
+            let meta: Value = serde_json::from_str(&metadata).map_err(|_| {
+                SasooError::Incomplete("Invalid completion manifest metadata".into())
+            })?;
+            let version_list =
+                value
+                    .get("versions")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| {
+                        SasooError::Incomplete("Completion manifest versions are missing".into())
+                    })?;
             let mut manifest_versions = std::collections::BTreeSet::new();
             for version in version_list {
-                let version = version.as_str().ok_or_else(|| SasooError::Incomplete("Invalid completion manifest version".into()))?;
-                if !manifest_versions.insert(version.to_owned()) { return Err(SasooError::Incomplete("Duplicate completion manifest version".into())); }
+                let version = version.as_str().ok_or_else(|| {
+                    SasooError::Incomplete("Invalid completion manifest version".into())
+                })?;
+                if !manifest_versions.insert(version.to_owned()) {
+                    return Err(SasooError::Incomplete(
+                        "Duplicate completion manifest version".into(),
+                    ));
+                }
             }
-            let actual_versions: std::collections::BTreeSet<_> = current_versions.values().cloned().collect();
+            let actual_versions: std::collections::BTreeSet<_> =
+                current_versions.values().cloned().collect();
             if meta["completion_scope"] != "analysis_core"
                 || value["completion_scope"] != "analysis_core"
                 || value["scope"]["paper_id"] != paper.0
@@ -275,9 +437,15 @@ impl AnalysisService {
                 || value["scope"]["generation"].as_i64() != generation
                 || actual_versions != manifest_versions
                 || current_versions != published_versions
-            { return Err(SasooError::Incomplete("Completion manifest does not match current results".into())); }
+            {
+                return Err(SasooError::Incomplete(
+                    "Completion manifest does not match current results".into(),
+                ));
+            }
             true
-        } else { false };
+        } else {
+            false
+        };
         let deep_reason = rows
             .get("current/deep_dive")
             .filter(|_| verdicts.get("deep_dive") == Some(&"skipped"))
@@ -300,7 +468,36 @@ impl AnalysisService {
         {
             verdicts.insert("review_map".into(), "skipped");
         }
-        if core_completed { verdicts.insert("visualization".into(), "unsupported"); }
+        // Validate the immutable manifest first. HTML checks belong to the version
+        // that supplied the diagram, including a reused version after a stage retry.
+        #[cfg(feature = "pdf-xberg-native")]
+        if verdicts.get("visualization") == Some(&"completed")
+            && let Some(token) = visualization_execution_id
+                .clone()
+                .or_else(|| execution.clone())
+            && let Some(row) = rows.get_mut("current/visualization")
+        {
+            let mut plan = crate::analysis::stage::parse_summary_json(
+                row["result"].as_str().unwrap_or_default(),
+            )
+            .map_err(|_| SasooError::Incomplete("Invalid visualization plan".into()))?;
+            let plan = self.db.blocking_call(move |conn| {
+                super::visuals::apply_edits(conn, paper, &token, &mut plan)?;
+                Ok(plan)
+            })?;
+            if plan["items"].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(|item| item["execution_check"]["status"] == "failed")
+            }) {
+                verdicts.insert("visualization".into(), "partial");
+            }
+            row["result"] = Value::String(plan.to_string());
+            if state == "completed" || visualization_execution_id.is_some() {
+                let edited = row.clone();
+                rows.insert("visualization".into(), edited);
+            }
+        }
         let definitions: [(&str, &[&str]); 8] = [
             ("스크리닝", &["domain", "summary", "key_topics"]),
             (
@@ -349,9 +546,9 @@ impl AnalysisService {
             let reason = match status {
                 "completed" => "필수 산출물과 저장 형식을 확인했습니다.",
                 "skipped" => "이번 실행 대상이 아닙니다.",
+                "partial" if *phase == "visualization" => "시각화가 끝나지 않았거나 실행 검증에 실패했습니다.",
                 "partial" => "산출물이 일부만 준비됐습니다.",
                 "error" => "산출물 생성에 실패했습니다.",
-                "unsupported" => "이 실행 범위에서는 시각화 생성을 지원하지 않습니다.",
                 _ => "저장된 산출물이 없습니다.",
             };
             json!({"stage":phase,"label":label,"status":status,"reason":reason,"required":required,"result_id":null})
@@ -361,28 +558,26 @@ impl AnalysisService {
             .filter(|c| matches!(c["status"].as_str(), Some("completed" | "skipped")))
             .count();
         let mut phases = Vec::new();
-        let (mut tin, mut tout, mut cost) = (0i64, 0i64, 0f64);
-        // shortcut: request costs cannot be matched to stage rows yet; add request-level reconciliation.
-        let mut usage_unknown = ledger_has_requests;
+        let mut stages = Some((0i64, 0i64, 0f64));
         for phase in CHECK_PHASES {
+            if rerun.as_ref().is_some_and(|plan| plan.stage != phase) {
+                continue;
+            }
             if let Some(r) = rows.get(&format!("current/{phase}")) {
-                if r.get("usage_complete").and_then(Value::as_bool) == Some(false) {
-                    usage_unknown = true;
-                }
-                match r.get("tokens_in").and_then(Value::as_i64) {
-                    Some(value) => tin += value,
-                    None => usage_unknown = true,
-                }
-                match r.get("tokens_out").and_then(Value::as_i64) {
-                    Some(value) => tout += value,
-                    None => usage_unknown = true,
-                }
-                match r.get("cost_usd").and_then(Value::as_f64) {
-                    Some(value) => cost += value,
-                    None => usage_unknown = true,
-                }
+                stages = stages.and_then(|(input, output, cost)| {
+                    if r["usage_complete"] == false {
+                        return None;
+                    }
+                    let i = r["tokens_in"].as_i64().filter(|n| *n >= 0)?;
+                    let o = r["tokens_out"].as_i64().filter(|n| *n >= 0)?;
+                    let cost = cost + r["cost_usd"].as_f64().filter(|n| *n >= 0.)?;
+                    Some((input.checked_add(i)?, output.checked_add(o)?, cost))
+                });
             }
         }
+        let totals = ledger_usage.reconcile(stages);
+        let usage_unknown = totals.is_none();
+        let (tin, tout, cost) = totals.unwrap_or_default();
         for phase in PHASES {
             let row = rows.get(&format!("current/{phase}"));
             let status = verdicts.get(phase).copied().unwrap_or("pending");
@@ -392,17 +587,32 @@ impl AnalysisService {
             "claimed" | "running" | "cancelling" => "running",
             "queued" => "running",
             "completed" if settled == CHECK_PHASES.len() => "completed",
-            "completed" => "partial",
+            "completed" => "error",
+            "partial" if verdicts.get("visualization") == Some(&"partial") => "error",
             "failed" | "error" => "error",
             "cancelled" => "cancelled",
             "partial" => "partial",
             "pending" => "pending",
             _ => "unknown",
         };
+        let interactive = self.supervisor.is_some()
+            && !self.synthetic_accept
+            && execution.is_some()
+            && matches!(state.as_str(), "partial" | "failed" | "completed");
+        let retryable = checks.iter().find(|c| {
+            interactive
+                && matches!(c["status"].as_str(), Some("partial" | "error" | "missing"))
+                && (c["stage"] != "review_map" || review)
+                && (c["stage"] != "visualization" || c["status"] != "missing")
+        });
+        let can_synthesize = interactive
+            && !review
+            && verdicts.get("deep_dive") == Some(&"completed")
+            && matches!(verdicts.get("recipe"), Some(&"completed" | &"skipped"));
         let progress = (settled as f64 * 100.0 / CHECK_PHASES.len() as f64)
             .min(if overall == "completed" { 100.0 } else { 99.0 });
         Ok((
-            json!({"paper_id":paper.0,"execution_id":execution,"overall_status":overall,"runtime_state":state,"saved_visuals_supported":self.synthetic_accept,"analysis_core_status":if core_completed { "completed" } else { "incomplete" },"completion_scope":if core_completed { Some("analysis_core") } else { None },"phases":phases,"completion_checks":checks,"progress_pct":progress,"current_phase":null,"total_cost_usd":if usage_unknown { None } else { Some(cost) },"total_tokens_in":if usage_unknown { None } else { Some(tin) },"total_tokens_out":if usage_unknown { None } else { Some(tout) },"usage_unknown":usage_unknown}),
+            json!({"paper_id":paper.0,"execution_id":execution,"overall_status":overall,"runtime_state":state,"saved_visuals_supported":self.supervisor.is_some(),"validation_state":legacy.then_some("legacy_unverified"),"interactive_supported":self.supervisor.is_some() && !self.synthetic_accept,"analysis_core_status":if core_completed { "completed" } else { "incomplete" },"completion_scope":if core_completed { Some("analysis_core") } else { None },"phases":phases,"completion_checks":checks,"progress_pct":progress,"visualization_execution_id":visualization_execution_id,"retryable_stage":retryable.map(|c|&c["stage"]),"synthesis_supported":can_synthesize,"local_experiment_plan":interactive && !review && verdicts.get("recipe") == Some(&"completed"),"retry_stage":rerun.as_ref().map(|plan|&plan.stage),"current_phase":null,"total_cost_usd":if usage_unknown { None } else { Some(cost) },"total_tokens_in":if usage_unknown { None } else { Some(tin) },"total_tokens_out":if usage_unknown { None } else { Some(tout) },"usage_unknown":usage_unknown}),
             rows,
         ))
     }
@@ -441,9 +651,14 @@ impl AnalysisService {
         result.insert("current_results".into(), Value::Object(current));
         let mut previous = serde_json::Map::new();
         for phase in CHECK_PHASES {
-            let value = rows.get(&format!("previous/{phase}")).and_then(|row| row.get("result")).and_then(Value::as_str)
-                .map(crate::analysis::stage::parse_summary_json).transpose()
-                .map_err(|_| SasooError::Incomplete("Invalid previous result".into()))?.unwrap_or(Value::Null);
+            let value = rows
+                .get(&format!("previous/{phase}"))
+                .and_then(|row| row.get("result"))
+                .and_then(Value::as_str)
+                .map(crate::analysis::stage::parse_summary_json)
+                .transpose()
+                .map_err(|_| SasooError::Incomplete("Invalid previous result".into()))?
+                .unwrap_or(Value::Null);
             previous.insert(phase.into(), value);
         }
         result.insert("previous_results".into(), Value::Object(previous));
@@ -477,7 +692,10 @@ pub(crate) async fn dispatch(
 ) -> Option<Response> {
     let rest = path.strip_prefix("/api/analysis/")?;
     let (id, action) = rest.split_once('/')?;
-    if !matches!(action, "run" | "status" | "results" | "cancel") {
+    if !matches!(
+        action,
+        "run" | "status" | "results" | "cancel" | "synthesis"
+    ) {
         return None;
     }
     let id = match id.parse::<i64>() {
@@ -489,24 +707,84 @@ pub(crate) async fn dispatch(
         }
     };
     let result = match (req.method(), action) {
-        (&Method::POST, "run") => service
-            .run(id)
+        (&Method::POST, "run") => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Retry {
+                stage: String,
+                execution_id: uuid::Uuid,
+            }
+            let body = std::mem::replace(req.body_mut(), Body::empty());
+            let rerun = match to_bytes(body, 1024).await {
+                Ok(bytes) if bytes.is_empty() => None,
+                Ok(bytes) => match serde_json::from_slice::<Retry>(&bytes) {
+                    Ok(job) if CHECK_PHASES.contains(&job.stage.as_str()) => {
+                        Some(crate::runtime::rerun::Request {
+                            stage: job.stage,
+                            execution_id: Some(job.execution_id),
+                        })
+                    }
+                    _ => {
+                        return Some(error_response(SasooError::InvalidInput(
+                            "Expected stage and execution_id".into(),
+                        )));
+                    }
+                },
+                Err(_) => {
+                    return Some(error_response(SasooError::InvalidInput(
+                        "Invalid retry request size".into(),
+                    )));
+                }
+            };
+            service
+                .run(id, rerun)
+                .await
+                .map(|v| (StatusCode::ACCEPTED, Json(v)).into_response())
+        }
+        (&Method::GET, "synthesis") if service.supervisor.is_none() => return None,
+        (&Method::GET | &Method::POST, "synthesis") => service
+            .synthesis(id, req.method() == Method::POST)
             .await
-            .map(|v| (StatusCode::ACCEPTED, Json(v)).into_response()),
+            .map(|v| Json(v).into_response()),
         (&Method::GET, "status") => service.status(id).map(|v| Json(v).into_response()),
         (&Method::GET, "results") => service.results(id).map(|v| Json(v).into_response()),
         (&Method::POST, "cancel") => {
             let body = std::mem::replace(req.body_mut(), Body::empty());
             let bytes = match to_bytes(body, 1024).await {
                 Ok(bytes) => bytes,
-                Err(_) => return Some(error_response(SasooError::InvalidInput("Invalid cancel request size".into()))),
+                Err(_) => {
+                    return Some(error_response(SasooError::InvalidInput(
+                        "Invalid cancel request size".into(),
+                    )));
+                }
             };
-            let execution: Option<String> = serde_json::from_slice::<Value>(&bytes).ok()
-                .and_then(|value| value.get("execution_id").and_then(Value::as_str).map(str::to_owned));
+            let execution: Option<String> =
+                serde_json::from_slice::<Value>(&bytes)
+                    .ok()
+                    .and_then(|value| {
+                        value
+                            .get("execution_id")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    });
             let Some(execution) = execution else {
-                return Some(error_response(SasooError::InvalidInput("Cancel requires execution_id".into())));
+                if bytes.is_empty() && service.supervisor.is_some() && !service.synthetic_accept {
+                    match service.status(id) {
+                        Ok(status) if status["overall_status"] == "running" => {}
+                        Ok(_) => {
+                            return Some(error_response(SasooError::NotFound(
+                                "No active analysis".into(),
+                            )));
+                        }
+                        Err(error) => return Some(error_response(error)),
+                    }
+                }
+                return Some(error_response(SasooError::InvalidInput(
+                    "Cancel requires execution_id".into(),
+                )));
             };
-            crate::storage::executions::cancel_execution(&service.db, id, &execution).await
+            crate::storage::executions::cancel_execution(&service.db, id, &execution)
+                .await
                 .map(|v| Json(v).into_response())
         }
         _ => return None,

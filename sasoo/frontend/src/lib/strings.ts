@@ -464,7 +464,7 @@ export const S = {
     aiProviderOpenAI: 'OpenAI',
     aiProviderOpenAIModel: 'GPT-6 Luna',
     aiProviderGemini: 'Google',
-    aiProviderGeminiModel: 'Gemini 3.8 Flash',
+    aiProviderGeminiModel: 'Gemini 4 Hydrogen',
     aiProviderKeyReady: '키 등록됨',
     aiProviderKeyMissing: '키 없음',
     aiProviderSwitched: (to: string) => `${to}로 전환했어요`,
@@ -477,7 +477,7 @@ export const S = {
     geminiKey: 'Google Gemini API 키',
     openaiKey: 'OpenAI API 키',
     claudeKey: 'Anthropic Claude API 키',
-    geminiHelp: 'Gemini Flash와 Gemini Pro 모델을 쓸 때 필요해요.',
+    geminiHelp: 'Gemini 4 Hydrogen을 쓸 때 필요해요.',
     openaiHelp: 'GPT 이미지 생성(figure_gen)처럼 OpenAI 모델을 쓸 때 필요해요.',
     claudeHelp: 'Claude Sonnet으로 심층 분석할 때 필요해요.',
     getKeyAt: (name: string) => `${name}에서 키를 발급받으세요.`,
@@ -560,6 +560,11 @@ export const S = {
     failed: '실행 점검에서 오류가 나왔어요. 계산 결과를 믿기 전에 다시 생성해 주세요.',
     timeout: '응답이 없어 실행을 멈췄어요. 계산이 끝나지 않는 코드일 수 있어요.',
     rerun: '다시 실행',
+    stepExplorer: {
+      passed: (probed: number) => probed > 0 ? '실행 점검: 단계 선택이 동작했어요.' : '실행 점검: 오류 없이 표시됐어요.',
+      failed: () => '단계 탐색기 실행 중 오류가 발생했어요.',
+      timeout: () => '단계 탐색기가 응답하지 않았어요.',
+    },
   },
 
   // ── Cost Dashboard ──

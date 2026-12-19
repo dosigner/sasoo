@@ -88,6 +88,7 @@ export default function Workbench() {
     isRunning,
     error: analysisError,
     startAnalysis,
+    retryStage,
   } = useAnalysis(id);
 
   const {
@@ -332,6 +333,10 @@ export default function Workbench() {
     visual_ready: paper.visual_ready,
     visual_state: paper.visual_state,
   };
+  // Legacy Python responses predate capability flags. Rust must explicitly opt in.
+  const interactiveCapability = paper.read_only || paper.generation_supported === false
+    ? false : paper.interactive_supported ?? (paper.backend_mode ? false : undefined);
+  const interactiveSupported = interactiveCapability !== false;
   const chatStarters = buildChatStarterPrompts({
     results,
     figures: figures?.figures ?? [],
@@ -435,7 +440,7 @@ export default function Workbench() {
                 onTextSelected={setSelection}
               />
             </Suspense>
-            {paper.generation_supported !== false && <SelectionExplainPopover
+            {interactiveSupported && <SelectionExplainPopover
               selection={selection}
               containerRef={pdfAreaRef}
               onExplain={handleExplainSelection}
@@ -482,6 +487,9 @@ export default function Workbench() {
               }
             >
               <AnalysisPanel
+                interactiveSupported={interactiveCapability}
+                chatModel={paper.chat_model}
+                figureModel={paper.figure_model}
                 status={status}
                 artifactStatus={artifactStatus}
                 results={results}
@@ -492,6 +500,9 @@ export default function Workbench() {
                 visualizations={visualizations}
                 synthesis={synthesis}
                 onRefreshSynthesis={refreshSynthesis}
+                onRetryStage={async (stage) => {
+                  if (!await retryStage(stage)) toast.error('재시도를 시작하지 못했어요. 실행 상태와 호출 승인을 확인해 주세요.');
+                }}
                 isRunning={isRunning}
                 paperId={paperId}
                 terminalState={terminalState}
@@ -548,8 +559,9 @@ export default function Workbench() {
           fieldLabel={paper.agent_used === 'general' ? paper.openalex_field ?? undefined : undefined}
           open={chatOpen}
           ready={paper.text_ready}
-          readyMessage={paper.generation_supported === false ? 'Unsupported: 이 실행 모드에서는 새 질문을 보낼 수 없어요.' : S.workbench.assistantWaiting}
-          generationSupported={paper.generation_supported !== false}
+          readyMessage={!interactiveSupported ? 'Unsupported: 이 실행 모드에서는 새 질문을 보낼 수 없어요.' : S.workbench.assistantWaiting}
+          generationSupported={interactiveSupported}
+          chatModel={paper.chat_model}
           draft={chatDraft}
           starters={chatStarters}
           onToggleOpen={() => setChatOpen((prev) => !prev)}

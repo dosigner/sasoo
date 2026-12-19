@@ -113,6 +113,7 @@ interface ChatPanelProps {
   ready: boolean;
   generationSupported?: boolean;
   readyMessage: string;
+  chatModel?: string | null;
   draft: string;
   starters: string[];
   onToggleOpen: () => void;
@@ -129,13 +130,14 @@ export default function ChatPanel({
   ready,
   generationSupported = true,
   readyMessage,
+  chatModel,
   draft,
   starters,
   onToggleOpen,
   onDraftChange,
   onCitationClick,
 }: ChatPanelProps) {
-  const { items, context, loadState, error, busy, refresh, send, stop, reset, remove } =
+  const { items, context, loadState, error, busy, mutating, refresh, send, stop, reset, remove } =
     useDiscussion(paperId, open);
   const [showOld, setShowOld] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -156,7 +158,7 @@ export default function ChatPanel({
   const totalCost = items.reduce((sum, item) => sum + (item.costUsd ?? 0), 0);
   const resetAt = lastResetIndex(items);
   const hiddenCount = hiddenBeforeReset(items);
-  const canReset = generationSupported && !busy && hasActiveContext(items);
+  const canReset = generationSupported && !busy && !mutating && hasActiveContext(items);
   // 접혀 있으면 마지막 맥락 초기화(안내 상자)부터 보인다.
   const visibleFrom = showOld || resetAt < 0 ? 0 : resetAt;
   // 닫힘 애니메이션 동안 카드를 유지한다. 런처는 카드가 완전히 빠진 뒤에 나타나야
@@ -261,22 +263,25 @@ export default function ChatPanel({
     };
   }, [onCitationClick]);
 
-  const canSend = ready && generationSupported && loadState !== 'loading';
-  const enqueue = useCallback((rawText: string) => {
+  const readyHint = chatModel === null ? '원문 검색 모드' : chatModel || S.chat.readyHint;
+  const canSend = ready && generationSupported && !mutating && loadState !== 'loading';
+  const enqueue = useCallback((rawText: string, fromDraft = false) => {
     const text = rawText.trim();
     if (!text || !canSend) return;
 
-    onDraftChange('');
-    if (inputRef.current) inputRef.current.style.height = 'auto';
+    if (fromDraft) {
+      onDraftChange('');
+      if (inputRef.current) inputRef.current.style.height = 'auto';
+    }
     // 새 질문을 보내면 읽던 위치와 무관하게 대화 끝으로 돌아간다.
     stickToBottomRef.current = true;
     setAtBottom(true);
     setContextOpen(false);
-    send(text, selection);
-  }, [canSend, onDraftChange, send, selection]);
+    send(text, fromDraft ? selection : undefined);
+  }, [canSend, onDraftChange, selection, send]);
 
   const handleSend = useCallback(() => {
-    enqueue(draft);
+    enqueue(draft, true);
   }, [draft, enqueue]);
 
   const handleStarter = useCallback((prompt: string) => {
@@ -367,7 +372,7 @@ export default function ChatPanel({
             className={`chat-launcher ${ready && generationSupported ? 'chat-launcher-ready' : 'chat-launcher-pending'}`}
             aria-label={
               !generationSupported ? '저장된 토의 열기. 새 질문은 Unsupported' : ready
-                ? `${S.chat.launcherOpen}, ${S.chat.statusReady}, ${S.chat.readyHint}`
+                ? `${S.chat.launcherOpen}, ${S.chat.statusReady}, ${readyHint}`
                 : `${S.chat.statusPending}. ${readyMessage}`
             }
             title={!generationSupported ? '저장된 토의 보기' : ready ? S.chat.launcherOpen : S.chat.pendingHint}
@@ -384,7 +389,7 @@ export default function ChatPanel({
               </span>
               <span className="mt-0.5 flex items-center gap-2 text-2xs text-fg-muted">
                 <span className={generationSupported ? 'chip-tint chip-tint-success' : 'chip-tint'}>{generationSupported ? S.chat.statusReady : 'Unsupported'}</span>
-                <span className="truncate">{generationSupported ? S.chat.readyHint : '저장된 토의 보기'}</span>
+                <span className="truncate">{generationSupported ? readyHint : '저장된 토의 보기'}</span>
               </span>
             </span>
           </button>
@@ -444,7 +449,7 @@ export default function ChatPanel({
                         <button
                           type="button"
                           role="menuitem"
-                          disabled={busy}
+                          disabled={busy || mutating}
                           title={busy ? '답변이 끝난 뒤에 삭제할 수 있어요' : undefined}
                           onClick={() => {
                             setMenuOpen(false);
@@ -494,7 +499,7 @@ export default function ChatPanel({
                       // 전송(비용 발생)은 사용자가 직접 한다.
                       <div className="chat-empty-state">
                         <p className="text-xs text-fg-secondary">
-                          {generationSupported ? S.chat.readingHint : '저장된 토의가 없어요. 새 질문은 이 실행 모드에서 지원하지 않아요.'}
+                          {generationSupported ? chatModel === null ? '질문과 관련된 원문과 페이지를 찾아요. 번역과 해설은 채팅 모델 승인이 필요해요.' : S.chat.readingHint : '저장된 토의가 없어요. 새 질문은 이 실행 모드에서 지원하지 않아요.'}
                         </p>
                         {generationSupported && starters.length > 0 && (
                           <div className="mt-3 flex flex-wrap gap-2">
@@ -546,7 +551,7 @@ export default function ChatPanel({
                           const interrupted = item.status === 'interrupted';
                           const showBubble = Boolean(item.content) || item.status === 'streaming' || Boolean(item.error);
                           const showActions =
-                            !isUser &&
+                            canSend && !isUser &&
                             item.status === 'complete' &&
                             index === items.length - 1 &&
                             !busy;

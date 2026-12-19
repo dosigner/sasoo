@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
+    PreparePythonRollback,
     Server {
         host: IpAddr,
         port: u16,
@@ -29,6 +30,9 @@ fn invalid(message: &str) -> SasooError {
 
 /// Parse arguments after the executable name. Secret values belong in the environment.
 pub fn parse_cli(args: &[OsString]) -> Result<Mode> {
+    if args == [OsString::from("--prepare-python-rollback")] {
+        return Ok(Mode::PreparePythonRollback);
+    }
     let mut host = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut port = 8000;
     let mut paper_id = None;

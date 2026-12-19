@@ -54,13 +54,13 @@ fn frozen_python_prices_and_half_even_ties_match() {
 fn unknown_is_rejected_and_cache_bound_does_not_double_count_reasoning() {
     let at = timestamp("2026-11-13");
     for case in fixture()["cases"].as_array().unwrap() {
-        if let Some(input) = case.get("input") {
-            if case["id"].as_str().unwrap().starts_with("usage:") {
-                assert_eq!(
-                    reported_usage(input).unwrap_err().to_string(),
-                    case["expected"]["reason"].as_str().unwrap()
-                );
-            }
+        if let Some(input) = case.get("input")
+            && case["id"].as_str().unwrap().starts_with("usage:")
+        {
+            assert_eq!(
+                reported_usage(input).unwrap_err().to_string(),
+                case["expected"]["reason"].as_str().unwrap()
+            );
         }
     }
     let rates = legacy_rates("gpt-6-luna", at, 1000).unwrap();
@@ -119,7 +119,10 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
             },
             stage::result_cost,
         },
-        providers::{gemini, types::{RequestOutcome, UsageState}},
+        providers::{
+            gemini,
+            types::{RequestOutcome, UsageState},
+        },
     };
     use serde_json::json;
 
@@ -127,11 +130,15 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
 
     // Separate provenance between current standard rates and frozen legacy Python rates.
     assert_eq!(
-        standard_rates("gemini-4-hydrogen", at, 1000).unwrap().source_sha256,
+        standard_rates("gemini-4-hydrogen", at, 1000)
+            .unwrap()
+            .source_sha256,
         STANDARD_RATES_SOURCE
     );
     assert_eq!(
-        legacy_rates("gemini-3.8-flash", at, 1000).unwrap().source_sha256,
+        legacy_rates("gemini-3.8-flash", at, 1000)
+            .unwrap()
+            .source_sha256,
         LEGACY_RATES_SOURCE_SHA256
     );
     // Standard schedule has no silent model fallback.
@@ -215,7 +222,11 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
             }
         });
         let outcome = gemini::parse_response(model, 200, text_only.to_string().as_bytes(), at);
-        assert_eq!(outcome.terminal, RequestOutcome::Completed, "{model} text-only");
+        assert_eq!(
+            outcome.terminal,
+            RequestOutcome::Completed,
+            "{model} text-only"
+        );
         // (1000*1.50 + 400*7.50) / 1e6 = 0.0045
         assert!(
             (result_cost(outcome.content.as_ref().unwrap(), at).unwrap() - 0.0045).abs() < 1e-12
@@ -234,10 +245,27 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
             }
         });
         let outcome = gemini::parse_response(model, 200, image_only.to_string().as_bytes(), at);
-        assert_eq!(outcome.terminal, RequestOutcome::Completed, "{model} image-only");
+        assert_eq!(
+            outcome.terminal,
+            RequestOutcome::Completed,
+            "{model} image-only"
+        );
         assert!(
             (result_cost(outcome.content.as_ref().unwrap(), at).unwrap() - 0.0351).abs() < 1e-12
         );
+
+        // Older image responses lack the split needed to confirm the price.
+        let mut missing_split = image_only.clone();
+        missing_split["usage"]
+            .as_object_mut()
+            .unwrap()
+            .remove("output_tokens_by_modality");
+        let incomplete =
+            gemini::parse_response(model, 200, missing_split.to_string().as_bytes(), at);
+        assert_eq!(incomplete.terminal, RequestOutcome::Incomplete);
+        let content = incomplete.content.as_ref().unwrap();
+        assert_eq!(content["incomplete_reason"], "missing_output_modality");
+        assert!(result_cost(content, at).is_err());
 
         // 3. Mixed text + image output without thought.
         let mixed = json!({
@@ -278,7 +306,11 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
             }
         });
         let outcome = gemini::parse_response(model, 200, with_thought.to_string().as_bytes(), at);
-        assert_eq!(outcome.terminal, RequestOutcome::Completed, "{model} with thought");
+        assert_eq!(
+            outcome.terminal,
+            RequestOutcome::Completed,
+            "{model} with thought"
+        );
         // (1000*1.50 + (200 + 300)*7.50 + 1120*30.00)/1e6 = (1500 + 3750 + 33600)/1e6 = 0.03885
         assert!(
             (result_cost(outcome.content.as_ref().unwrap(), at).unwrap() - 0.03885).abs() < 1e-12
@@ -296,7 +328,11 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
             }
         });
         let outcome = gemini::parse_response(model, 200, missing_mod.to_string().as_bytes(), at);
-        assert_eq!(outcome.terminal, RequestOutcome::Incomplete, "{model} missing modality");
+        assert_eq!(
+            outcome.terminal,
+            RequestOutcome::Incomplete,
+            "{model} missing modality"
+        );
         assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
         assert!(result_cost(outcome.content.as_ref().unwrap(), at).is_err());
     }
@@ -314,9 +350,13 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
         // Missing total_thought_tokens.
         json!({"total_input_tokens": 100, "total_output_tokens": 50}),
     ] {
-        assert!(reported_interactions_usage(&bad_usage).is_err(), "{bad_usage}");
+        assert!(
+            reported_interactions_usage(&bad_usage).is_err(),
+            "{bad_usage}"
+        );
         let resp = json!({"id": "v1_bad", "status": "completed", "steps": [], "usage": bad_usage});
-        let outcome = gemini::parse_response("gemini-nano-banana-3", 200, resp.to_string().as_bytes(), at);
+        let outcome =
+            gemini::parse_response("gemini-nano-banana-3", 200, resp.to_string().as_bytes(), at);
         assert_eq!(outcome.terminal, RequestOutcome::Incomplete);
         assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
         assert!(result_cost(outcome.content.as_ref().unwrap(), at).is_err());
@@ -335,5 +375,12 @@ fn current_standard_rates_price_openai_gemini4_and_modality_image_models_indepen
             image_tokens: 1120,
         }),
     };
-    assert!(price(&img_on_text, &standard_rates("gemini-4-hydrogen", at, 100).unwrap(), at).is_err());
+    assert!(
+        price(
+            &img_on_text,
+            &standard_rates("gemini-4-hydrogen", at, 100).unwrap(),
+            at
+        )
+        .is_err()
+    );
 }

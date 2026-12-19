@@ -8,7 +8,9 @@ use crate::{
     error::{Result, SasooError},
     providers::{
         transport::Transport,
-        types::{InputPart, NewRequestSpec, ProviderEvent, ProviderInput, RequestOutcome, UsageState},
+        types::{
+            InputPart, NewRequestSpec, ProviderEvent, ProviderInput, RequestOutcome, UsageState,
+        },
     },
     runtime::{
         gateway::LedgerGateway,
@@ -78,11 +80,9 @@ pub struct ChatService {
 impl ChatService {
     fn load_paper(&self, paper_id: PaperId) -> Result<String> {
         let title: Option<String> = self.db.blocking_call(move |conn| {
-            conn.query_row(
-                "SELECT title FROM papers WHERE id=?1",
-                [paper_id.0],
-                |r| r.get(0),
-            )
+            conn.query_row("SELECT title FROM papers WHERE id=?1", [paper_id.0], |r| {
+                r.get(0)
+            })
             .optional()
             .map_err(db_sql_error)
         })?;
@@ -152,7 +152,11 @@ impl ChatService {
         let transcript =
             self.build_transcript(paper_id, payload.persist, &payload.history, &message)?;
         let user_message_id = if payload.persist {
-            Some(discussion::append_user(&self.db, paper_id, message.clone())?)
+            Some(discussion::append_user(
+                &self.db,
+                paper_id,
+                message.clone(),
+            )?)
         } else {
             None
         };
@@ -233,7 +237,8 @@ impl ChatService {
                             "type": "token",
                             "content": text,
                         }));
-                        if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
+                        if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err()
+                        {
                             writer_cancel.cancel();
                             break;
                         }
@@ -309,7 +314,8 @@ impl ChatService {
                                                     status: "complete".into(),
                                                     model_used: Some(model_used.clone()),
                                                     tokens_in: i64::try_from(usage.tokens_in).ok(),
-                                                    tokens_out: i64::try_from(usage.tokens_out).ok(),
+                                                    tokens_out: i64::try_from(usage.tokens_out)
+                                                        .ok(),
                                                     cost_usd: Some(cost_usd),
                                                     context: Some(json!({
                                                         "request_id": req_id.0.to_string(),

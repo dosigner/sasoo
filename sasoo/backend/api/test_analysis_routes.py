@@ -33,7 +33,7 @@ from api import analysis_routes, figure_service
 from services import analysis_execution
 from models.schemas import AnalysisPhase, AnalysisStatus, PhaseStatus
 from services.model_registry import resolve as resolve_model
-from services.models import MODEL_FLASH_HQ, MODEL_FLASH_LITE
+from services.models import MODEL_FLASH_HQ, MODEL_HYDROGEN
 
 
 class _StubBackgroundTasks:
@@ -456,7 +456,7 @@ class AnalysisRouteSemanticTests(unittest.IsolatedAsyncioTestCase):
                         '"key_topics":["광학"],"is_experimental":true,'
                         '"methodology_type":"experimental",'
                         '"recipe_applicable":true,"deep_dive_applicable":true}',
-                "model": MODEL_FLASH_LITE,
+                "model": MODEL_HYDROGEN,
                 "tokens_in": 10, "tokens_out": 10, "interaction_id": None,
             }
 
@@ -1465,7 +1465,7 @@ class AnalysisRouteSemanticTests(unittest.IsolatedAsyncioTestCase):
                         '"methodology_type": "experimental", "summary": "요약", '
                         '"is_experimental": true, "has_figures": true, '
                         '"estimated_complexity": "low"}',
-                "model": MODEL_FLASH_LITE,
+                "model": MODEL_HYDROGEN,
                 "tokens_in": 10,
                 "tokens_out": 10,
                 "interaction_id": None,
@@ -1478,14 +1478,14 @@ class AnalysisRouteSemanticTests(unittest.IsolatedAsyncioTestCase):
         ):
             result = await analysis_execution._run_screening(7, "논문 텍스트", status)
 
-        self.assertEqual(calls["model"], MODEL_FLASH_LITE)
-        self.assertEqual(calls["thinking_level"], "minimal")
+        self.assertEqual(calls["model"], MODEL_HYDROGEN)
+        self.assertEqual(calls["thinking_level"], "low")
         self.assertIs(calls["store"], False)
         self.assertIn("domain", calls["response_schema"]["properties"])
         # 프롬프트에서 JSON 골격/펜스 지시는 제거되었지만 논문 텍스트는 유지
         self.assertIn("논문 텍스트", calls["prompt"])
         self.assertNotIn("Return ONLY valid JSON", calls["prompt"])
-        self.assertEqual(result["model"], MODEL_FLASH_LITE)
+        self.assertEqual(result["model"], MODEL_HYDROGEN)
         self.assertEqual(result["interaction_id"], None)
         insert_mock.assert_awaited_once()
 
@@ -1831,7 +1831,7 @@ class ParseFailurePhaseStatusTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_screening_parse_failure_marks_phase_error(self):
         status = AnalysisStatus(paper_id=7, overall_status="running", phases=[], progress_pct=0.0)
-        broken = {"text": "이건 JSON이 아니다 {{{", "model": MODEL_FLASH_LITE,
+        broken = {"text": "이건 JSON이 아니다 {{{", "model": MODEL_HYDROGEN,
                   "tokens_in": 10, "tokens_out": 10, "interaction_id": None}
         with (
             patch("services.analysis_execution.call_interaction", new=AsyncMock(return_value=broken)),

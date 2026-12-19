@@ -1,8 +1,8 @@
 # Sasoo Rust backend implementation milestone
 
-현재 이 crate는 Rust 이식을 위한 격리 구현 단계다. 기존 Electron/Python backend의 운영 선택은 유지하며, 분석과 사용자 자료 전환은 연결하지 않는다. 전체 실행 상태와 남은 과제는 [현재 기준점 기록](../../docs/validation/rust-backend/m1-baseline-20261116.md)에 기록한다.
+이 crate는 Rust 전환을 위한 격리 개발 모드를 제공한다. Workbench 분석은 격리 개발 보관함에서 실행할 수 있다. 현재 배포 앱의 운영 백엔드는 Python이다. 초기 구현 범위는 [현재 기준점 기록](../../docs/validation/rust-backend/m1-baseline-20261116.md)에 기록한다.
 
-## 확인된 경계
+## 초기 이식에서 확인된 경계
 
 - CLI, health/asset HMAC, 인증/CORS, shutdown, docs/OpenAPI wire shell.
 - 전용 thread와 bounded queue를 쓰는 SQLite handle, 단일 Rust owner, 합성 DB Online Backup/additive migration, 기존 Python reader/writer 호환 확인.
@@ -65,6 +65,28 @@ SASOO_API_TOKEN이 필요하다. root에는 synthetic-only marker와 별도의 .
 기존 React Workbench는 pdf_candidate인 논문에 저장 본문 검색/선택 문맥을 표시한다. upload 완료, text readiness, visual readiness, analysis 미실행을 구분하고 자동 분석을 차단한다. candidate의 agent catalog는 빈 stub이다. 비용/provider/전체 분석 경로는 이번 범위에 없으며 Home의 GET /api/settings/cost는 501이다. 이 API 확장은 후보 전용이며 기존 OpenAPI snapshot 전체 이식 완료를 뜻하지 않는다.
 
 실행 파일의 server mode는 기존 절대 디렉터리를 가리키는 SASOO_RUST_ISOLATED_ROOT가 필요하다. 실제 app-data나 library를 지정하지 않는다. worker mode는 수명 관리 연결 전이므로 Unsupported로 종료하며, 미연결 API는 501을 반환한다. 새 crate를 기존 launcher의 backend로 선택하면 기능이 빠진 상태가 되므로 설치본 전환 gate를 먼저 충족해야 한다.
+
+## 일반 Rust 개발 모드에서 Workbench 계산기 실호출
+
+`SASOO_DEV_BACKEND=rust`로 실행하는 격리 개발 라이브러리에서 계산기만 실제 OpenAI 응답을 사용할 수 있다. 분석의 나머지 단계는 PDF 해시에 맞는 기존 저장 응답을 사용한다. PDF 텍스트에 지원되는 비상수 1변수 1차식이 있어야 하고, 해당 fixture에서 `development_calculator_v1=1`을 설정해야 한다.
+
+1. 기존 개발 런타임으로 격리 보관함을 한 번 초기화하고 앱을 종료한다. 아래 명령의 `ROOT`는 `SASOO_RUST_ISOLATED_ROOT`로 사용하는 개발 보관함이다.
+2. OpenAI 키를 사용자가 선택한 비밀 관리 도구의 표준 출력에서 `set-key`의 표준 입력으로 파이프한다. 이 명령은 개발 보관함 DB에 기존 Sasoo 자격 증명 방식으로 암호화해 저장한다.
+3. `preview`에서 전송할 식, 지시문, 모델, 요청 SHA-256을 확인한다. `approve`에 표시된 요청 SHA-256을 넘긴다.
+4. 같은 보관함으로 Workbench를 다시 열고 해당 PDF의 분석을 시작한다.
+
+```bash
+<secret-manager-command> | cargo run --locked --offline --manifest-path sasoo/backend-rust/Cargo.toml \
+  --example configure_live_calculator -- "$ROOT" set-key
+cargo run --locked --offline --manifest-path sasoo/backend-rust/Cargo.toml \
+  --example configure_live_calculator -- "$ROOT" preview "$PDF_SHA256"
+cargo run --locked --offline --manifest-path sasoo/backend-rust/Cargo.toml \
+  --example configure_live_calculator -- "$ROOT" approve "$PDF_SHA256" "$REQUEST_SHA256"
+```
+
+승인은 fixture의 `live-calculator.json`에 생성되며 보관함, PDF, 요청 본문, 키 버전에 묶인다. GPT-6 Luna 표준 요청 한 건, 출력 최대 1,500토큰, 재시도 0회다. 앱 원장은 외부 전송 전에 USD 0.000878을 예약하며 승인 상한은 USD 0.001이다. 전송 여부가 불명확해도 사용된 승인을 다시 실행할 수 없다. [모델과 표준 요율](https://developers.openai.com/api/docs/models/gpt-6-luna)
+
+이미 저장된 계산기 결과는 보관함에서 그대로 열 수 있다. 저장 응답 모드로 다시 분석하거나 새 승인을 만들려면 사용한 승인 파일을 fixture 디렉터리 밖에 보관한다. 계산기용 저장 응답이 있으면 실호출 실행에서 그 응답만 건너뛴다. 키를 교체했다면 새 승인에 새 키 버전을 기록한다.
 
 ## 자료 보존
 

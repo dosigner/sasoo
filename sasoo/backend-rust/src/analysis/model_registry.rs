@@ -91,7 +91,8 @@ impl ModelSettings {
     /// Uses `active_provider` when credential availability selected it, or falls
     /// back to the configured `ai_provider`.
     pub fn from_settings_dto(dto: &SettingsDto) -> Result<Self> {
-        let ai_provider = parse_provider(dto.active_provider.as_deref().unwrap_or(&dto.ai_provider))?;
+        let ai_provider =
+            parse_provider(dto.active_provider.as_deref().unwrap_or(&dto.ai_provider))?;
         let image_provider = parse_provider(&dto.image_provider)?;
         Self::new(
             ai_provider,

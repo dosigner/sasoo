@@ -3,8 +3,8 @@ use crate::{
     error::{Result, SasooError},
     types::{Hash256, Json, LocalRequestId, ProviderId, UtcMillis},
 };
-use serde_json::json;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -130,8 +130,15 @@ pub fn http_status(outcome: &ProviderOutcome) -> Option<u16> {
 
 /// `content` holds the same dict the Python adapter returns; usage is derived
 /// from it with the pricing rules so a missing count never becomes zero.
-pub(crate) fn outcome_from_result(result: Json, raw: &[u8], received_at: UtcMillis) -> ProviderOutcome {
-    let incomplete = result.get("incomplete").and_then(Json::as_bool).unwrap_or(true);
+pub(crate) fn outcome_from_result(
+    result: Json,
+    raw: &[u8],
+    received_at: UtcMillis,
+) -> ProviderOutcome {
+    let incomplete = result
+        .get("incomplete")
+        .and_then(Json::as_bool)
+        .unwrap_or(true);
     let usage = match reported_usage(&result) {
         Ok(known) => UsageState::Known(known),
         Err(_) => UsageState::Unknown {
@@ -143,8 +150,15 @@ pub(crate) fn outcome_from_result(result: Json, raw: &[u8], received_at: UtcMill
         },
     };
     ProviderOutcome {
-        remote_id: result.get("interaction_id").and_then(Json::as_str).map(str::to_owned),
-        terminal: if incomplete { RequestOutcome::Incomplete } else { RequestOutcome::Completed },
+        remote_id: result
+            .get("interaction_id")
+            .and_then(Json::as_str)
+            .map(str::to_owned),
+        terminal: if incomplete {
+            RequestOutcome::Incomplete
+        } else {
+            RequestOutcome::Completed
+        },
         content: Some(result),
         usage,
         raw_response: raw.to_vec(),
@@ -152,14 +166,20 @@ pub(crate) fn outcome_from_result(result: Json, raw: &[u8], received_at: UtcMill
     }
 }
 
-pub(crate) fn http_error_outcome(status: u16, body: &[u8], received_at: UtcMillis) -> ProviderOutcome {
+pub(crate) fn http_error_outcome(
+    status: u16,
+    body: &[u8],
+    received_at: UtcMillis,
+) -> ProviderOutcome {
     let error = serde_json::from_slice::<Json>(body)
         .unwrap_or_else(|_| Json::String(String::from_utf8_lossy(body).into_owned()));
     ProviderOutcome {
         remote_id: None,
         terminal: RequestOutcome::Failed,
         content: Some(json!({"http_status": status, "error": error})),
-        usage: UsageState::Unknown { reason: "http_error".into() },
+        usage: UsageState::Unknown {
+            reason: "http_error".into(),
+        },
         raw_response: body.to_vec(),
         received_at,
     }
@@ -171,7 +191,9 @@ pub fn transport_error_outcome(message: &str, received_at: UtcMillis) -> Provide
         remote_id: None,
         terminal: RequestOutcome::OutcomeUnknown,
         content: Some(json!({"transport_error": message})),
-        usage: UsageState::Unknown { reason: "transport_error".into() },
+        usage: UsageState::Unknown {
+            reason: "transport_error".into(),
+        },
         raw_response: Vec::new(),
         received_at,
     }
