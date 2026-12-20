@@ -915,3 +915,34 @@ async fn loopback_http_chunked_sse_streams_through_reqwest_and_gemini_stream_gen
         Some("루프백 스트리밍 완료")
     );
 }
+
+#[test]
+fn helium_stream_preserves_implicit_cache_and_checks_shared_context() {
+    for (input, valid) in [
+        (10000, true),
+        (1_048_576 - 500, true),
+        (1_048_576 - 499, false),
+    ] {
+        let payload = serde_json::json!({"event_type":"interaction.completed","interaction":{"id":"helium_fixture","status":"completed","usage":{
+            "total_input_tokens":input,"total_output_tokens":400,"total_thought_tokens":100,"total_cached_tokens":8000
+        }}});
+        let mut parser = SseParser::new();
+        let events = parser
+            .push(format!("event: interaction.completed\ndata: {payload}\n\n").as_bytes())
+            .unwrap();
+        let mut acc = GeminiStreamAccumulator::new(gemini::HELIUM);
+        acc.push_sse_event(&events[0]).unwrap();
+        let outcome = acc.finish(false, 0);
+        assert_eq!(outcome.terminal == RequestOutcome::Completed, valid);
+        if valid {
+            let content = outcome.content.unwrap();
+            assert_eq!(content["tokens_cached"], 8000);
+            assert_eq!(content["tokens_out"], 500);
+            if input == 10000 {
+                assert_eq!(result_cost(&content, 0).unwrap(), 0.00735);
+            }
+        } else {
+            assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
+        }
+    }
+}

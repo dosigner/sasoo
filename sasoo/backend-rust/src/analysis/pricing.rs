@@ -40,6 +40,9 @@ pub struct PinnedRates {
     pub long_context: bool,
 }
 
+// Standard implicit cache reads, USD per million tokens.
+pub const HELIUM_CACHED_INPUT: &str = "0.075";
+
 /// Provenance tag for the current standard pricing schedule verified on 2026-12-14.
 /// Separate from `LEGACY_RATES_SOURCE_SHA256`, which reproduces the frozen Python
 /// `services/pricing.py` fixture in `tests/pricing_contract.rs`.
@@ -315,7 +318,10 @@ pub fn price(usage: &KnownUsage, rates: &PinnedRates, at: UtcMillis) -> Result<D
             (Some(c), Some(w)) => (c, w),
             _ => (0, usage.tokens_in),
         }
-    } else if rates.model == crate::providers::gemini::HYDROGEN {
+    } else if matches!(
+        rates.model.as_str(),
+        crate::providers::gemini::HYDROGEN | crate::providers::gemini::HELIUM
+    ) {
         (usage.tokens_cached.unwrap_or(0), 0)
     } else {
         (0, 0)
@@ -400,6 +406,7 @@ pub fn standard_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinn
     let (input, output, image_output, cached, write) = match model {
         "gpt-6-luna" => ("0.10", "0.50", None, "0.01", "0.125"),
         "gpt-6.1-terra" => ("1.00", "5.00", None, "0.05", "1.25"),
+        crate::providers::gemini::HELIUM => ("1.50", "7.50", None, HELIUM_CACHED_INPUT, "1.50"),
         "gemini-4-hydrogen" => ("1.50", "7.50", None, "1.50", "1.50"),
         "gemini-4-neon" => ("3.00", "15.00", None, "3.00", "3.00"),
         "gemini-nano-banana-3" | "gemini-nano-banana-2.1" => {
@@ -410,7 +417,11 @@ pub fn standard_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinn
     };
     Ok(PinnedRates {
         model: model.into(),
-        source_sha256: STANDARD_RATES_SOURCE,
+        source_sha256: if model == crate::providers::gemini::HELIUM {
+            "google-ai-studio-helium-standard-2026-12-20"
+        } else {
+            STANDARD_RATES_SOURCE
+        },
         valid_utc_day: at.div_euclid(86_400_000),
         priced_tokens_in: tokens_in,
         input: decimal(input),
@@ -443,6 +454,9 @@ pub fn python_quantize_8(text: &str) -> Result<String> {
 // Rates are copied from the frozen Python `services/pricing.py` revision for
 // historical contract reproduction (`tests/pricing_contract.rs`), not current prices.
 pub fn legacy_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<PinnedRates> {
+    if model == crate::providers::gemini::HELIUM {
+        return standard_rates(model, at, tokens_in);
+    }
     let selected = match model {
         crate::providers::gemini::HYDROGEN => model,
         "gemini-3.1-pro-preview" => model,
@@ -588,7 +602,7 @@ pub fn python_decimal_str(text: &str) -> Result<String> {
     Ok(format!("{sign}{fixed}"))
 }
 
-/// Use the two rates saved at dispatch, matching the live permit calculation.
+/// Use only rates saved at dispatch. The reservation assumes no cache hits.
 /// Never substitute a current model rate or the reservation for a missing price.
 pub(crate) fn frozen_request_estimate(spec: &Value, usage: &KnownUsage) -> Option<Decimal> {
     validate_usage(usage).ok()?;
@@ -604,7 +618,18 @@ pub(crate) fn frozen_request_estimate(spec: &Value, usage: &KnownUsage) -> Optio
         }
         rate.checked_mul(Decimal::from(tokens))
     };
-    let input = component("input_usd_per_million", usage.tokens_in)?;
+    let cached = if spec["model"] == crate::providers::gemini::HELIUM {
+        usage.tokens_cached.unwrap_or(0)
+    } else {
+        0
+    };
+    let mut input = component(
+        "input_usd_per_million",
+        usage.tokens_in.checked_sub(cached)?,
+    )?;
+    if cached > 0 {
+        input = input.checked_add(component("cached_input_usd_per_million", cached)?)?;
+    }
     let output = component("output_usd_per_million", usage.tokens_out)?;
     input
         .checked_add(output)?

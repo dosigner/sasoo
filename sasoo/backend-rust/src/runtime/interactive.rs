@@ -203,7 +203,8 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
         instructions: req.instructions,
         schema: req.schema,
         strict_schema: true,
-        effort: None,
+        effort: (p.model == gemini::HELIUM)
+            .then(|| crate::analysis::model_registry::helium_effort(&p.purpose).to_owned()),
         previous_id: req.previous_id,
         store: false,
         max_output_tokens: Some(p.max_output_tokens),
@@ -274,6 +275,7 @@ fn admit(db: &Db, p: &Approval, request: &HttpRequest) -> Result<LocalRequestId>
                 "max_output_tokens":p.max_output_tokens},
         "request_sha256":format!("{:x}",Sha256::digest(&request.body)),
         "reservation_usd":reserve.to_string(),
+        "cached_input_usd_per_million":(p.model==gemini::HELIUM).then_some(crate::analysis::pricing::HELIUM_CACHED_INPUT),
         "input_usd_per_million":(p.purpose!="image").then_some(input),
         "output_usd_per_million":(p.purpose!="image").then_some(output)
     })
