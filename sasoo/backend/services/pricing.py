@@ -26,6 +26,7 @@ from typing import Final, NamedTuple
 
 # Pricing table (USD per 1M tokens). 한시 할인이 끝난 뒤의 표준가.
 PRICING: dict[str, dict[str, float]] = {
+    "gemini-4-hydrogen": {"input": 1.50, "output": 7.50, "cached_input": 0.075},
     # --- Gemini 3.x text ---
     "gemini-3.1-pro-preview": {"input": 2.00, "output": 12.00},
     # NOTE: >200K-token prompts are billed at $4.00 / $18.00. calc_cost applies
@@ -94,9 +95,11 @@ IMAGE_PRICING: dict[str, float] = {
     "gpt-image-2:high": 0.165,
 }
 
-# Image generation rates per 1M tokens; no cached-input discount applies.
-# Official OpenAI and Google pricing pages, checked 2026-10-07.
+# Standard USD rates per million tokens. The Images API reports text and image input totals.
+# GPT Image 2.6 rates: developers.openai.com/api/docs/models/gpt-image-2.6-flare (2026-12-07).
 IMAGE_TOKEN_PRICING: dict[str, dict[str, float]] = {
+    "gpt-image-2.6-flare": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
+    "gpt-image-2.6-sunburst": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
     "gpt-image-2.5-flare": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
     "gpt-image-2.5-sunburst": {"text_input": 5.0, "image_input": 8.0, "image_output": 30.0},
     "gemini-nano-banana-2.1": {"input": 1.50, "text_output": 7.50, "image_output": 30.00},
@@ -207,6 +210,10 @@ def calc_result_cost(result: Mapping[str, object], *, model: str | None = None) 
         raise PricingUsageError("Incomplete usage cannot be priced")
     tokens_in = _token_count(result.get("tokens_in"), "tokens_in")
     tokens_out = _token_count(result.get("tokens_out"), "tokens_out")
+    if used_model == "gemini-4-hydrogen":
+        cached = result.get("tokens_cached")
+        return calc_cost(used_model, tokens_in, tokens_out,
+                         cached_input_tokens=0 if cached is None else _token_count(cached, "tokens_cached"))
     if not used_model.startswith("gpt-"):
         return calc_cost(used_model, tokens_in, tokens_out)
     cached, written = result.get("tokens_cached"), result.get("tokens_cache_write")
@@ -289,6 +296,26 @@ def records_cost(records: list[dict]) -> float | None:
     return None if any(cost is None for cost in costs) else float(sum(costs))
 
 
+def deduplicate_usage_records(records: list[dict]) -> list[dict]:
+    """Count an identified request once; conflicting costs remain unknown."""
+    result: list[dict] = []
+    indexes: dict[str, int] = {}
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        identifier = record.get("id")
+        if not identifier:
+            result.append(dict(record))
+            continue
+        key = str(identifier)
+        if key not in indexes:
+            indexes[key] = len(result)
+            result.append(dict(record))
+        elif result[indexes[key]].get("cost_usd") != record.get("cost_usd"):
+            result[indexes[key]]["cost_usd"] = None
+    return result
+
+
 def item_usage_records(item: Mapping[str, object]) -> list[dict]:  # noqa: OBJECT_OK - Stored item JSON.
     """Request records behind one stored visualization item.
 
@@ -326,6 +353,7 @@ def ledger_entries(row: Mapping[str, object]) -> list[tuple[str, float | None, s
         if isinstance(data, dict) and "cost_unknown_count" in data:
             records = [r for it in data.get("items") or [] if isinstance(it, dict) for r in item_usage_records(it)]
             records += [r for r in data.get("prior_requests") or [] if isinstance(r, dict)]
+            records = deduplicate_usage_records(records)
             return [(str(r.get("model") or "unknown"), r.get("cost_usd"), str(r.get("at") or row_month)[:7])
                     for r in records]
     return [(str(row.get("model_used") or "unknown"), row.get("cost_usd"), row_month)]

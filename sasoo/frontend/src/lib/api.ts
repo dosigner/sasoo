@@ -1,3 +1,4 @@
+import type { ChatSelection } from '@/lib/selectionExplain';
 // Sasoo API Client
 // Communicates with FastAPI backend
 
@@ -30,6 +31,13 @@ export interface Paper {
   visual_state: VisualState;
   visual_error: string | null;
   artifacts_ready: boolean;
+  backend_mode?: string;
+  generation_supported?: boolean;
+  interactive_supported?: boolean;
+  chat_model?: string | null;
+  figure_model?: string | null;
+  mutation_supported?: boolean;
+  read_only?: boolean;
   /** OpenAlex primary_topic 소분야 ID. DOI가 없거나 조회하지 못한 논문은 null. */
   openalex_subfield_id?: number | null;
   /** 소분야의 영문 대분야명(예: "Materials Science"). */
@@ -43,7 +51,9 @@ export type PaperStatus =
   | 'analyzing'
   | 'completed'
   | 'error'
-  | 'cancelled';
+  | 'cancelled'
+  | 'partial'
+  | 'unknown';
 
 export interface PaperFilters {
   domain?: string;
@@ -79,7 +89,7 @@ export type UploadResponse = Paper;
 
 // Analysis types
 export type AnalysisPhase = 'screening' | 'citation' | 'visual' | 'recipe' | 'deep_dive';
-export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped';
+export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped' | 'partial';
 export type VisualState = 'ready' | 'running' | 'error' | 'partial';
 export interface PhaseInfo {
   phase: AnalysisPhase;
@@ -95,16 +105,44 @@ export interface PhaseInfo {
   stale_model?: string | null;
 }
 
+export interface StageCompletion {
+  stage: AnalysisPhase | 'synthesis' | 'visualization' | 'review_map';
+  label: string;
+  status: 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
+  reason: string;
+  required: string[];
+  result_id: number | null;
+}
+
 export interface AnalysisStatus {
   paper_id: number;
   overall_status: string; // pending | running | completed | error
   phases: PhaseInfo[];
+  completion_checks?: StageCompletion[];
   progress_pct: number; // 0-100
   current_phase: AnalysisPhase | null;
-  total_cost_usd: number;
-  total_tokens_in: number;
-  total_tokens_out: number;
+  total_cost_usd: number | null;
+  total_tokens_in: number | null;
+  total_tokens_out: number | null;
+  runtime_state?: string;
+  interactive_supported?: boolean;
+  local_experiment_plan?: boolean;
+  execution_id?: string | null;
+  saved_visuals_supported?: boolean;
+  visualization_execution_id?: string | null;
+  synthesis_supported?: boolean;
+  retryable_stage?: StageCompletion['stage'] | null;
+  retry_stage?: StageCompletion['stage'] | null;
+  analysis_core_status?: 'completed' | 'incomplete';
+  completion_scope?: 'analysis_core' | null;
+  usage_unknown?: boolean;
 }
+
+export type AnalysisStageResults = Partial<Record<StageCompletion['stage'], Record<string, unknown> | null>> & {
+  synthesis?: Omit<SynthesisResult, 'paper_id' | 'model_used' | 'cost_usd' | 'created_at'> | null;
+  review_map?: ReviewMap | null;
+  visualization?: Pick<VisualizationPlan, 'items' | 'total_count'> | null;
+};
 
 export interface AnalysisResults {
   paper_id: number;
@@ -114,6 +152,26 @@ export interface AnalysisResults {
   visual: Record<string, unknown> | null;
   recipe: Record<string, unknown> | null;
   deep_dive: Record<string, unknown> | null;
+  /** Review 논문만. deep_dive를 대신한다. 과거 백엔드 응답에는 키가 없다. */
+  review_map?: ReviewMap | null;
+  current_results?: AnalysisStageResults;
+  previous_results?: AnalysisStageResults;
+}
+
+export interface ReviewMapPart {
+  title: string;
+  page?: number | null;
+  subfield: string;
+  summary: string;
+  development: string;
+  takeaway: string;
+}
+
+export interface ReviewMap {
+  field_overview: string;
+  parts: ReviewMapPart[];
+  future_directions: Array<{ need: string; research: string }>;
+  reading_paths: Array<{ goal: string; order: string[] }>;
 }
 
 // Figure types
@@ -267,10 +325,17 @@ export interface Recipe {
   created_at: string | null;
   /** null이면 "검증 기록 없음"이지 "검증됨"이 아니다. */
   evidence?: RecipeEvidence | null;
+  reproduction_check?: {
+    status: string;
+    scope?: string;
+    items: { topic: string; status: string; evidence: { page: number; quote: string; status: string }[];
+      conflicts: { path: string; claim: string; status: string }[] }[];
+  };
 }
 
 // Mermaid diagram types
 export interface MermaidDiagram {
+  run_token?: string | null;
   paper_id: number;
   mermaid_code: string;
   diagram_type: string;
@@ -295,6 +360,8 @@ export interface VisualizationItem {
   difficulty?: number | null;
   model_used?: string | null;
   provider?: string | null;
+  scientific_validation?: string | null;
+  source_evidence?: { status: string; version: string; signature: string; text: string; missing_tables: string[] } | null;
   cost_usd?: number | null;
   duration_s?: number | null;
   /** Last in-frame execution check reported by the app; absent until one ran. */
@@ -313,6 +380,10 @@ export interface HtmlCheckResult {
 }
 
 export interface VisualizationPlan {
+  image_model?: string | null;
+  can_edit_html?: boolean;
+  can_generate_image?: boolean;
+  can_regenerate?: boolean;
   paper_id: number;
   items: VisualizationItem[];
   total_count: number;
@@ -367,7 +438,17 @@ export interface SynthesisResult {
 }
 
 // Settings types
+export type AgentOverrides = Record<string, Partial<Record<'visual' | 'recipe' | 'deep_dive', string>>>;
+
 export interface Settings {
+  gemini_model?: string;
+  settings_revision?: number;
+  credential_epochs?: Record<'openai' | 'gemini', number>;
+  agent_overrides?: AgentOverrides;
+  backend_mode?: string;
+  mutation_supported?: boolean;
+  upload_analysis_supported?: boolean;
+  generation_supported?: boolean;
   gemini_api_key: string;
   gemini_key_unreadable: boolean;
   openai_api_key: string;
@@ -398,20 +479,24 @@ export interface Settings {
 }
 
 export interface ModelStats {
+  provider?: string;
   model: string;
   calls: number;
   cost_usd: number;
   /** Requests whose usage was never reported; cost_usd leaves them out. */
   unknown_cost_count?: number;
+  unknown_token_count?: number;
   tokens_in: number;
   tokens_out: number;
 }
 
 export interface CostSummary {
+  cost_basis?: string;
   monthly_costs: {
     month: string;
-    total_usd: number;
+    total_usd: number | null;
     unknown_cost_count?: number;
+    unknown_token_count?: number;
     papers_analyzed: number;
     tokens_in: number;
     tokens_out: number;
@@ -424,6 +509,7 @@ export interface CostSummary {
     title: string;
     total_usd: number;
     unknown_cost_count?: number;
+    unknown_token_count?: number;
     tokens_in: number;
     tokens_out: number;
     phases: Record<string, number>;
@@ -431,22 +517,25 @@ export interface CostSummary {
   by_model: ModelStats[];
   current_month: {
     month: string;
-    cost_usd: number;
+    cost_usd: number | null;
     unknown_cost_count?: number;
-    tokens_in: number;
-    tokens_out: number;
+    unknown_token_count?: number;
+    tokens_in: number | null;
+    tokens_out: number | null;
     papers_analyzed: number;
   };
   totals: {
+    papers_analyzed?: number;
     total_papers: number;
-    total_cost_usd: number;
+    total_cost_usd: number | null;
     /** Known costs only: this many requests are not in total_cost_usd. */
     unknown_cost_count?: number;
-    avg_cost_per_paper: number;
-    total_tokens_in: number;
-    total_tokens_out: number;
+    unknown_token_count?: number;
+    avg_cost_per_paper: number | null;
+    total_tokens_in: number | null;
+    total_tokens_out: number | null;
   };
-  efficiency: EfficiencyMetrics;
+  efficiency: EfficiencyMetrics | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -679,7 +768,20 @@ export async function runAnalysis(paperId: string): Promise<AnalysisStatus> {
   return request<AnalysisStatus>(`/analysis/${paperId}/run`, { method: 'POST' });
 }
 
-export async function getAnalysisReport(paperId: string): Promise<{ title: string; markdown: string }> {
+export async function retryAnalysisStage(paperId: string, stage: StageCompletion['stage'], executionId: string): Promise<void> {
+  await request(`/analysis/${paperId}/run`, {
+    method: 'POST', body: JSON.stringify({ stage, execution_id: executionId }),
+  });
+}
+
+export interface AnalysisReport {
+  paper_id: number;
+  title: string;
+  markdown: string;
+  generated_at: string;
+}
+
+export async function getAnalysisReport(paperId: string): Promise<AnalysisReport> {
   return request(`/analysis/${paperId}/report`);
 }
 
@@ -695,9 +797,10 @@ export async function getAnalysisResults(
   return request<AnalysisResults>(`/analysis/${paperId}/results`);
 }
 
-export async function cancelAnalysis(paperId: string): Promise<void> {
+export async function cancelAnalysis(paperId: string, executionId?: string): Promise<void> {
   return request<void>(`/analysis/${paperId}/cancel`, {
     method: 'POST',
+    ...(executionId ? { body: JSON.stringify({ execution_id: executionId }) } : {}),
   });
 }
 
@@ -711,6 +814,16 @@ export async function getFigures(paperId: string): Promise<FigureListResponse> {
 
 export async function getTables(paperId: string): Promise<TableListResponse> {
   return request<TableListResponse>(`/analysis/${paperId}/tables`);
+}
+
+export async function cancelFigureExplanation(paperId: string, figureId: number): Promise<boolean> {
+  const result = await request<{ cancel_requested: boolean; paper_id: number; figure_id: number }>(
+    `/analysis/${paperId}/figures/${figureId}/explain/cancel`, { method: 'POST' },
+  );
+  if (result.paper_id !== Number(paperId) || result.figure_id !== figureId || typeof result.cancel_requested !== 'boolean') {
+    throw new ApiError(502, '그림 설명 취소 응답을 확인하지 못했어요.');
+  }
+  return result.cancel_requested;
 }
 
 const figureExplanationRequests = new Map<string, {
@@ -784,6 +897,14 @@ export async function getMermaid(paperId: string): Promise<MermaidDiagram> {
   return request<MermaidDiagram>(`/analysis/${paperId}/mermaid`);
 }
 
+export async function generatePaperBanana(paperId: number, runToken: string): Promise<VisualizationItem> {
+  return request<VisualizationItem>(`/analysis/${paperId}/paperbanana`, {
+    method: 'POST',
+    body: JSON.stringify({
+      style: 'default', language: 'ko', include_recipe: true, include_figures: true, run_token: runToken,
+    }),
+  });
+}
 
 export interface MermaidRepairRequest {
   mermaid_code: string;
@@ -823,7 +944,7 @@ export async function reportHtmlCheck(
   paperId: string | number,
   vizId: number,
   body: {
-    run_id: number;
+    run_id: number | null;
     run_token: string | null;
     status: HtmlCheckResult['status'];
     issues: string[];
@@ -876,10 +997,11 @@ export interface ExperimentPlan {
   created_at?: string;
 }
 
-export async function getExperimentPlan(
-  paperId: string
-): Promise<ExperimentPlan> {
-  return request<ExperimentPlan>(`/analysis/${paperId}/experiment-plan`);
+export function getExperimentPlan(paperId: string): Promise<ExperimentPlan>;
+export function getExperimentPlan(paperId: string, optional: boolean): Promise<ExperimentPlan | null>;
+export async function getExperimentPlan(paperId: string, optional = false): Promise<ExperimentPlan | null> {
+  const query = optional ? '?optional=true' : '';
+  return request<ExperimentPlan | null>(`/analysis/${paperId}/experiment-plan${query}`);
 }
 
 export async function generateExperimentPlan(
@@ -955,6 +1077,7 @@ export interface ChatStartMeta {
 }
 
 export interface ChatOptions {
+  selection?: ChatSelection;
   /** false면 토의 기록에 남기지 않고 history를 그대로 보낸다(읽기 안내). 기본 true. */
   persist?: boolean;
   onMeta?: (meta: ChatStartMeta) => void;
@@ -1043,6 +1166,7 @@ export async function chatWithAgent(
     body: JSON.stringify({
       message,
       persist: options.persist ?? true,
+      selection: options.selection,
       history: history.map((m) => ({
         role: m.role === 'agent' ? 'model' : 'user',
         content: m.content,
@@ -1061,10 +1185,15 @@ export async function chatWithAgent(
     } else if (data.type === 'token') {
       onToken(data.content ?? '');
     } else if (data.type === 'done') {
+      if (typeof data.tokens_in !== 'number' || typeof data.tokens_out !== 'number'
+        || typeof data.cost_usd !== 'number'
+        || [data.tokens_in, data.tokens_out, data.cost_usd].some((value) => !Number.isFinite(value) || value < 0)) {
+        throw new ChatStreamError('응답 사용량을 확인하지 못했습니다.');
+      }
       onDone({
-        tokens_in: data.tokens_in ?? 0,
-        tokens_out: data.tokens_out ?? 0,
-        cost_usd: data.cost_usd ?? 0,
+        tokens_in: data.tokens_in,
+        tokens_out: data.tokens_out,
+        cost_usd: data.cost_usd,
         message_id: data.message_id,
         context_tokens: data.context_tokens,
       });
@@ -1105,8 +1234,11 @@ export async function updateSettings(
   });
 }
 
-export async function getCostSummary(): Promise<CostSummary> {
-  return request<CostSummary>('/settings/cost');
+export type CostPeriod = { from: string; to: string };
+
+export async function getCostSummary(period?: CostPeriod): Promise<CostSummary> {
+  const query = period ? '?' + new URLSearchParams(period).toString() : '';
+  return request<CostSummary>('/settings/cost' + query);
 }
 
 // ---------------------------------------------------------------------------
@@ -1139,6 +1271,8 @@ export function getLibraryAssetUrl(assetPath: string | null | undefined): string
   if (!assetPath) return '';
 
   const normalized = assetPath.replace(/\\/g, '/');
+  // Static URLs already contain the backend's path encoding.
+  if (normalized.startsWith('/static/library/')) return getStaticUrl(normalized);
   const libraryIdx = normalized.indexOf('/library/');
   if (libraryIdx >= 0) {
     const relative = normalized.substring(libraryIdx + '/library/'.length);

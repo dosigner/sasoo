@@ -1,0 +1,55 @@
+   Compiling sasoo-backend v1.3.0 (/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/backend-rust)
+warning: constant `MAX_ARTIFACT_BYTES` is never used
+  --> src/pdf/artifacts.rs:18:7
+   |
+18 | const MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `read_bounded` is never used
+  --> src/pdf/artifacts.rs:24:15
+   |
+24 | pub(crate) fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
+   |               ^^^^^^^^^^^^
+
+warning: function `write_new` is never used
+  --> src/pdf/artifacts.rs:46:15
+   |
+46 | pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `contained` is never used
+  --> src/pdf/artifacts.rs:63:15
+   |
+63 | pub(crate) fn contained(root: &Path, path: &Path) -> Result<PathBuf> {
+   |               ^^^^^^^^^
+
+warning: function `component` is never used
+  --> src/pdf/artifacts.rs:73:15
+   |
+73 | pub(crate) fn component(value: &str) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `save_version` is never used
+   --> src/pdf/artifacts.rs:128:15
+    |
+128 | pub(crate) fn save_version(
+    |               ^^^^^^^^^^^^
+
+warning: function `load_version` is never used
+   --> src/pdf/artifacts.rs:174:15
+    |
+174 | pub(crate) fn load_version(
+    |               ^^^^^^^^^^^^
+
+warning: `sasoo-backend` (lib) generated 7 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.04s
+     Running tests/synthetic_server_binary.rs (sasoo/backend-rust/target/debug/deps/synthetic_server_binary-d53bc49a20f835b3)
+
+running 1 test
+REACT_VALIDATION_ROOT=/var/folders/tv/bvyx2h2x1817d915v2jhwhsm0000gn/T/sasoo-react-synthetic-rxl4xW
+test export_react_validation_fixture ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.43s
+

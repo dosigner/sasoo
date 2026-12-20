@@ -1,0 +1,161 @@
+paper_slug,provider,stage,status,evidence
+2017_COMST_OpticalComm_optical_communications,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2017_COMST_OpticalComm_optical_communications,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2017_COMST_OpticalComm_optical_communications,Gemini,visualization,unsupported,Rust visualization executor not connected
+2019_FourierSpaceDNN_optics,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2019_FourierSpaceDNN_optics,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2019_FourierSpaceDNN_optics,Gemini,visualization,unsupported,Rust visualization executor not connected
+2022_ApplOpt_PredictionNet_optics,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2022_ApplOpt_PredictionNet_optics,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2022_ApplOpt_PredictionNet_optics,Gemini,visualization,unsupported,Rust visualization executor not connected
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2022_New_Generation_Free_Space_Optical_Commun_ca76571d,Gemini,visualization,unsupported,Rust visualization executor not connected
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2022_SciRep_CoherentFsoLeo_optics,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2022_SciRep_CoherentFsoLeo_optics,Gemini,visualization,unsupported,Rust visualization executor not connected
+2023_FlowMatching_ai_ml,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2023_FlowMatching_ai_ml,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2023_FlowMatching_ai_ml,Gemini,visualization,unsupported,Rust visualization executor not connected
+2025_GR00TN1_ai_ml,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2025_GR00TN1_ai_ml,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2025_GR00TN1_ai_ml,Gemini,visualization,unsupported,Rust visualization executor not connected
+2025_LSA_MetaSeeker_optics,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2025_LSA_MetaSeeker_optics,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2025_LSA_MetaSeeker_optics,Gemini,visualization,unsupported,Rust visualization executor not connected
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,OpenAI,visualization,unsupported,Rust visualization executor not connected
+2025_OptExpress_UplinkPrecomp_optics,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+2025_OptExpress_UplinkPrecomp_optics,Gemini,visualization,unsupported,Rust visualization executor not connected
+OptFor_RefractiveMCAO_optics,OpenAI,screening,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,citation,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,visual,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,recipe,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,deep_dive,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,review_map,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,synthesis,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,OpenAI,visualization,unsupported,Rust visualization executor not connected
+OptFor_RefractiveMCAO_optics,Gemini,screening,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,citation,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,visual,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,recipe,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,deep_dive,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,review_map,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,synthesis,not_run,No approved provider wire recording or live call for this paper
+OptFor_RefractiveMCAO_optics,Gemini,visualization,unsupported,Rust visualization executor not connected

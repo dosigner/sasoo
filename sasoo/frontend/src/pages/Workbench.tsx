@@ -17,21 +17,24 @@ import { useAnalysis } from '@/hooks/useAnalysis';
 import { useToast } from '@/components/Toast';
 import { S } from '@/lib/strings';
 import {
+  artifactsPending,
   buildAnalysisConfirmCopy,
   buildChatStarterPrompts,
   buildWorkbenchStatusSummary,
+  paperFieldLabel,
 } from '@/lib/workbenchSummaries';
 import WorkbenchHeader from '@/components/workbench/WorkbenchHeader';
 import type { CitationFocus } from '@/components/AnalysisPanel';
 import type { CitationTarget } from '@/components/ChatPanel';
 import type { PdfSearchRequest, PdfTextSelection } from '@/components/PdfViewer';
 import SelectionExplainPopover from '@/components/workbench/SelectionExplainPopover';
-import { buildExplainPrompt, isSelectionTooLong } from '@/lib/selectionExplain';
+import { buildExplainPrompt, isSelectionTooLong, type ChatSelection } from '@/lib/selectionExplain';
 import { ContentState, Modal } from '@/components/ui';
 import { useWorkbenchLayout } from '@/hooks/useWorkbenchLayout';
 import { useWorkbenchAnalysisControls } from '@/hooks/useWorkbenchAnalysisControls';
 import { getAgentMeta, getAllAgents, type AgentMeta } from '@/lib/agents';
 import { AppIcon } from '@/components/icons';
+import ReadingGuideProvider from '@/components/ReadingGuideProvider';
 
 const PdfViewer = lazy(() => import('@/components/PdfViewer'));
 const AnalysisPanel = lazy(() => import('@/components/AnalysisPanel'));
@@ -66,6 +69,7 @@ export default function Workbench() {
   const pdfAreaRef = useRef<HTMLDivElement>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState('');
+  const [chatSelection, setChatSelection] = useState<ChatSelection | undefined>();
   const [agentChanging, setAgentChanging] = useState(false);
   const [confirmSettings, setConfirmSettings] = useState<Settings | null>(null);
   const [confirmCostSummary, setConfirmCostSummary] = useState<CostSummary | null>(null);
@@ -84,6 +88,7 @@ export default function Workbench() {
     isRunning,
     error: analysisError,
     startAnalysis,
+    retryStage,
   } = useAnalysis(id);
 
   const {
@@ -109,6 +114,7 @@ export default function Workbench() {
     canStartAnalysis,
     terminalState,
     setTerminalState,
+    cancelPending,
   } = useWorkbenchAnalysisControls({
     paperId: id,
     paper,
@@ -144,6 +150,27 @@ export default function Workbench() {
     };
   }, [id]);
 
+  useEffect(() => {
+    // 본문 준비 중이거나 시각 자료 동기화 중이면 끝날 때까지 다시 불러온다.
+    if (!id || paper?.id !== Number(id) || !artifactsPending(paper)) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const pollArtifacts = async () => {
+      let pending = true;
+      try {
+        const updated = await getPaper(id);
+        if (cancelled) return;
+        setPaper(updated);
+        pending = artifactsPending(updated);
+      } catch {
+        // Keep the last known state and retry while artifacts are being prepared.
+      }
+      if (!cancelled && pending) timer = setTimeout(pollArtifacts, 1500);
+    };
+    timer = setTimeout(pollArtifacts, 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [id, paper?.id, paper?.text_ready, paper?.visual_state]);
+
   // 분석 확인 모달에 실제 공급사·실측 비용을 보여주기 위해 모달을 열 때 한 번 조회한다.
   // 실패해도 상태를 덮어쓰지 않아 이전에 불러온 값이 있으면 그대로 유지되고, 없으면
   // buildAnalysisConfirmCopy가 null을 받아 해당 줄을 조용히 숨긴다.
@@ -166,16 +193,20 @@ export default function Workbench() {
   useEffect(() => {
     setChatOpen(false);
     setChatDraft('');
+    setChatSelection(undefined);
     setCitationFocus(null);
     setSearchRequest(null);
+    setNavigationRequest(null);
     setSelection(null);
-  }, [paper?.id]);
+  }, [id]);
 
   // 선택 팝오버의 "이 부분 설명": 채팅 패널의 draft만 채우고 연다. ChatPanel의 보내기
   // 버튼(handleSend → enqueue)을 사용자가 직접 눌러야 실제 전송(비용 발생)이 나간다.
   const handleExplainSelection = useCallback(() => {
     if (!selection || isSelectionTooLong(selection.text)) return;
-    setChatDraft(buildExplainPrompt(selection.page, selection.text, paper?.explanation_level));
+    setChatDraft(buildExplainPrompt(selection.page, selection.text, paper?.explanation_level, selection.endPage));
+    setChatSelection({ text: selection.rawText.length <= 2000 ? selection.rawText : selection.text,
+      page: selection.page, end_page: selection.endPage });
     setChatOpen(true);
     setSelection(null);
     window.getSelection()?.removeAllRanges();
@@ -246,7 +277,7 @@ export default function Workbench() {
   }, [handleStartAnalysis, toast]);
 
   const onSelectAgent = useCallback(async (agent: AgentMeta) => {
-    if (!paper || agent.domain === paper.domain) return;
+    if (!paper || paper.mutation_supported === false || agent.domain === paper.domain) return;
     setAgentChanging(true);
     try {
       const updated = await updatePaper(paper.id, { domain: agent.domain });
@@ -262,13 +293,13 @@ export default function Workbench() {
   const onCancelCurrentAnalysis = useCallback(async () => {
     try {
       await handleCancelAnalysis();
-      toast.info(S.toast.analysisCancelled);
+      toast.info(paper?.backend_mode === 'rust-synthetic' ? '취소 요청을 보냈어요.' : S.toast.analysisCancelled);
     } catch {
       toast.error(S.toast.analysisError);
     }
-  }, [handleCancelAnalysis, toast]);
+  }, [handleCancelAnalysis, paper?.backend_mode, toast]);
 
-  if (paperLoading) {
+  if (paperLoading || (paper && String(paper.id) !== id)) {
     return (
       <div className="flex h-full items-center justify-center p-6">
         <ContentState
@@ -302,6 +333,10 @@ export default function Workbench() {
     visual_ready: paper.visual_ready,
     visual_state: paper.visual_state,
   };
+  // Legacy Python responses predate capability flags. Rust must explicitly opt in.
+  const interactiveCapability = paper.read_only || paper.generation_supported === false
+    ? false : paper.interactive_supported ?? (paper.backend_mode ? false : undefined);
+  const interactiveSupported = interactiveCapability !== false;
   const chatStarters = buildChatStarterPrompts({
     results,
     figures: figures?.figures ?? [],
@@ -326,13 +361,15 @@ export default function Workbench() {
   });
 
   return (
+    <ReadingGuideProvider key={paperId} paperId={paperId} level={paper.explanation_level} field={paper.openalex_field}>
     <div className="flex h-full flex-col">
-      <Modal open={showAnalysisConfirm} onClose={() => setShowAnalysisConfirm(false)} title={analysisConfirmCopy.title}>
-        <h3 className="mb-2 text-lg font-semibold text-fg">{analysisConfirmCopy.title}</h3>
+      <Modal open={showAnalysisConfirm} onClose={() => setShowAnalysisConfirm(false)} title={paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}>
+        <h3 className="mb-2 text-lg font-semibold text-fg">{paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}</h3>
         <div className="mb-4 space-y-1 text-sm text-fg-muted">
-          {analysisConfirmCopy.providerLine && <p>{analysisConfirmCopy.providerLine}</p>}
+          {paper.backend_mode === 'rust-synthetic' ? <p>Rust synthetic execution입니다. 실제 공급사 호출과 비용 청구는 없어요.</p>
+            : analysisConfirmCopy.providerLine && <p>{analysisConfirmCopy.providerLine}</p>}
           {analysisConfirmCopy.reanalyzeNotice && <p>{analysisConfirmCopy.reanalyzeNotice}</p>}
-          {analysisConfirmCopy.costLine && (
+          {paper.backend_mode !== 'rust-synthetic' && analysisConfirmCopy.costLine && (
             <p className="font-medium text-accent">{analysisConfirmCopy.costLine}</p>
           )}
         </div>
@@ -355,20 +392,21 @@ export default function Workbench() {
 
       <WorkbenchHeader
         title={paper.title}
-        domain={paper.domain}
+        domain={paperFieldLabel(paper)}
         agentLabel={agentMeta?.name || paper.agent_used}
         agentColor={agentMeta?.color}
-        agents={getAllAgents()}
+        agents={paper.mutation_supported === false ? [] : getAllAgents()}
         currentAgentKey={paper.agent_used}
         agentChanging={agentChanging}
         onSelectAgent={(agent) => void onSelectAgent(agent)}
         pdfCollapsed={pdfCollapsed}
         activeSplitPreset={activePreset}
-        statusLabel={analysisError && !status ? '상태 확인 실패' : statusSummary.displayStatusLabel}
+        statusLabel={cancelPending ? 'Cancelling' : analysisError && !status ? '상태 확인 실패' : statusSummary.displayStatusLabel}
         statusTone={analysisError && !status ? 'danger' : statusSummary.statusTone}
         analysisError={analysisError}
         canStartAnalysis={canStartAnalysis && !(analysisError && !status)}
         isRunning={isRunning && terminalState !== 'cancelled'}
+        canCancelAnalysis={!cancelPending}
         primaryActionLabel={primaryActionLabel}
         staleModel={statusSummary.staleModel}
         onBack={() => navigate('/library')}
@@ -402,12 +440,12 @@ export default function Workbench() {
                 onTextSelected={setSelection}
               />
             </Suspense>
-            <SelectionExplainPopover
+            {interactiveSupported && <SelectionExplainPopover
               selection={selection}
               containerRef={pdfAreaRef}
               onExplain={handleExplainSelection}
               tooLong={selection !== null && isSelectionTooLong(selection.text)}
-            />
+            />}
             {isResizing && (
               <div className="absolute inset-0 z-10" />
             )}
@@ -449,6 +487,9 @@ export default function Workbench() {
               }
             >
               <AnalysisPanel
+                interactiveSupported={interactiveCapability}
+                chatModel={paper.chat_model}
+                figureModel={paper.figure_model}
                 status={status}
                 artifactStatus={artifactStatus}
                 results={results}
@@ -459,9 +500,11 @@ export default function Workbench() {
                 visualizations={visualizations}
                 synthesis={synthesis}
                 onRefreshSynthesis={refreshSynthesis}
+                onRetryStage={async (stage) => {
+                  if (!await retryStage(stage)) toast.error('재시도를 시작하지 못했어요. 실행 상태와 호출 승인을 확인해 주세요.');
+                }}
                 isRunning={isRunning}
                 paperId={paperId}
-                paperLevel={paper.explanation_level}
                 terminalState={terminalState}
                 citationFocus={citationFocus}
                 onCitationClick={handleCitationClick}
@@ -508,20 +551,30 @@ export default function Workbench() {
         }
       >
         <ChatPanel
+          key={paperId}
           paperId={paperId}
+          selection={chatSelection}
           agentName={paper.agent_used}
           // 전문 사수가 없는 분야(일반 에이전트)는 OpenAlex 대분야명을 보인다.
           fieldLabel={paper.agent_used === 'general' ? paper.openalex_field ?? undefined : undefined}
           open={chatOpen}
           ready={paper.text_ready}
-          readyMessage={S.workbench.assistantWaiting}
+          readyMessage={!interactiveSupported ? 'Unsupported: 이 실행 모드에서는 새 질문을 보낼 수 없어요.' : S.workbench.assistantWaiting}
+          generationSupported={interactiveSupported}
+          chatModel={paper.chat_model}
           draft={chatDraft}
           starters={chatStarters}
           onToggleOpen={() => setChatOpen((prev) => !prev)}
-          onDraftChange={setChatDraft}
+          onDraftChange={(value) => {
+            setChatDraft(value);
+            if (!value || (chatSelection && !value.includes(chatSelection.text.replace(/\s+/g, ' ').trim()))) {
+              setChatSelection(undefined);
+            }
+          }}
           onCitationClick={handleCitationClick}
         />
       </Suspense>
     </div>
+    </ReadingGuideProvider>
   );
 }

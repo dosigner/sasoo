@@ -1,0 +1,7 @@
+{
+  "rust_shutdown_http": 200,
+  "vite_pid": 31709,
+  "vite_cwd_verified": true,
+  "only_owned_processes_stopped": true,
+  "validation_ports_closed": true
+}

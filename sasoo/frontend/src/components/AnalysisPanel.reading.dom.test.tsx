@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { AnalysisResults, AnalysisStatus, ArtifactStatus, FigureListResponse, TableListResponse } from '@/lib/api';
 import type { CitationTarget } from '@/lib/citations';
 import AnalysisPanel, { type CitationFocus } from './AnalysisPanel';
+import ReadingGuideProvider from './ReadingGuideProvider';
 
 const { chatWithAgent, getGuide } = vi.hoisted(() => ({ chatWithAgent: vi.fn(), getGuide: vi.fn() }));
 vi.mock('@/lib/api', () => ({ chatWithAgent }));
@@ -69,7 +70,7 @@ function panel(
   citationFocus: CitationFocus | null = null,
   onCitationClick?: (target: CitationTarget) => void,
   options: { status?: AnalysisStatus; figures?: FigureListResponse; tables?: TableListResponse;
-    artifactStatus?: ArtifactStatus; terminalState?: 'cancelled' } = {},
+    artifactStatus?: ArtifactStatus; terminalState?: 'cancelled'; onRetryStage?: () => Promise<void> } = {},
 ) {
   const currentStatus = options.status ?? status;
   const results: AnalysisResults = {
@@ -77,10 +78,10 @@ function panel(
     citation: { total_references: 1, summary: '인용 본문\n\n### First source\n\n첫 근거\n\n### Second source\n\n둘째 근거' },
     visual: null, recipe: null, deep_dive: payload,
   };
-  return <AnalysisPanel status={currentStatus} results={results} paperId={paperId} figures={options.figures ?? null}
+  return <ReadingGuideProvider paperId={paperId}><AnalysisPanel status={currentStatus} results={results} paperId={paperId} figures={options.figures ?? null}
     tables={options.tables ?? null} recipe={null} mermaid={null} visualizations={null} isRunning={false}
     citationFocus={citationFocus} onCitationClick={onCitationClick}
-    artifactStatus={options.artifactStatus} terminalState={options.terminalState} />;
+    onRetryStage={options.onRetryStage} artifactStatus={options.artifactStatus} terminalState={options.terminalState} /></ReadingGuideProvider>;
 }
 
 async function render(payload: Record<string, unknown> = data, options: Parameters<typeof panel>[4] = {}) {
@@ -114,6 +115,40 @@ function phase(container: HTMLElement, name: string): HTMLButtonElement {
 }
 
 describe('AnalysisPanel summary reading', () => {
+  it('confirms only the failed Rust stage before retry', async () => {
+    const onRetryStage = vi.fn(async () => {});
+    const container = await render(data, { onRetryStage, status: {
+      ...status, runtime_state: 'failed', overall_status: 'error', execution_id: 'observed', retryable_stage: 'recipe',
+      completion_checks: [
+        { stage: 'recipe', label: '레시피', status: 'error', reason: '저장 실패', required: [], result_id: null },
+        { stage: 'screening', label: '스크리닝', status: 'completed', reason: '완료', required: [], result_id: 12 },
+        { stage: 'review_map', label: '리뷰 지도', status: 'skipped', reason: '대상 아님', required: [], result_id: null },
+      ],
+    } });
+    expect(container.textContent).not.toContain('스크리닝만 다시 시도');
+    expect(container.textContent?.match(/2\/3/g)).toHaveLength(2);
+    await act(async () => button(container, '레시피만 다시 시도').click());
+    expect(onRetryStage).not.toHaveBeenCalled();
+    await act(async () => button(document.body, '다시 시도').click());
+    expect(onRetryStage).toHaveBeenCalledWith('recipe');
+  });
+
+  it('shows saved deliverables and failure reasons without claiming scientific validation', async () => {
+    const container = await render(data, { status: {
+      ...status, overall_status: 'error', progress_pct: 500 / 7,
+      completion_checks: [
+        { stage: 'synthesis', label: '종합', status: 'missing', reason: '저장된 산출물이 없습니다.', required: [], result_id: null },
+        { stage: 'visualization', label: '시각화', status: 'partial', reason: '성공한 결과는 보존됩니다.', required: [], result_id: 9 },
+      ],
+    } });
+    expect(container.querySelector('[data-status-compact]')).toBeNull();
+    const details = [...container.querySelectorAll('details')].find((node) => node.textContent?.includes('단계별 산출물 확인'));
+    expect(details?.textContent).toContain('종합: 산출물 없음');
+    expect(details?.textContent).toContain('시각화: 일부만 준비됨');
+    expect(details?.textContent).toContain('과학적 정확성은 원문과 별도로');
+    expect(details?.textContent).toContain('성공한 결과는 보존됩니다.');
+  });
+
   it('shows a single compact status for a complete analysis', async () => {
     const container = await render();
     expect(container.querySelector('[data-status-compact]')?.textContent).toContain('완료 5');

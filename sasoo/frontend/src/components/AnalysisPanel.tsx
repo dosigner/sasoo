@@ -12,6 +12,7 @@ import {
   type ArtifactStatus,
   type AnalysisResults,
   type AnalysisStatus,
+  type StageCompletion,
   type EvidenceAnchor,
   type FigureListResponse,
   type TableListResponse,
@@ -36,12 +37,16 @@ import RecipeCard from './RecipeCard';
 import { stripRecipeStepNumber } from '@/lib/recipeSteps';
 import ExperimentPlanTab from './ExperimentPlanTab';
 import ReadingGuideTab from './ReadingGuideTab';
+import ReviewMapView from './ReviewMapView';
+import TerminologyTab from './TerminologyTab';
 import { DeepDiveSummary } from './DeepDiveSummary';
 import ReportExport from './ReportExport';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
 import { SynthesisView } from './synthesis/SynthesisView';
 import ProgressTracker from './ProgressTracker';
+import AnalysisRuntimeDetails from './AnalysisRuntimeDetails';
+import Modal from './ui/Modal';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -59,9 +64,12 @@ interface AnalysisPanelProps {
   synthesis?: SynthesisResult | null;
   /** 종합 뷰 만들기와 다시 만들기 뒤 훅 상태를 다시 읽는다. */
   onRefreshSynthesis?: () => Promise<void>;
+  onRetryStage?: (stage: StageCompletion['stage']) => Promise<void>;
   isRunning: boolean;
   paperId?: string;
-  paperLevel?: string | null;
+  interactiveSupported?: boolean;
+  chatModel?: string | null;
+  figureModel?: string | null;
   onJumpToFigurePage?: (figure: Figure) => void;
   onJumpToTablePage?: (table: Table) => void;
   onJumpToEvidence?: (anchor: EvidenceAnchor) => void;
@@ -148,6 +156,8 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
   label: string;
 } {
   switch (phaseStatus) {
+    case 'partial':
+      return { icon: <AlertCircle className="w-3.5 h-3.5 text-fg-muted" />, label: 'Partial' };
     case 'skipped':
       return { icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />, label: S.status.skipped };
     case 'completed':
@@ -572,8 +582,9 @@ function formatPhaseAsMarkdown(phase: AnalysisPhase, data: Record<string, unknow
     }
   } else if (phase === 'visual') {
     if (data.quality_summary) lines.push(`${data.quality_summary}\n`);
-    if (data.figure_count != null) lines.push(`**${md.figures}:** ${data.figure_count}`);
-    if (data.tables_found != null) lines.push(`**${md.tables}:** ${data.tables_found}`);
+    if (data.figure_count != null) lines.push(`**추출 그림 수:** ${data.extracted_figure_count ?? data.figure_count}`);
+    if (data.tables_found != null) lines.push(`**추출 표 수:** ${data.extracted_table_count ?? data.tables_found}`);
+    lines.push('원문 전체 그림/표 개수는 확인되지 않았습니다.');
     if (data.equations_found != null) lines.push(`**${md.equations}:** ${data.equations_found}`);
     const types = data.diagram_types as string[] | undefined;
     if (types?.length) lines.push(`**${md.diagramTypes}:** ${types.join(', ')}`);
@@ -698,9 +709,12 @@ export default function AnalysisPanel({
   visualizations,
   synthesis,
   onRefreshSynthesis,
+  onRetryStage,
   isRunning,
   paperId,
-  paperLevel,
+  interactiveSupported,
+  chatModel,
+  figureModel,
   onJumpToFigurePage,
   onJumpToTablePage,
   onJumpToEvidence,
@@ -710,7 +724,7 @@ export default function AnalysisPanel({
   onCitationClick,
   terminalState,
 }: AnalysisPanelProps) {
-  const [activeTab, setActiveTab] = useState<'summary' | 'synthesis' | 'guide' | 'figures' | 'tables' | 'recipe'>('summary');
+  const [activeTab, setActiveTab] = useState<'summary' | 'review' | 'synthesis' | 'guide' | 'terminology' | 'figures' | 'tables' | 'recipe'>('summary');
   const [deepDiveExpanded, setDeepDiveExpanded] = useState(true);
   const [screeningExpanded, setScreeningExpanded] = useState(true);
   const [citationExpanded, setCitationExpanded] = useState(false);
@@ -734,6 +748,12 @@ export default function AnalysisPanel({
   }, [results?.deep_dive]);
   const extensions = deepDiveData ? readSummaryExtensions(deepDiveData) : null;
   const status = getSummaryDisplayStatus(backendStatus, deepDiveData);
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const canInteract = interactiveSupported ?? status?.interactive_supported ?? (status?.runtime_state === undefined);
+  const retry = status?.runtime_state && status.execution_id && onRetryStage && !isRunning
+    ? status.completion_checks?.find((check) => check.stage === status.retryable_stage
+      && ['error', 'missing', 'partial'].includes(check.status))
+    : undefined;
   const summaryCitations = useMemo<MarkdownCitationOptions | undefined>(() => {
     if (!onCitationClick) return undefined;
     const extractCitationNum = (label: string | null | undefined): number | null => {
@@ -761,8 +781,12 @@ export default function AnalysisPanel({
     };
   }, [onCitationClick, figures?.figures, tables?.tables]);
 
+  // 결과가 논문 전환보다 늦게 오므로, 논문마다 한 번만 리뷰 지도 탭을 연다.
+  const reviewOpenedFor = useRef<string | null>(null);
   useLayoutEffect(() => {
     setActiveTab('summary');
+    // 리셋이 자동 열림보다 늦게 와도 리뷰 지도 탭을 다시 열 수 있게 기록을 지운다.
+    reviewOpenedFor.current = null;
     setDeepDiveExpanded(true);
     setScreeningExpanded(true);
     setCitationExpanded(false);
@@ -773,6 +797,19 @@ export default function AnalysisPanel({
     handledSummaryToken.current = 0;
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [paperId]);
+
+  // Review 논문은 deep_dive skip 이유로 판정한다(백엔드 REVIEW_SKIP_REASON). 리뷰 지도 실패도 탭에서 알린다.
+  const isReview = results?.deep_dive?.reason === 'review_paper';
+  const reviewMap = results?.review_map && Array.isArray(results.review_map.parts) && results.review_map.parts.length > 0
+    ? results.review_map
+    : null;
+  useEffect(() => {
+    // results가 이전 논문 것이면 열지 않는다.
+    if (!reviewMap || !paperId || String(results?.paper_id) !== String(paperId)) return;
+    if (reviewOpenedFor.current === String(paperId)) return;
+    reviewOpenedFor.current = String(paperId);
+    setActiveTab('review');
+  }, [paperId, reviewMap, results?.paper_id]);
 
   const selectTab = useCallback((tab: typeof activeTab) => {
     if (activeTab === 'summary' && scrollRef.current) summaryScrollTop.current = scrollRef.current.scrollTop;
@@ -882,7 +919,10 @@ export default function AnalysisPanel({
 
   const screeningSummary = buildPhaseSummary('screening', results, recipe, figureList, tableList, visualizations);
   const citationSummary = buildPhaseSummary('citation', results, recipe, figureList, tableList, visualizations);
-  const visualSummary = buildPhaseSummary('visual', results, recipe, figureList, tableList, visualizations);
+  const visualResults = status?.interactive_supported && results?.visual && figures && tables
+    ? { ...results, visual: { ...results.visual, extracted_figure_count: figureList.length, extracted_table_count: tableList.length } }
+    : results;
+  const visualSummary = buildPhaseSummary('visual', visualResults, recipe, figureList, tableList, visualizations);
   const recipeSummary = buildPhaseSummary('recipe', results, recipe, figureList, tableList, visualizations);
   const deepDiveSummary = buildPhaseSummary('deep_dive', results, recipe, figureList, tableList, visualizations);
   const recipeReady = getPhaseStatus('recipe') === 'completed' && Boolean(paperId);
@@ -910,8 +950,11 @@ export default function AnalysisPanel({
 
   const tabs: Array<{ key: typeof activeTab; label: string; disabled?: boolean }> = [
     { key: 'summary', label: S.workbench.summaryTab },
-    { key: 'synthesis', label: S.synthesis.tabLabel },
+    ...(isReview ? [{ key: 'review' as const, label: S.reviewMap.tabLabel }] : []),
+    // Review는 synthesis를 만들지 않는다(리뷰 지도로 대체).
+    ...(isReview ? [] : [{ key: 'synthesis' as const, label: S.synthesis.tabLabel }]),
     { key: 'guide', label: S.workbench.guideTab },
+    { key: 'terminology', label: '용어 사전' },
     { key: 'figures', label: S.workbench.figuresTab },
     { key: 'tables', label: S.workbench.tablesTab },
     { key: 'recipe', label: S.workbench.recipeTab },
@@ -949,7 +992,7 @@ export default function AnalysisPanel({
                     {workbenchStatus.displayStatusLabel}
                   </h3>
                   <span className="text-2xs text-fg-muted tabular-nums">
-                    {workbenchStatus.totalCount > 0 && `${workbenchStatus.completedCount}/${workbenchStatus.totalCount}`}
+                    {workbenchStatus.totalCount > 0 && `${Math.round(workbenchStatus.progressRatio * workbenchStatus.totalCount)}/${workbenchStatus.totalCount}`}
                   </span>
                 </div>
                 <div
@@ -958,7 +1001,7 @@ export default function AnalysisPanel({
                   aria-label={S.workbench.statusRailTitle}
                   aria-valuemin={0}
                   aria-valuemax={Math.max(workbenchStatus.totalCount, 1)}
-                  aria-valuenow={workbenchStatus.completedCount}
+                  aria-valuenow={Math.round(workbenchStatus.progressRatio * workbenchStatus.totalCount)}
                 >
                   <div
                     className="h-[3px] rounded-full bg-accent transition-[width] duration-500 ease-out"
@@ -977,6 +1020,45 @@ export default function AnalysisPanel({
               </div>
             )}
           </div>}
+
+          <AnalysisRuntimeDetails status={status} results={results} />
+          {retry && status?.execution_id && (
+            <>
+              <button className="btn-ghost mt-1 px-2 py-1 text-xs" type="button"
+                onClick={() => setRetryId(status.execution_id ?? null)}>
+                {retry.label}만 다시 시도
+              </button>
+              <Modal open={retryId === status.execution_id} onClose={() => setRetryId(null)} title={`${retry.label} 재시도`}>
+                <p className="mb-4 text-sm text-fg-secondary">{retry.label} 단계만 실행해요. 성공한 다른 결과는 유지돼요. 모델 호출 비용이 발생할 수 있어요.</p>
+                <div className="flex gap-2">
+                  <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => {
+                    setRetryId(null);
+                    void onRetryStage?.(retry.stage);
+                  }}>다시 시도</button>
+                  <button type="button" className="btn-ghost flex-1 py-2 text-sm" onClick={() => setRetryId(null)}>취소</button>
+                </div>
+              </Modal>
+            </>
+          )}
+
+          {Boolean(status?.completion_checks?.length) && (
+            <details className="mt-2 rounded-surface border border-border/60 px-3 py-2 text-xs">
+              <summary className="cursor-pointer text-fg-secondary focus-visible:outline-2 focus-visible:outline-accent">
+                단계별 산출물 확인 ({status?.completion_checks?.filter((check) => check.status === 'completed' || check.status === 'skipped').length}/{status?.completion_checks?.length})
+              </summary>
+              <p className="mt-2 text-fg-muted">저장된 결과의 필수 항목과 파일을 확인합니다. 과학적 정확성은 원문과 별도로 검토해 주세요.</p>
+              <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-accent" aria-label="단계별 산출물 상태" tabIndex={0}>
+                {status?.completion_checks?.map((check) => (
+                  <li key={check.stage} className="min-w-0 break-words">
+                    <span className="font-medium text-fg">{check.label}: {(status?.runtime_state !== undefined
+                      ? { completed: 'Completed', skipped: 'Skipped', partial: 'Partial', missing: 'Missing', error: 'Failed', unsupported: 'Unsupported' }
+                      : { completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패', unsupported: 'Unsupported' })[check.status]}</span>
+                    <p className="mt-0.5 text-fg-muted">{check.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
 
           <div className={compactCompleted ? 'mt-2.5' : 'mt-4'}>
             <div className="segmented-control flex-wrap">
@@ -1061,7 +1143,7 @@ export default function AnalysisPanel({
                 citations={summaryCitations}
               />
             </div>
-            {paperId && results && <ReportExport paperId={paperId} />}
+            {paperId && results && <ReportExport key={paperId} paperId={paperId} supported={canInteract} />}
           </div>
 
         {activeTab === 'synthesis' && (
@@ -1074,7 +1156,10 @@ export default function AnalysisPanel({
               deepDive={(results?.deep_dive as Record<string, unknown> | null) ?? null}
               figures={figureList}
               recipe={recipe}
-              analysisRunning={getPhaseStatus('deep_dive') === 'running'}
+              analysisRunning={isRunning}
+              generationSupported={status?.runtime_state === undefined}
+              interactiveSupported={status?.interactive_supported === true}
+              synthesisSupported={status?.runtime_state === undefined || status?.synthesis_supported === true}
               onRefreshSynthesis={onRefreshSynthesis}
               onOpenFigure={openFigureFromSynthesis}
               onOpenRecipe={() => selectTab('recipe')}
@@ -1082,16 +1167,28 @@ export default function AnalysisPanel({
           </div>
         )}
 
+        {activeTab === 'review' && isReview && (
+          <div className="reading-panel-content">
+            {reviewMap
+              ? <ReviewMapView reviewMap={reviewMap} onJumpToPage={onGuideJumpToPage} />
+              : <p className="text-sm text-fg-muted">{S.reviewMap.unavailable}</p>}
+          </div>
+        )}
+
         <div hidden={activeTab !== 'guide'} className="reading-panel-content">
           <ReadingGuideTab
             key={paperId}
             paperId={paperId ?? null}
-            level={paperLevel}
+            generationSupported={canInteract && chatModel !== null}
             onJumpToPage={onGuideJumpToPage}
             onSearchInPdf={onGuideSearchInPdf}
             sectionAnswers={extensions?.kind === 'current' ? extensions.sectionAnswers : undefined}
             onOpenSummary={openSummary}
           />
+        </div>
+
+        <div hidden={activeTab !== 'terminology'} className="reading-panel-content">
+          <TerminologyTab key={paperId} paperId={paperId ?? null} generationSupported={canInteract && chatModel !== null} onSearchInPdf={onGuideSearchInPdf} />
         </div>
 
         {activeTab === 'figures' && (
@@ -1113,6 +1210,8 @@ export default function AnalysisPanel({
             <FigureGallery
               figures={figureList}
               paperId={paperId ?? ''}
+              generationSupported={canInteract && figureModel !== null}
+              cancelSupported={(interactiveSupported ?? status?.interactive_supported) === true}
               loading={getPhaseStatus('visual') === 'running'}
               visualState={figures?.visual_state}
               visualError={figures?.visual_error}
@@ -1179,8 +1278,10 @@ export default function AnalysisPanel({
                 <AppIcon name="experiment" className="h-4 w-4 text-accent" />
                 <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
               </div>
-              {recipeReady && paperId ? (
-                <ExperimentPlanTab paperId={paperId} recipeAvailable={recipeReady} />
+              {status?.runtime_state !== undefined && !status.local_experiment_plan ? (
+                <p className="text-sm text-fg-muted">Unsupported: 이 실행 모드에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
+              ) : recipeReady && paperId ? (
+                <ExperimentPlanTab key={paperId} paperId={paperId} recipeAvailable={recipeReady} localRecipe={status?.local_experiment_plan} />
               ) : (
                 <ContentState
                   icon={(props) => <AppIcon name="experiment" {...props} />}

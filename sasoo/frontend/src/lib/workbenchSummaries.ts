@@ -1,3 +1,4 @@
+import { runtimeStatusCopy } from './analysisRuntime';
 import type {
   ArtifactStatus,
   AnalysisPhase,
@@ -5,6 +6,7 @@ import type {
   AnalysisStatus,
   CostSummary,
   Figure,
+  Paper,
   Recipe,
   Table,
   VisualizationPlan,
@@ -64,6 +66,12 @@ const METHODOLOGY_LABELS = {
   nonExperimental: '비실험 논문',
 } as const;
 
+const PAPER_TYPE_LABELS: Record<string, string> = {
+  article: 'Article',
+  letter: 'Letter',
+  review: 'Review',
+};
+
 // M1: screening.domain 표시용 한국어 라벨. 백엔드 enum(api/analysis_routes.py의
 // SCREENING 스키마 "optics"|"bio"|"ai_ml"|"ee"|"general")에 맞춘 전용 맵이다.
 // S.areas(연구자 프로필 관심 분야, optics_photonics 등)는 키 체계가 달라 재사용할 수 없다.
@@ -75,6 +83,10 @@ export const DOMAIN_LABELS: Record<string, string> = {
   ee: '전기·전자',
   general: '일반',
 };
+
+export function paperFieldLabel(paper: Pick<Paper, 'domain' | 'openalex_field'>): string {
+  return paper.openalex_field?.trim() || DOMAIN_LABELS[paper.domain] || paper.domain || '—';
+}
 
 export type WorkbenchStatusTone = 'accent' | 'success' | 'danger';
 
@@ -164,10 +176,16 @@ export function buildPhaseSummary(
         : screening.is_experimental === false
           ? METHODOLOGY_LABELS.nonExperimental
           : null;
+    // 백엔드 _paper_type과 같은 대체 규칙. 단, 과거 행을 Article로 단정하지 않는다.
+    const paperType = typeof screening.paper_type === 'string'
+      ? screening.paper_type
+      : screening.methodology_type === 'review' ? 'review' : null;
+    const paperTypeLabel = paperType ? PAPER_TYPE_LABELS[paperType] ?? null : null;
     const complexityLabel =
       typeof screening.estimated_complexity === 'string' ? COMPLEXITY_LABELS[screening.estimated_complexity] ?? null : null;
     const metaItems: MetaItem[] = [
       rawDomain ? { label: '분야', value: rawDomain } : null,
+      paperTypeLabel ? { label: '유형', value: paperTypeLabel } : null,
       relevance ? { label: '관련도', value: relevance, accent: true } : null,
       methodologyLabel ? { label: '방법론', value: methodologyLabel } : null,
       complexityLabel ? { label: '복잡도', value: complexityLabel } : null,
@@ -209,13 +227,9 @@ export function buildPhaseSummary(
 
   if (phase === 'visual') {
     const figureCount =
-      typeof visual.figure_count === 'number' && visual.figure_count > 0
-        ? visual.figure_count
-        : figures.length;
+      Number(visual.extracted_figure_count ?? visual.figure_count ?? figures.length);
     const tableCount =
-      typeof visual.tables_found === 'number' && visual.tables_found > 0
-        ? visual.tables_found
-        : tables.length;
+      Number(visual.extracted_table_count ?? visual.tables_found ?? tables.length);
 
     // 첫 줄은 앱이 확실히 아는 사실(figureCount/tableCount)로만 만든다. 모델의
     // quality_summary는 이 개수와 모순될 수 있어(예: 실제로 뽑았는데 "추출 못함"이라고
@@ -255,11 +269,12 @@ export function buildPhaseSummary(
       figureLine,
       tableLine,
       collapsedMeta: [
-        figureCount > 0 ? `Figure ${figureCount}개` : 'Figure 없음',
-        tableCount > 0 ? `표 ${tableCount}개` : '표 없음',
+        `추출 그림 ${figureCount}개`,
+        `추출 표 ${tableCount}개`,
         typeof visual.equations_found === 'number' ? `수식 ${visual.equations_found}` : '',
       ].filter(Boolean),
       expandedMeta: [
+        '원문 전체 개수는 확인되지 않았어요.',
         countList(visual.diagram_types) > 0 ? `유형 ${countList(visual.diagram_types)}개` : '',
         countList(visual.key_findings_from_visuals) > 0 ? `핵심 발견 ${countList(visual.key_findings_from_visuals)}개` : '',
       ].filter(Boolean),
@@ -342,6 +357,16 @@ export function buildChatStarterPrompts({
   figures: Figure[];
   recipe: Recipe | null;
 }): string[] {
+  const hasAnalysis = results && [
+    results.screening, results.citation, results.visual, results.recipe, results.deep_dive,
+  ].some(Boolean);
+  if (!hasAnalysis && !recipe) {
+    return [
+      '무슨 문제를 해결하는 논문이야?',
+      '읽기 전에 알아야 할 개념은?',
+      '어디부터 읽으면 좋을까?',
+    ];
+  }
   const prompts = ['이 논문의 핵심 기여는?'];
 
   if (figures.length > 0) {
@@ -360,6 +385,11 @@ export function buildChatStarterPrompts({
 // 본문·시각 artifact가 아직 정리 중이거나 일부만 준비됐는지. trustStateLabel이 '결과 준비됨'
 // 계열 폴백이 아닌 경고 라벨을 고르는 조건과 같다. 라벨 문자열 비교로 판정하면 문구만 바꿔도
 // 조용히 깨지므로 상태값으로 판정한다.
+// 서버가 아직 준비 중인 상태. error와 partial은 다시 불러와도 스스로 바뀌지 않으므로 제외한다.
+export function artifactsPending(artifactStatus?: ArtifactStatus | null): boolean {
+  return artifactStatus?.text_ready === false || artifactStatus?.visual_state === 'running';
+}
+
 export function artifactsUnsettled(artifactStatus?: ArtifactStatus | null): boolean {
   const visualState = artifactStatus?.visual_state;
   return artifactStatus?.text_ready === false
@@ -411,11 +441,12 @@ function buildWorkbenchStatusSummaryCore({
   visualizations: VisualizationPlan | null;
   terminalState?: 'cancelled' | null;
 }): Omit<WorkbenchStatusSummary, 'displayStatusLabel' | 'statusTone'> {
-  const totalCount = status?.phases.length ?? 5;
-  const completedCount = status?.phases.filter((phase) => phase.status === 'completed').length ?? 0;
+  const completionStates = status?.completion_checks?.length ? status.completion_checks : status?.phases;
+  const totalCount = completionStates?.length ?? 5;
+  const completedCount = completionStates?.filter((phase) => phase.status === 'completed').length ?? 0;
   const staleModel = status?.phases.find((phase) => Boolean(phase.stale_model))?.stale_model ?? null;
   // 건너뛴 단계도 끝난 단계다. 분자에서 빼면 하나만 건너뛰어도 완료 후 막대가 80%에 멈춘다.
-  const settledCount = completedCount + (status?.phases.filter((phase) => phase.status === 'skipped').length ?? 0);
+  const settledCount = completedCount + (completionStates?.filter((phase) => phase.status === 'skipped').length ?? 0);
   const progressRatio = totalCount > 0 ? settledCount / totalCount : 0;
   const currentPhase = status?.current_phase;
   const currentPhaseLabel = currentPhase ? PHASE_LABELS[currentPhase] : '분석 대기';
@@ -587,7 +618,9 @@ function buildWorkbenchStatusSummaryCore({
     return {
       runStateLabel: completedCount > 0 ? '부분 완료' : '분석 실패',
       trustStateLabel,
-      nextActionLabel: completedCount > 0 ? '남아 있는 결과를 검토한 뒤 재분석하세요.' : '설정을 확인한 뒤 다시 분석을 시작하세요.',
+      nextActionLabel: status.completion_checks?.length
+        ? '단계별 산출물 확인에서 부족한 결과를 확인하세요. 저장된 결과는 계속 읽을 수 있어요.'
+        : completedCount > 0 ? '남아 있는 결과를 검토한 뒤 재분석하세요.' : '설정을 확인한 뒤 다시 분석을 시작하세요.',
       currentPhaseLabel,
       completedCount,
       totalCount,
@@ -644,7 +677,12 @@ export function buildAnalysisConfirmCopy({
   const hasHistory = Boolean(costSummary && costSummary.per_paper_costs.length > 0);
   const costLine = !costSummary
     ? null
-    : hasHistory
+    : costSummary.totals.total_cost_usd === null
+      || (costSummary.totals.unknown_cost_count ?? 0) > 0
+      || costSummary.per_paper_costs.some((paper) => (paper.unknown_cost_count ?? 0) > 0)
+      || (hasHistory && costSummary.totals.avg_cost_per_paper === null)
+    ? '비용 Unknown. 확인되지 않은 요청이 있어 평균과 최대 비용을 계산할 수 없어요.'
+    : hasHistory && costSummary.totals.avg_cost_per_paper !== null
       ? S.workbench.analysisConfirm.costMeasured(
           costSummary.totals.avg_cost_per_paper.toFixed(3),
           Math.max(...costSummary.per_paper_costs.map((p) => p.total_usd)).toFixed(3),
@@ -674,6 +712,11 @@ export function buildWorkbenchStatusSummary(params: {
   terminalState?: 'cancelled' | null;
 }): WorkbenchStatusSummary {
   const core = buildWorkbenchStatusSummaryCore(params);
+  const runtime = runtimeStatusCopy(params.status);
+  if (runtime) return {
+    ...core, runStateLabel: runtime.label, displayStatusLabel: runtime.label,
+    nextActionLabel: runtime.description, statusTone: runtime.tone,
+  };
   const { displayStatusLabel, statusTone } = pickDisplayStatus(
     core.runStateLabel,
     core.trustStateLabel,

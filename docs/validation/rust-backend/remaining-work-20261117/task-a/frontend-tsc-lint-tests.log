@@ -1,0 +1,75 @@
+
+ RUN  v4.1.11 /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend
+
+···········································stderr | src/hooks/requestEfficiency.test.js > clears a failed status load after a successful read-only refresh
+[analysis] load error: offline
+
+·······stderr | src/hooks/requestEfficiency.test.js > retries failed results at the next poll
+[useAnalysis] Failed to fetch results: Error: offline
+    at /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/src/hooks/requestEfficiency.test.js:122:48
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+·stderr | src/hooks/requestEfficiency.test.js > does not generate a legacy diagram when saved visualizations are failed
+[useAnalysis] Failed to fetch visualizations: Error: offline
+    at /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/src/hooks/requestEfficiency.test.js:148:67
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2027:60
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+
+stderr | src/hooks/requestEfficiency.test.js > retries a failed final result before stopping polling
+[useAnalysis] Failed to fetch results: Error: offline
+    at /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/src/hooks/requestEfficiency.test.js:193:48
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel (file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout (file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64
+
+stderr | src/hooks/requestEfficiency.test.js > clears aggregate statistics on a failed list refresh
+[papers] load error: offline
+
+stderr | src/hooks/requestEfficiency.test.js > retries a failed manual result refresh on a completed paper
+[useAnalysis] Failed to fetch results: Error: offline
+    at /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/src/hooks/requestEfficiency.test.js:255:48
+    at file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:20
+
+······························································································································stderr | src/lib/recipeCsv.test.ts > generateCsvFromRecipe — 메타 행 > 라벨 불일치로 숨겨진 앵커는 분자에서 빠진다
+[evidence] anchor label mismatch — hiding anchor { index: 0, expected: 'temp', got: '엉뚱한이름' }
+
+stderr | src/lib/evidence.test.ts > attachEvidence — label 불일치는 fail closed > label이 다르면 앵커를 숨긴다 (엉뚱한 근거보다 근거 없음이 정직하다)
+[evidence] anchor label mismatch — hiding anchor { index: 0, expected: 'laser_power', got: 'wavelength' }
+
+····················stderr | src/lib/evidence.test.ts > summarizeAnchoredEvidence / evidenceSummaryTone — 배지는 화면 실제 결과로 센다 (I-2) > fail-closed로 숨겨진 앵커는 미검증으로 잡히고 total에는 남는다
+[evidence] anchor label mismatch — hiding anchor { index: 0, expected: 'laser_power', got: 'wavelength' }
+
+·····························································································stderr | src/pages/LoadStates.dom.test.tsx > keeps Profile defaults from becoming editable after its initial load fails
+[profile] load error: offline
+
+stderr | src/pages/LoadStates.dom.test.tsx > keeps Settings defaults from becoming editable after its initial load fails
+[settings] load error: offline
+
+···········································································································································
+
+ Test Files  50 passed (50)
+      Tests  429 passed (429)
+   Start at  21:23:45
+   Duration  1.91s (transform 2.37s, setup 0ms, import 6.34s, tests 3.01s, environment 8.62s)
+

@@ -1,3 +1,4 @@
+import { monthChangePercent } from '@/lib/costSummary';
 import { useState, useEffect, useMemo } from 'react';
 import {
   DollarSign,
@@ -6,7 +7,7 @@ import {
   Cpu,
   ChevronDown,
 } from 'lucide-react';
-import { getCostSummary, type CostSummary } from '@/lib/api';
+import { getCostSummary, type CostPeriod, type CostSummary } from '@/lib/api';
 import { S } from '@/lib/strings';
 
 // ---------------------------------------------------------------------------
@@ -35,30 +36,25 @@ const L = {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function formatCurrency(amount: number): string {
-  return `$${amount.toFixed(2)}`;
+function formatCurrency(amount: number | null): string {
+  return amount === null ? 'Unknown' : `$${amount.toFixed(2)}`;
 }
 
-function formatTokens(n: number): string {
+function formatTokens(n: number | null): string {
+  if (n === null) return 'Unknown';
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
 }
 
 function getBarHeight(value: number, maxValue: number): number {
-  if (maxValue === 0) return 0;
+  if (value === 0 || maxValue === 0) return 0;
   return Math.max(4, Math.round((value / maxValue) * 100));
 }
 
-function shortModelName(model: string): string {
-  if (model.includes('gemini')) {
-    if (model.includes('flash')) return 'Gemini Flash';
-    if (model.includes('pro')) return 'Gemini Pro';
-    return 'Gemini';
-  }
-  if (model.includes('claude') || model.includes('sonnet')) return 'Claude Sonnet';
-  if (model.includes('haiku')) return 'Claude Haiku';
-  return model.length > 20 ? model.slice(0, 20) + '...' : model;
+function formatRowCost(amount: number | null, unknown = 0): string {
+  if (!unknown) return formatCurrency(amount);
+  return amount && amount > 0 ? `Unknown (확인된 금액 ${formatCurrency(amount)})` : 'Unknown';
 }
 
 type MonthlyCost = CostSummary['monthly_costs'][number];
@@ -84,7 +80,7 @@ function MonthBars({
   gapClass,
   showLabels = false,
 }: MonthBarsProps) {
-  const maxCost = Math.max(...months.map((m) => m.total_usd), 0.01);
+  const maxCost = Math.max(...months.map((m) => m.total_usd ?? 0), 0.01);
 
   return (
     <div className={`flex items-end ${gapClass} ${maxHeightClass}`}>
@@ -104,7 +100,7 @@ function MonthBars({
                     ? 'bg-accent group-hover:bg-accent-hover'
                     : 'bg-fg-muted/30 group-hover:bg-fg-muted/50'
                 }`}
-                style={{ height: `${getBarHeight(month.total_usd, maxCost)}%` }}
+                style={{ height: `${getBarHeight(month.unknown_cost_count ? 0 : month.total_usd ?? 0, maxCost)}%` }}
               />
             </div>
             {showLabels && (
@@ -119,7 +115,7 @@ function MonthBars({
                   {S.cost.monthLabel(month.month.slice(5))}
                 </div>
                 <div className="text-2xs font-mono tabular-nums text-fg-secondary">
-                  {formatCurrency(month.total_usd)}
+                  {formatRowCost(month.total_usd, month.unknown_cost_count)}
                 </div>
                 <div className="text-2xs text-fg-muted">
                   {S.cost.paperCount(month.papers_analyzed)}
@@ -164,9 +160,42 @@ function Accordion({ icon, title, children }: AccordionProps) {
 
 interface CostDashboardProps {
   refreshKey?: number;
+  enablePeriodFilter?: boolean;
 }
 
-export default function CostDashboard({ refreshKey }: CostDashboardProps) {
+export default function CostDashboard({ refreshKey, enablePeriodFilter }: CostDashboardProps) {
+  const [period, setPeriod] = useState<CostPeriod>();
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  return (
+    <div className="space-y-4">
+      {enablePeriodFilter && (
+        <form className="flex flex-wrap items-end gap-2 text-xs" onSubmit={(event) => {
+          event.preventDefault();
+          if (from && to && from <= to) setPeriod({ from, to });
+        }}>
+          <label>시작 월 (UTC)
+            <input type="month" required className="input" value={from} max={to || undefined}
+              onChange={(event) => setFrom(event.target.value)} />
+          </label>
+          <label>종료 월 (UTC)
+            <input type="month" required className="input" value={to} min={from || undefined}
+              onChange={(event) => setTo(event.target.value)} />
+          </label>
+          <button type="submit" className="btn-primary">조회</button>
+          <button type="button" className="btn-ghost" onClick={() => {
+            setFrom('');
+            setTo('');
+            setPeriod(undefined);
+          }}>전체 기간</button>
+        </form>
+      )}
+      <CostResults key={period ? period.from + period.to : 'all'} period={period} refreshKey={refreshKey} />
+    </div>
+  );
+}
+
+function CostResults({ refreshKey, period }: { refreshKey?: number; period?: CostPeriod }) {
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -178,7 +207,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
       setLoading(true);
       setError(null);
       try {
-        const data = await getCostSummary();
+        const data = await getCostSummary(period);
         if (!cancelled) {
           setCostData(data);
         }
@@ -199,7 +228,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, period]);
 
   const monthlyChartData = useMemo(() => {
     if (!costData?.monthly_costs || costData.monthly_costs.length === 0)
@@ -211,20 +240,17 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
   // monthly array — backend is unchanged), and per-paper average this month.
   const hero = useMemo(() => {
     if (!costData) return null;
-    const months = costData.monthly_costs ?? [];
     const currentMonthKey = costData.current_month.month;
-    const currentIdx = months.findIndex((m) => m.month === currentMonthKey);
-    const previousEntry = currentIdx > 0 ? months[currentIdx - 1] : null;
-
-    const currentCost = costData.current_month.cost_usd;
-    const papersThisMonth = costData.current_month.papers_analyzed;
-    const avgThisMonth = papersThisMonth > 0 ? currentCost / papersThisMonth : 0;
+    const currentCost = period ? costData.totals.total_cost_usd : costData.current_month.cost_usd;
+    const papersThisMonth = period
+      ? costData.totals.papers_analyzed ?? costData.per_paper_costs.length
+      : costData.current_month.papers_analyzed;
+    const avgThisMonth = currentCost === null || !papersThisMonth ? null : currentCost / papersThisMonth;
 
     let deltaKind: 'down' | 'up' | 'flat' | null = null;
     let deltaPctAbs = 0;
-    if (previousEntry && previousEntry.total_usd > 0) {
-      const rawPct =
-        ((currentCost - previousEntry.total_usd) / previousEntry.total_usd) * 100;
+    const rawPct = period ? null : monthChangePercent(costData);
+    if (rawPct !== null) {
       const rounded = Math.round(rawPct);
       deltaPctAbs = Math.abs(rounded);
       deltaKind = rounded === 0 ? 'flat' : rounded < 0 ? 'down' : 'up';
@@ -238,7 +264,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
       deltaKind,
       deltaPctAbs,
     };
-  }, [costData]);
+  }, [costData, period]);
 
   if (loading) {
     return (
@@ -270,9 +296,10 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
   if (!costData || !hero) return null;
 
   const unknownTotal = costData.totals.unknown_cost_count ?? 0;
-  const unknownThisMonth = costData.current_month.unknown_cost_count ?? 0;
+  const unknownThisMonth = period ? unknownTotal : costData.current_month.unknown_cost_count ?? 0;
   const hasData =
-    costData.totals.total_cost_usd > 0 || costData.totals.total_tokens_in > 0 || unknownTotal > 0;
+    costData.by_model.length > 0 || costData.per_paper_costs.length > 0 ||
+    costData.totals.total_cost_usd === null || costData.totals.total_cost_usd > 0 || (costData.totals.total_tokens_in ?? 0) > 0 || unknownTotal > 0;
 
   if (!hasData) {
     return (
@@ -284,7 +311,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
     );
   }
 
-  const totalPhaseCalls = Object.values(costData.efficiency.phase_call_counts).reduce(
+  const totalPhaseCalls = Object.values(costData.efficiency?.phase_call_counts ?? {}).reduce(
     (sum, n) => sum + n,
     0
   );
@@ -296,11 +323,11 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <div className="text-2xs uppercase tracking-wider text-fg-muted">
-              {S.cost.thisMonth}
+              {period ? `${period.from} ~ ${period.to} (UTC)` : S.cost.thisMonth}
             </div>
             <div className="mt-1 flex items-baseline gap-2 flex-wrap">
               <span className="font-mono tabular-nums text-3xl font-semibold text-fg">
-                {formatCurrency(hero.currentCost)}
+                {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.currentCost)}
               </span>
               {hero.deltaKind === 'down' && (
                 <span className="text-xs font-mono tabular-nums text-success-fg">
@@ -317,11 +344,11 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
               )}
             </div>
             <div className="mt-1 text-xs text-fg-muted">
-              {L.subtitleThisMonth}
+              {period ? '선택 기간 논문 ' : L.subtitleThisMonth}
               <span className="font-mono tabular-nums">{hero.papersThisMonth}</span>
               {L.subtitlePapersMid}
               <span className="font-mono tabular-nums">
-                {formatCurrency(hero.avgThisMonth)}
+                {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.avgThisMonth)}
               </span>
             </div>
             {unknownThisMonth > 0 && (
@@ -331,7 +358,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
 
           {monthlyChartData.months.length > 0 && (
             <MonthBars
-              months={monthlyChartData.months}
+              months={monthlyChartData.months.slice(-6)}
               currentMonthKey={hero.currentMonthKey}
               maxHeightClass="h-12"
               barWidthClass="w-3"
@@ -342,8 +369,12 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
         </div>
       </div>
 
+      {costData.cost_basis === 'recorded_cost_or_dispatch_rate_estimate' && (
+        <p className="text-xs text-fg-muted">기록된 비용과 요청 시점의 단가로 추정한 금액을 합산했어요. 실제 청구액과 다를 수 있어요.</p>
+      )}
+
       {/* Savings & verification — single neutral line */}
-      <div className="rounded-surface border border-border/60 bg-bg/40 px-4 py-3 text-xs text-fg-secondary">
+      {costData.efficiency ? <div className="rounded-surface border border-border/60 bg-bg/40 px-4 py-3 text-xs text-fg-secondary">
         <span>{S.cost.cacheSavings} </span>
         <span className="font-mono tabular-nums text-fg">
           {formatCurrency(costData.efficiency.estimated_cached_cost_usd_saved)}
@@ -358,7 +389,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
           {costData.efficiency.review_required_tables}
         </span>
         <span>{L.itemsSuffix}</span>
-      </div>
+      </div> : <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
 
       {/* Accordions — collapsed by default, state does not persist */}
       <div className="space-y-3">
@@ -380,13 +411,16 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
                 </thead>
                 <tbody>
                   {costData.by_model.map((m) => (
-                    <tr key={m.model} className="border-b border-border last:border-0">
-                      <td className="py-2 pr-2 text-fg-secondary">{shortModelName(m.model)}</td>
+                    <tr key={JSON.stringify([m.provider, m.model])} className="border-b border-border last:border-0">
+                      <td className="py-2 pr-2 text-fg-secondary">
+                        {m.model}
+                        {m.provider && <span className="block text-2xs text-fg-muted">{m.provider}</span>}
+                      </td>
                       <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{m.calls}</td>
-                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{formatTokens(m.tokens_in)}</td>
-                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{formatTokens(m.tokens_out)}</td>
+                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_in)}</td>
+                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_out)}</td>
                       <td className="py-2 pl-2 text-right text-fg font-mono tabular-nums font-semibold">
-                        {formatCurrency(m.cost_usd)}
+                        {formatRowCost(m.cost_usd, m.unknown_cost_count)}
                         {(m.unknown_cost_count ?? 0) > 0 && (
                           <span className="block text-2xs font-normal text-warning-fg">{S.cost.unknownCostCount(m.unknown_cost_count ?? 0)}</span>
                         )}
@@ -407,7 +441,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
                       {formatTokens(costData.totals.total_tokens_out)}
                     </td>
                     <td className="py-2 pl-2 text-right text-accent font-mono tabular-nums font-semibold">
-                      {formatCurrency(costData.totals.total_cost_usd)}
+                      {unknownTotal > 0 ? 'Unknown' : formatCurrency(costData.totals.total_cost_usd)}
                       {unknownTotal > 0 && (
                         <span className="block text-2xs font-normal text-warning-fg">{S.cost.unknownCostCount(unknownTotal)}</span>
                       )}
@@ -422,10 +456,10 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
         {costData.per_paper_costs.length > 0 && (
           <Accordion
             icon={<FileText className="w-3.5 h-3.5 text-accent" />}
-            title={S.cost.perPaperCost}
+            title="논문별 비용"
           >
             <div className="space-y-2">
-              {costData.per_paper_costs.slice(0, 10).map((paper) => (
+              {costData.per_paper_costs.map((paper) => (
                 <div
                   key={paper.paper_id}
                   className="border-b border-border last:border-0 pb-2 last:pb-0"
@@ -435,14 +469,14 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
                       {paper.title}
                     </span>
                     <span className="text-fg font-mono tabular-nums font-semibold">
-                      {formatCurrency(paper.total_usd)}
+                      {formatRowCost(paper.total_usd, paper.unknown_cost_count)}
                     </span>
                     {(paper.unknown_cost_count ?? 0) > 0 && (
                       <span className="ml-2 text-2xs text-warning-fg">{S.cost.unknownCostCount(paper.unknown_cost_count ?? 0)}</span>
                     )}
                   </div>
                   <div className="flex gap-2 flex-wrap">
-                    {Object.entries(paper.phases).map(([phase, cost]) => (
+                    {!paper.unknown_cost_count && Object.entries(paper.phases).map(([phase, cost]) => (
                       <span
                         key={phase}
                         className="text-2xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm"
@@ -451,7 +485,7 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
                       </span>
                     ))}
                     <span className="text-2xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm">
-                      {formatTokens(paper.tokens_in + paper.tokens_out)} tokens
+                      {formatTokens((paper.unknown_token_count ?? paper.unknown_cost_count) ? null : paper.tokens_in + paper.tokens_out)} tokens
                     </span>
                   </div>
                 </div>
@@ -463,16 +497,27 @@ export default function CostDashboard({ refreshKey }: CostDashboardProps) {
         {monthlyChartData.months.length > 0 && (
           <Accordion
             icon={<BarChart3 className="w-3.5 h-3.5 text-accent" />}
-            title={S.cost.monthlyTrend}
+            title="월별 비용"
           >
             <MonthBars
-              months={monthlyChartData.months}
+              months={monthlyChartData.months.slice(-12)}
               currentMonthKey={hero.currentMonthKey}
               maxHeightClass="h-32"
               barWidthClass="flex-1"
               gapClass="gap-2"
               showLabels
             />
+            <dl className="mt-3 space-y-1 text-xs">
+              {monthlyChartData.months.map((month) => (
+                <div key={month.month} className="flex justify-between gap-2">
+                  <dt>{month.month}</dt>
+                  <dd className="font-mono tabular-nums">
+                    {formatRowCost(month.total_usd, month.unknown_cost_count)}
+                    {!!month.unknown_cost_count && ` (${S.cost.unknownCostCount(month.unknown_cost_count)})`}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </Accordion>
         )}
       </div>

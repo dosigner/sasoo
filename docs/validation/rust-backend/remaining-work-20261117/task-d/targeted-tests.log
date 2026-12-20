@@ -1,0 +1,112 @@
+warning: constant `MAX_ARTIFACT_BYTES` is never used
+  --> src/pdf/artifacts.rs:18:7
+   |
+18 | const MAX_ARTIFACT_BYTES: u64 = 128 * 1024 * 1024;
+   |       ^^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `read_bounded` is never used
+  --> src/pdf/artifacts.rs:24:15
+   |
+24 | pub(crate) fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
+   |               ^^^^^^^^^^^^
+
+warning: function `write_new` is never used
+  --> src/pdf/artifacts.rs:46:15
+   |
+46 | pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `contained` is never used
+  --> src/pdf/artifacts.rs:63:15
+   |
+63 | pub(crate) fn contained(root: &Path, path: &Path) -> Result<PathBuf> {
+   |               ^^^^^^^^^
+
+warning: function `component` is never used
+  --> src/pdf/artifacts.rs:73:15
+   |
+73 | pub(crate) fn component(value: &str) -> Result<()> {
+   |               ^^^^^^^^^
+
+warning: function `save_version` is never used
+   --> src/pdf/artifacts.rs:128:15
+    |
+128 | pub(crate) fn save_version(
+    |               ^^^^^^^^^^^^
+
+warning: function `load_version` is never used
+   --> src/pdf/artifacts.rs:174:15
+    |
+174 | pub(crate) fn load_version(
+    |               ^^^^^^^^^^^^
+
+warning: `sasoo-backend` (lib) generated 7 warnings
+   Compiling sasoo-backend v1.3.0 (/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/backend-rust)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running tests/ledger.rs (sasoo/backend-rust/target/debug/deps/ledger-8d7515ceb6b040a4)
+
+running 22 tests
+test dispatch_is_granted_once ... ok
+test gateway_tests::live_budget_requires_single_attempt_and_frozen_identity ... ok
+test gateway_tests::concurrent_live_admission_grants_exactly_one_permit ... ok
+test outcome_before_dispatch_is_rejected_without_spool ... ok
+test gateway_tests::external_transport_cannot_use_synthetic_unbudgeted_gateway ... ok
+test gateway_tests::another_unreconciled_execution_blocks_live_dispatch ... ok
+test gateway_tests::local_http_receive_then_cancel_keeps_unknown_reservation_and_never_resends ... ok
+test different_second_outcome_is_conflicting ... ok
+test gateway_tests::unknown_outcome_is_never_resent_and_has_its_own_ledger_entry ... ok
+test gateway_tests::cancellation_during_send_records_unknown_without_resend ... ok
+test gateway_tests::live_budget_reserves_before_dispatch_and_keeps_unknown ... ok
+test gateway_tests::single_attempt_and_lost_fence_never_resend ... ok
+test prepare_issues_one_id_and_stores_scope_columns ... ok
+test gateway_tests::received_response_is_replayed_from_spool_without_provider_recall ... ok
+test identical_outcome_is_idempotent_and_settles ... ok
+test gateway_tests::reported_usage_above_reservation_stops_later_live_dispatch ... ok
+test gateway_tests::gemini_files_requests_are_counted_before_each_http_send ... ok
+test recovery_unknown_is_not_overwritten ... ok
+test spool_never_contains_request_secrets ... ok
+test replay_records_a_spool_written_before_a_crash ... ok
+test unknown_outcome_and_incomplete_map_to_shared_vocabulary ... ok
+test gateway_tests::retries_explicit_http_failures_with_distinct_ledger_ids ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.32s
+
+     Running tests/provider_local_http.rs (sasoo/backend-rust/target/debug/deps/provider_local_http-d1dabb9d56f60ba7)
+
+running 1 test
+test openai_pdf_gemini_upload_poll_chain_and_usage_stay_on_loopback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/provider_wire.rs (sasoo/backend-rust/target/debug/deps/provider_wire-76b1375b9b33fc85)
+
+running 6 tests
+test invalid_requests_are_refused_before_dispatch ... ok
+test generate_maps_transport_errors_to_unknown_outcomes ... ok
+test reported_zero_is_known_and_missing_is_unknown ... ok
+test gemini_upload_matches_the_sdk_and_keeps_korean_names_out_of_headers ... ok
+test responses_parse_to_the_python_result_dict ... ok
+test requests_match_python_wire_bytes ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/stage_citation.rs (sasoo/backend-rust/target/debug/deps/stage_citation-dd84344e8d121166)
+
+running 3 tests
+test json_errors_match_cpython_messages ... ok
+test analyzer_matches_python_to_dict ... ok
+test citation_matches_python_requests_and_rows ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+
+     Running tests/validation_input.rs (sasoo/backend-rust/target/debug/deps/validation_input-a97dd27ae1fef803)
+
+running 3 tests
+test approval_config_templates_are_canonical_and_hash_stable ... ok
+test validation_copy_is_distinct_from_synthetic_replay_and_hash_bound ... ok
+test gemini_validation_upload_poll_and_pdf_chain_use_one_budgeted_driver ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+

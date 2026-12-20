@@ -1,0 +1,17 @@
+{
+  "scope": "installed_pdf_child_and_http",
+  "binary_sha256": "e8cd793946d83c61bb96a7421fa8df66d653bf7b39dd717d7f7d3f46541b870b",
+  "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+  "document_sha256": "ae19339e2dd3576a0a4c035dba93e337f7ee3b4846248a7ddbb071dd029e8015",
+  "engine": {
+    "name": "xberg-native-pdf",
+    "version": "1.3.10",
+    "revision": "2b2d4186e7b0db959c15150008564ee41aa73d62",
+    "resource_manifest_sha256": null
+  },
+  "pages": 1,
+  "text_sha256": "fedfad8f4340ebe9aaf8214449ffa86ef399a77c20823fe4133f480ae7a264d4",
+  "upload": 201,
+  "download": 200,
+  "graceful_exit": true
+}

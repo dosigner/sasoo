@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { S } from '@/lib/strings';
 import {
   type AnalysisStatus,
+  type StageCompletion,
+  retryAnalysisStage,
   type AnalysisResults,
   type FigureListResponse,
   type TableListResponse,
@@ -17,10 +19,12 @@ import {
   getTables,
   getRecipe,
   getVisualizations,
+  getMermaid,
   getSynthesis,
   ApiError,
 } from '@/lib/api';
 import { getSummaryDisplayStatus } from '@/lib/summaryContent';
+import { analysisIsActive, analysisNeedsReconciliation } from '@/lib/analysisRuntime';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -51,6 +55,7 @@ interface UseAnalysisReturn {
   error: string | null;
   /** Start analysis for the given paper */
   startAnalysis: () => Promise<boolean>;
+  retryStage: (stage: StageCompletion['stage']) => Promise<boolean>;
   /** Manually refresh status & results */
   refresh: () => Promise<void>;
   /** Re-fetch synthesis only (e.g. after runSynthesis regenerates it) */
@@ -64,7 +69,12 @@ const POLL_INTERVAL_ACTIVE = 2000; // 2s while actively running
 const VISUAL_REFRESH_RETRY_MS = 1500;
 function resultsKey(status: AnalysisStatus): string {
   return JSON.stringify([
+    status.runtime_state,
+    status.execution_id,
+    status.visualization_execution_id,
+    status.interactive_supported,
     status.overall_status === 'completed',
+    status.completion_checks?.map((check) => [check.stage, check.status, check.result_id]),
     status.phases.filter((phase) => phase.status === 'completed')
       .map((phase) => [phase.phase, phase.completed_at]),
   ]);
@@ -80,6 +90,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
   const [figures, setFigures] = useState<FigureListResponse | null>(null);
   const [tables, setTables] = useState<TableListResponse | null>(null);
   const [recipe, setRecipe] = useState<Recipe | null>(null);
+  const [mermaid, setMermaid] = useState<MermaidDiagram | null>(null);
   const [visualizations, setVisualizations] = useState<VisualizationPlan | null>(null);
   const [synthesis, setSynthesis] = useState<SynthesisResult | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -121,6 +132,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     setTables(null);
     setRecipe(null);
     setVisualizations(null);
+    setMermaid(null);
     setSynthesis(null);
     setIsRunning(false);
     setIsPolling(false);
@@ -196,7 +208,9 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       if (!isSessionActive(sessionId)) return;
       const load = (async () => {
         const completedPhases = phaseStatus.phases
-          .filter((p) => p.status === 'completed')
+          .filter((p) => p.status === 'completed' || phaseStatus.completion_checks?.some(
+            (check) => check.stage === p.phase && check.status === 'partial' && check.result_id !== null,
+          ))
           .map((p) => p.phase);
 
         // Record only successful loads so the next poll retries failures.
@@ -205,12 +219,52 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
           try {
             const res = await getAnalysisResults(targetPaperId);
             if (!isSessionActive(sessionId)) return;
-            setResults(res);
+            // Rust keeps prior published results separate from this execution's checkpoints.
+            setResults(res.current_results ? { ...res, ...res.current_results } : res);
+            if (phaseStatus.runtime_state !== undefined) {
+              const current = res.current_results;
+              const recipePhase = phaseStatus.phases.find((phase) => phase.phase === 'recipe');
+              setRecipe(current?.recipe && current.recipe.skipped !== true ? {
+                paper_id: res.paper_id, recipe: current.recipe,
+                model_used: recipePhase?.model_used ?? null, created_at: recipePhase?.completed_at ?? null,
+              } : null);
+              setSynthesis(current?.synthesis ? {
+                ...current.synthesis, paper_id: res.paper_id,
+                model_used: null, cost_usd: null, created_at: null,
+              } : null);
+              const diagram = current?.visualization;
+              const token = res.status.visualization_execution_id ?? (
+                res.status.analysis_core_status === 'completed' ? res.status.execution_id : null
+              );
+              let plan: VisualizationPlan | null = token && diagram?.items.length ? {
+                ...diagram, paper_id: res.paper_id, run_token: token,
+                model_used: 'system', planned_at: null,
+              } : null;
+              let fallback: MermaidDiagram | null = null;
+              if (token && phaseStatus.interactive_supported && !analysisIsActive(phaseStatus)) {
+                // Interactive edits are saved separately from the analysis snapshot.
+                const saved = await getVisualizations(targetPaperId).catch(() => null);
+                if (!isSessionActive(sessionId)) return;
+                if (saved?.paper_id === res.paper_id && saved.run_token === token) {
+                  plan = saved;
+                }
+                if (!plan?.items.length) {
+                  const diagram = await getMermaid(targetPaperId).catch(() => null);
+                  if (!isSessionActive(sessionId)) return;
+                  if (diagram?.run_token === token) fallback = diagram;
+                }
+              }
+              setVisualizations(plan);
+              setMermaid(fallback?.paper_id === res.paper_id ? fallback : null);
+            }
             fetchedResultsKey.current = key;
           } catch (err) {
             console.warn('[useAnalysis] Failed to fetch results:', err);
           }
         }
+
+        // Rust snapshots carry the results for this exact execution.
+        if (phaseStatus.runtime_state !== undefined) return;
 
         // Fetch figures after visual phase completes
         if (
@@ -254,7 +308,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         // 종합은 시각화보다 먼저 읽는다. 아래 시각화 블록은 항목을 받으면 return으로
         // 빠져나가므로 뒤에 두면 저장된 종합이 있어도 영영 읽히지 않는다.
         if (
-          completedPhases.includes('deep_dive') &&
+          (completedPhases.includes('deep_dive') || phaseStatus.completion_checks?.some((check) => check.stage === 'synthesis' && check.result_id !== null)) &&
           !fetchedPhases.current.has('synthesis')
         ) {
           try {
@@ -270,7 +324,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         }
 
         // Fetch visualizations after deep_dive completes (they generate in parallel)
-        if (completedPhases.includes('deep_dive')) {
+        if (completedPhases.includes('deep_dive') || phaseStatus.completion_checks?.some((check) => check.stage === 'visualization' && check.result_id !== null)) {
           try {
             const viz = await getVisualizations(targetPaperId);
             if (!isSessionActive(sessionId)) return;
@@ -327,7 +381,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       if (!isSessionActive(activeSessionId) || requestId !== statusRequestRef.current) return;
 
       setStatus(s);
-      const running = s.overall_status === 'running' || s.overall_status === 'analyzing';
+      const running = analysisIsActive(s);
       setIsRunning(running);
 
       // Fetch sub-resources for completed phases
@@ -335,7 +389,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       if (!isSessionActive(activeSessionId) || requestId !== statusRequestRef.current) return;
 
       // Stop polling when done or errored
-      if ((s.overall_status === 'completed' || s.overall_status === 'error')
+      if ((s.runtime_state !== undefined ? !running : ['completed', 'error', 'cancelled', 'partial'].includes(s.overall_status))
           && fetchedResultsKey.current === resultsKey(s)) {
         clearPolling();
         setIsPolling(false);
@@ -346,7 +400,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
             (p: PhaseInfo) => p.status === 'error'
           );
           setError(
-            errorPhase?.error_message || S.error.occurred
+            errorPhase?.error_message || s.completion_checks?.find((check) => !['completed', 'skipped'].includes(check.status))?.reason || S.error.occurred
           );
       } else {
         setError(null);
@@ -382,6 +436,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
 
   const startAnalysis = useCallback(async (): Promise<boolean> => {
     if (!paperId) return false;
+    if (status?.runtime_state !== undefined && (analysisIsActive(status) || analysisNeedsReconciliation(status))) return false;
     const sessionId = beginNewSession();
     if (!isSessionActive(sessionId)) return false;
     setIsRunning(true);
@@ -401,7 +456,28 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       setError(S.error.startAnalysisFailed);
       return false;
     }
-  }, [paperId, beginNewSession, isSessionActive, pollStatus, startPolling]);
+  }, [paperId, status, beginNewSession, isSessionActive, pollStatus, startPolling]);
+
+  const retryStage = useCallback(async (stage: StageCompletion['stage']) => {
+    if (!paperId || !status?.runtime_state || !status.execution_id || status.retryable_stage !== stage
+        || isRunning || analysisIsActive(status) || analysisNeedsReconciliation(status)) return false;
+    const session = analysisSessionRef.current;
+    setIsRunning(true);
+    try {
+      await retryAnalysisStage(paperId, stage, status.execution_id);
+      if (isSessionActive(session)) {
+        startPolling(paperId, session);
+        await pollStatus(paperId, session);
+      }
+      return true;
+    } catch (err) {
+      if (isSessionActive(session)) {
+        setIsRunning(false);
+        setError(err instanceof ApiError ? err.message : S.error.startAnalysisFailed);
+      }
+      return false;
+    }
+  }, [paperId, status, isRunning, isSessionActive, startPolling, pollStatus]);
 
   const refresh = useCallback(async () => {
     const sessionId = analysisSessionRef.current;
@@ -411,13 +487,14 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     fetchedPhases.current.clear();
     const refreshed = await pollStatus();
     if (paperId && refreshed && isSessionActive(sessionId)
-        && fetchedResultsKey.current !== resultsKey(refreshed)) {
+        && (analysisIsActive(refreshed) || fetchedResultsKey.current !== resultsKey(refreshed))) {
       startPolling(paperId, sessionId);
     }
   }, [isSessionActive, paperId, pollStatus, startPolling]);
 
   const refreshSynthesis = useCallback(async () => {
     if (!paperId) return;
+    if (status?.runtime_state !== undefined) { await refresh(); return; }
     const sessionId = analysisSessionRef.current;
     try {
       const syn = await getSynthesis(paperId);
@@ -426,7 +503,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     } catch (err) {
       console.warn('[useAnalysis] Failed to refresh synthesis:', err);
     }
-  }, [paperId, isSessionActive]);
+  }, [paperId, status, refresh, isSessionActive]);
 
   const reset = useCallback(() => {
     beginNewSession();
@@ -450,16 +527,16 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         const s = await getAnalysisStatus(targetPaperId);
         if (cancelled || !isSessionActive(sessionId)) return;
         setStatus(s);
-        setIsRunning(s.overall_status === 'running' || s.overall_status === 'analyzing');
-        await fetchExistingVisualAssets(targetPaperId, sessionId);
+        setIsRunning(analysisIsActive(s));
+        if (s.runtime_state === undefined || s.saved_visuals_supported) await fetchExistingVisualAssets(targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;
         await fetchPhaseResources(s, targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;
 
-        if (s.overall_status === 'running' || s.overall_status === 'analyzing') {
+        if (analysisIsActive(s)) {
           setIsRunning(true);
           startPolling(targetPaperId, sessionId, POLL_INTERVAL_ACTIVE);
-        } else if (s.overall_status === 'completed') {
+        } else if (s.runtime_state !== undefined || s.overall_status === 'completed') {
           setIsRunning(false);
           if (fetchedResultsKey.current !== resultsKey(s)) {
             startPolling(targetPaperId, sessionId, POLL_INTERVAL_ACTIVE);
@@ -495,13 +572,14 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     figures,
     tables,
     recipe,
-    mermaid: null,
+    mermaid,
     visualizations,
     synthesis,
     isRunning,
     isPolling,
     error,
     startAnalysis,
+    retryStage,
     refresh,
     refreshSynthesis,
     reset,

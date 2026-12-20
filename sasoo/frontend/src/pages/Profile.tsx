@@ -50,6 +50,8 @@ export default function Profile() {
   const [loadAttempt, setLoadAttempt] = useState(0);
 
   const [baseline, setBaseline] = useState<{
+    settings_revision?: number;
+    credential_epochs?: { openai: number; gemini: number };
     research_context: string;
     default_explanation_level: string;
     research_areas: string[];
@@ -86,6 +88,8 @@ export default function Profile() {
         setReadingExperience(data.reading_experience || DEFAULT_READING_EXPERIENCE);
         setResearchRole(data.research_role || DEFAULT_RESEARCH_ROLE);
         setBaseline({
+          settings_revision: data.settings_revision,
+          credential_epochs: data.credential_epochs,
           research_context: data.research_context || '',
           default_explanation_level: data.default_explanation_level || 'masters',
           research_areas: data.research_areas || [],
@@ -125,6 +129,8 @@ export default function Profile() {
     setSaved(false);
     try {
       const updated = await updateSettings({
+        settings_revision: baseline.settings_revision,
+        credential_epochs: baseline.credential_epochs,
         research_context: researchContext,
         default_explanation_level: defaultLevel,
         research_areas: researchAreas,
@@ -139,6 +145,8 @@ export default function Profile() {
       setReadingExperience(updated.reading_experience || DEFAULT_READING_EXPERIENCE);
       setResearchRole(updated.research_role || DEFAULT_RESEARCH_ROLE);
       setBaseline({
+        settings_revision: updated.settings_revision,
+        credential_epochs: updated.credential_epochs,
         research_context: updated.research_context || '',
         default_explanation_level: updated.default_explanation_level || 'masters',
         research_areas: updated.research_areas || [],
@@ -156,7 +164,7 @@ export default function Profile() {
     } finally {
       setSaving(false);
     }
-  }, [researchContext, defaultLevel, researchAreas, fieldExpertise, readingExperience, researchRole, toast]);
+  }, [baseline, researchContext, defaultLevel, researchAreas, fieldExpertise, readingExperience, researchRole, toast]);
 
   const handleDiscard = useCallback(() => {
     setResearchContext(baseline.research_context);

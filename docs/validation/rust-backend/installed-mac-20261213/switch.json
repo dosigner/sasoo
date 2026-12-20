@@ -1,0 +1,49 @@
+{
+  "sha256": {
+    "app.asar": "2902e11041c653f88c3e7b3e3cc82fad806775d9ed83c88398479c59d552b50d",
+    "backend-rust/sasoo-backend": "e8cd793946d83c61bb96a7421fa8df66d653bf7b39dd717d7f7d3f46541b870b",
+    "backend/sasoo-backend/sasoo-backend": "81507273671227b7bdcb210f25acd2e8220e003b3d2053cc501e92c421cf09e4"
+  },
+  "steps": [
+    {
+      "selection": null,
+      "backend": "rust",
+      "library_dom": true,
+      "settings_http": 200,
+      "graceful_exit": true,
+      "next": "python",
+      "settings_errors": 0,
+      "widths_px": [
+        1200,
+        800
+      ]
+    },
+    {
+      "selection": null,
+      "backend": "python",
+      "library_dom": true,
+      "settings_http": 200,
+      "graceful_exit": true,
+      "next": "rust",
+      "settings_errors": 0,
+      "widths_px": [
+        1200,
+        800
+      ]
+    },
+    {
+      "selection": null,
+      "backend": "rust",
+      "library_dom": true,
+      "settings_http": 200,
+      "graceful_exit": true,
+      "next": "rust",
+      "settings_errors": 0,
+      "widths_px": [
+        1200,
+        800
+      ]
+    }
+  ],
+  "backup_checks": 3
+}

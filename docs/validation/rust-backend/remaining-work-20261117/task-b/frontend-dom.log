@@ -1,0 +1,9 @@
+
+ RUN  v4.1.11 /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend
+
+
+ Test Files  1 passed (1)
+      Tests  9 passed (9)
+   Start at  21:25:40
+   Duration  489ms (transform 38ms, setup 0ms, import 60ms, tests 17ms, environment 305ms)
+

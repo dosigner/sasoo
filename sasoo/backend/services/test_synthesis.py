@@ -156,7 +156,7 @@ class MixedVisualizationTests(unittest.IsolatedAsyncioTestCase):
     async def test_selected_sunburst_model_survives_regeneration_and_quality_cap(self):
         from services.viz.figure_gen import FigureGenResult
         generate = AsyncMock(return_value=FigureGenResult("/tmp/image.png", "openai", 1, 0.03, None))
-        item = {"id": 1, "title": "structure", "diagram_type": "structure", "image_model": ae.MODEL_IMAGE_SUNBURST}
+        item = {"id": 1, "title": "structure", "diagram_type": "structure", "image_model": "gpt-image-2.5-sunburst"}
         for ceiling in ("high", "medium", "low"):
             with self.subTest(ceiling=ceiling), patch("api.settings._get_all_settings", new=AsyncMock(return_value={"image_quality": ceiling})), patch(
                 "services.viz.figure_gen.generate_illustration", new=generate
@@ -165,6 +165,7 @@ class MixedVisualizationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(generate.await_args.kwargs["image_model"], ae.MODEL_IMAGE_SUNBURST)
                 self.assertEqual(generate.await_args.kwargs["quality"], ceiling)
                 self.assertEqual(result["model_used"], ae.MODEL_IMAGE_SUNBURST)
+                self.assertEqual(result["image_model"], ae.MODEL_IMAGE_SUNBURST)
 
     def test_extra_gate_limits_and_purpose_assignment(self):
         images = [{"title": purpose, "purpose": purpose, "importance": 50}
@@ -205,7 +206,7 @@ class MixedVisualizationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(generate.await_args.kwargs["preferred_provider"], "openai")
                 self.assertEqual(generate.await_args.kwargs["llm_provider"], "gemini")
                 self.assertEqual(generate.await_args.kwargs["quality"], quality)
-                self.assertEqual(result["model_used"], "gpt-image-2.5-flare")
+                self.assertEqual(result["model_used"], "gpt-image-2.6-flare")
         with patch("api.settings._get_all_settings", new=AsyncMock(return_value={"image_quality": "low"})), patch(
             "services.viz.figure_gen.generate_illustration", new=generate
         ):

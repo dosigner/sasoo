@@ -1,0 +1,7 @@
+
+running 1 test
+REACT_VALIDATION_ROOT=/var/folders/tv/bvyx2h2x1817d915v2jhwhsm0000gn/T/sasoo-react-synthetic-vBlcX8
+test export_react_validation_fixture ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.34s
+

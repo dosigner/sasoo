@@ -1,0 +1,54 @@
+{
+  "execution_id": "0d56faef-1952-4e2c-8b7b-8f2f9f35ea5c",
+  "state": "completed",
+  "model": "gpt-6-luna",
+  "requests": 6,
+  "settled": 6,
+  "known_usage": 6,
+  "input_tokens": 92586,
+  "output_tokens": 18348,
+  "cached_tokens": 0,
+  "estimate_usd_using_previous_run_rates": "0.0184326",
+  "latest_resources": [
+    "analysis/citation",
+    "analysis/deep_dive",
+    "analysis/recipe",
+    "analysis/screening",
+    "analysis/synthesis",
+    "analysis/visual"
+  ],
+  "latest_and_manifest_verified": true,
+  "stage_files_verified": 6,
+  "problem_sentence_sha256": "d73aca6aadc8b4ad6a52018e6227a132a44abec9013c29360e2fbdcb0ae55ca6",
+  "electron_launches": [
+    {
+      "launch": 1,
+      "electronPid": 24637,
+      "backendPid": 24641,
+      "electronVersion": "43.8.7",
+      "runtimeState": "completed",
+      "core": "completed",
+      "overall": "partial",
+      "visibleTextSha256": "d73aca6aadc8b4ad6a52018e6227a132a44abec9013c29360e2fbdcb0ae55ca6",
+      "pageErrors": [],
+      "failedApi": [],
+      "posts": [],
+      "visible": true
+    },
+    {
+      "launch": 2,
+      "electronPid": 24743,
+      "backendPid": 24758,
+      "electronVersion": "43.8.7",
+      "runtimeState": "completed",
+      "core": "completed",
+      "overall": "partial",
+      "visibleTextSha256": "d73aca6aadc8b4ad6a52018e6227a132a44abec9013c29360e2fbdcb0ae55ca6",
+      "pageErrors": [],
+      "failedApi": [],
+      "posts": [],
+      "visible": true
+    }
+  ],
+  "pdf_sha256": "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a"
+}

@@ -1,0 +1,11 @@
+{
+  "binary_sha256": "523820b610334d0cb173a19529208333cdaa72d200883c3d9cfbd62699172229",
+  "root": "/var/folders/tv/bvyx2h2x1817d915v2jhwhsm0000gn/T/sasoo-react-synthetic-lDx6yi",
+  "source_sha256": {
+    "sasoo/backend-rust/src/main.rs": "e7729d766f3dc126f7458156e73dbe91172f63c4ef7fddad726fa9e1f08a6963",
+    "sasoo/backend-rust/src/http/library.rs": "b82e188ba28645d37c900b3b07e81ad16f8493a78d3bcba6343edf4ea5944ff4",
+    "sasoo/backend-rust/src/http/analysis.rs": "576b0fca97c3658fe41c9cba8f6c3ab8cced3a0a0df7f6d41077c11f3ac9108f",
+    "sasoo/backend-rust/src/runtime/synthetic_server.rs": "f808bd7505a7203ea305dedb4074ebd8a84b5a2638d80352cffdca6b6edc170c",
+    "sasoo/backend-rust/src/runtime/worker.rs": "95955c851c0863bf24042b42e1dd9512713582d4a6a81ec069a563e7f5cf0fc7"
+  }
+}

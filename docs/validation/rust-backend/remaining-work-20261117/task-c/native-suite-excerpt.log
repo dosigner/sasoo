@@ -1,0 +1,109 @@
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.50s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/accept_run.rs (sasoo/backend-rust/target/debug/deps/accept_run-96b4026d42c9fbcf)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+     Running tests/agents_contract.rs (sasoo/backend-rust/target/debug/deps/agents_contract-f72ed045828a3813)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/analysis_http.rs (sasoo/backend-rust/target/debug/deps/analysis_http-dba54238151b7d73)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+     Running tests/artifact_contract.rs (sasoo/backend-rust/target/debug/deps/artifact_contract-cf1205ac2a818f49)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.19s
+     Running tests/byte_contract.rs (sasoo/backend-rust/target/debug/deps/byte_contract-53c75020ba7dd094)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/chat_context.rs (sasoo/backend-rust/target/debug/deps/chat_context-c37ebe4b72e62aa0)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/chat_discussion.rs (sasoo/backend-rust/target/debug/deps/chat_discussion-cc373fbf5528e0c1)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+     Running tests/chat_retrieval.rs (sasoo/backend-rust/target/debug/deps/chat_retrieval-c32993e44e1c0c0c)
+test result: ok. 5 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/chat_selection.rs (sasoo/backend-rust/target/debug/deps/chat_selection-4f5037b1af8548bb)
+test result: ok. 6 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/claim_atomic.rs (sasoo/backend-rust/target/debug/deps/claim_atomic-4d37544920c8824a)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/claim_spawn.rs (sasoo/backend-rust/target/debug/deps/claim_spawn-e6abb45bb78d1b79)
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+     Running tests/cli_contract.rs (sasoo/backend-rust/target/debug/deps/cli_contract-f2a6ada07aab14dd)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/completion.rs (sasoo/backend-rust/target/debug/deps/completion-6c7e3e96d66b7d05)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/coordinate_contract.rs (sasoo/backend-rust/target/debug/deps/coordinate_contract-ae2cc6511f5a688f)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/credentials_compat.rs (sasoo/backend-rust/target/debug/deps/credentials_compat-ca4f54470c392145)
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+     Running tests/document_context.rs (sasoo/backend-rust/target/debug/deps/document_context-80440560eadc74a1)
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.47s
+     Running tests/document_contract.rs (sasoo/backend-rust/target/debug/deps/document_contract-8bccf0b54d8ff6ea)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/figure_explain.rs (sasoo/backend-rust/target/debug/deps/figure_explain-711c849a4114dc86)
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.42s
+     Running tests/files_contract.rs (sasoo/backend-rust/target/debug/deps/files_contract-191457abfc2b73f5)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/full_replay.rs (sasoo/backend-rust/target/debug/deps/full_replay-9654748582bb4f77)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+     Running tests/http_shell.rs (sasoo/backend-rust/target/debug/deps/http_shell-e0871c1bf1e2ffb4)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/ledger.rs (sasoo/backend-rust/target/debug/deps/ledger-ec8a82d8e21b6bdb)
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.40s
+     Running tests/legacy_context.rs (sasoo/backend-rust/target/debug/deps/legacy_context-5d4975cd84dbf969)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+     Running tests/legacy_paths.rs (sasoo/backend-rust/target/debug/deps/legacy_paths-4385ed0c1a2eb383)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/legacy_storage.rs (sasoo/backend-rust/target/debug/deps/legacy_storage-d57913b2dbae9a44)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/library_http.rs (sasoo/backend-rust/target/debug/deps/library_http-1cb0a2a81a801886)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/m1_boundary_contract.rs (sasoo/backend-rust/target/debug/deps/m1_boundary_contract-715ac000e67edfd5)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/migration_compat.rs (sasoo/backend-rust/target/debug/deps/migration_compat-b7417fd4de06ec2d)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+     Running tests/papers_contract.rs (sasoo/backend-rust/target/debug/deps/papers_contract-3552443345db5cff)
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+     Running tests/papers_http.rs (sasoo/backend-rust/target/debug/deps/papers_http-d155c552d4e18c81)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.52s
+     Running tests/pdf_candidate_http.rs (sasoo/backend-rust/target/debug/deps/pdf_candidate_http-a714de1cdb2015f8)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.55s
+     Running tests/pdf_evaluation_contract.rs (sasoo/backend-rust/target/debug/deps/pdf_evaluation_contract-d61ce5da2e5facfc)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/pdf_native.rs (sasoo/backend-rust/target/debug/deps/pdf_native-f16d536705e6aa2a)
+test two_column_superscript_keeps_visual_line_order ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/pdf_process.rs (sasoo/backend-rust/target/debug/deps/pdf_process-78b300bd8c31c795)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.13s
+     Running tests/pdf_resources.rs (sasoo/backend-rust/target/debug/deps/pdf_resources-736b0c14ad352035)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+     Running tests/pipeline.rs (sasoo/backend-rust/target/debug/deps/pipeline-70f78ab7d676316d)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/pipeline_publication.rs (sasoo/backend-rust/target/debug/deps/pipeline_publication-df8076747bd8cc0d)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/pricing_contract.rs (sasoo/backend-rust/target/debug/deps/pricing_contract-9d7bbba4813af7ee)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/provider_local_http.rs (sasoo/backend-rust/target/debug/deps/provider_local_http-d876a76b7b6592aa)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/provider_wire.rs (sasoo/backend-rust/target/debug/deps/provider_wire-734ba9a25f1ff09d)
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/publish_fencing.rs (sasoo/backend-rust/target/debug/deps/publish_fencing-7a9b3cce14d5846a)
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.13s
+     Running tests/settings_contract.rs (sasoo/backend-rust/target/debug/deps/settings_contract-6ae105e14c5bd76f)
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/stage_citation.rs (sasoo/backend-rust/target/debug/deps/stage_citation-2ad56849ce4c32a8)
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+     Running tests/stage_deep_dive.rs (sasoo/backend-rust/target/debug/deps/stage_deep_dive-cdeff408ea8d13fb)
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+     Running tests/stage_helpers.rs (sasoo/backend-rust/target/debug/deps/stage_helpers-07608423d0c7da76)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/stage_recipe.rs (sasoo/backend-rust/target/debug/deps/stage_recipe-53f81909ddf3cb3e)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/stage_screening.rs (sasoo/backend-rust/target/debug/deps/stage_screening-36a36b114a2cb94e)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/stage_synthesis.rs (sasoo/backend-rust/target/debug/deps/stage_synthesis-0a6281c6cf23cb8c)
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+     Running tests/stage_visual.rs (sasoo/backend-rust/target/debug/deps/stage_visual-2b429ef01b299d49)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/synthetic_server_binary.rs (sasoo/backend-rust/target/debug/deps/synthetic_server_binary-5e24b02697d9a24c)
+test result: ok. 15 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 4.37s
+     Running tests/upload_contract.rs (sasoo/backend-rust/target/debug/deps/upload_contract-e2931c7ff1e49504)
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.36s
+     Running tests/validation_input.rs (sasoo/backend-rust/target/debug/deps/validation_input-f45ec639361496da)
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+   Doc-tests sasoo_backend
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

@@ -3,8 +3,15 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { readFileSync, readdirSync } from 'node:fs';
 
-const BACKEND_PORT = 8000;
-const BACKEND_TARGET = `http://localhost:${BACKEND_PORT}`;
+const rustProxy = process.env.SASOO_DEV_BACKEND === 'rust-synthetic'
+  || (process.env.SASOO_DEV_BACKEND === 'rust' && process.env.SASOO_RUST_DEV_PORT !== undefined);
+const BACKEND_PORT = rustProxy
+  ? Number(process.env.SASOO_RUST_DEV_PORT)
+  : 8000;
+if (!Number.isInteger(BACKEND_PORT) || BACKEND_PORT < 1 || BACKEND_PORT > 65535) {
+  throw new Error('Rust development requires a valid SASOO_RUST_DEV_PORT');
+}
+const BACKEND_TARGET = `http://127.0.0.1:${BACKEND_PORT}`;
 
 function patchPdfViewerCss() {
   return {
@@ -82,7 +89,7 @@ export default defineConfig({
         secure: false,
       },
       '/ws': {
-        target: `ws://localhost:${BACKEND_PORT}`,
+        target: `ws://127.0.0.1:${BACKEND_PORT}`,
         ws: true,
         changeOrigin: true,
       },
@@ -144,7 +151,7 @@ export default defineConfig({
     },
   },
   optimizeDeps: {
-    include: ['react', 'react-dom', 'react-router-dom', 'lucide-react'],
+    include: ['react', 'react-dom', 'react-router', 'lucide-react'],
   },
   base: './',
 });

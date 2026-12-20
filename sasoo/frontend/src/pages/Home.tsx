@@ -1,3 +1,4 @@
+import { monthChangePercent } from '@/lib/costSummary';
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { getPapers, getCostSummary, type Paper } from '@/lib/api';
@@ -18,17 +19,11 @@ function todayLabel(): string {
 }
 
 interface CostTileData {
-  costUsd: number;
+  costUsd: number | null;
   unknownCount: number;
   papersAnalyzed: number;
   // 지난달 비용이 있을 때만 채워지는 부호 포함 증감률 문자열 (예: "+12%", "-8%")
   delta: string | null;
-}
-
-function prevMonthKey(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  if (!y || !m) return '';
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
 export default function Home() {
@@ -76,16 +71,10 @@ export default function Home() {
       .then((data) => {
         if (cancelled) return;
         const current = data.current_month;
-        const prev = data.monthly_costs?.find(
-          (mc) => mc.month === prevMonthKey(current?.month ?? '')
-        );
-        let delta: string | null = null;
-        if (current && prev && prev.total_usd > 0) {
-          const pct = ((current.cost_usd - prev.total_usd) / prev.total_usd) * 100;
-          delta = `${pct >= 0 ? '+' : '-'}${Math.abs(pct).toFixed(0)}%`;
-        }
+        const pct = monthChangePercent(data);
+        const delta = pct === null ? null : `${pct >= 0 ? '+' : '-'}${Math.abs(pct).toFixed(0)}%`;
         setCost({
-          costUsd: current?.cost_usd ?? 0,
+          costUsd: current?.cost_usd ?? null,
           unknownCount: current?.unknown_cost_count ?? 0,
           papersAnalyzed: current?.papers_analyzed ?? 0,
           delta,
@@ -114,7 +103,7 @@ export default function Home() {
         ]
           .filter(Boolean)
           .join(' · ')
-      : S.home.costEmptyMeta
+      : cost.unknownCount > 0 ? `사용량 확인 필요: ${cost.unknownCount}건` : S.home.costEmptyMeta
     : null;
 
   return (
@@ -183,7 +172,7 @@ export default function Home() {
                   {S.home.costTitle}
                 </div>
                 <div className="mt-2 font-mono text-[1.7rem] leading-none tracking-apple-body text-fg tabular-nums">
-                  ${cost.costUsd.toFixed(2)}
+                  {cost.unknownCount > 0 || cost.costUsd === null ? 'Unknown' : `$${cost.costUsd.toFixed(2)}`}
                 </div>
                 {costMetaLine && (
                   <p className="mt-2 text-sm leading-5 text-fg-muted">{costMetaLine}</p>

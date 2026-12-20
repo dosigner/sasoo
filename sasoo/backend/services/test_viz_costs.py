@@ -1,7 +1,7 @@
 """Visualization spend: every paid request once, unknown usage kept as unknown.
 
 Expected USD values are computed here from token counts and the published rates
-(gpt-6-luna $0.10 in / $0.50 out per 1M; gpt-image-2.5 text in $5, image out $30
+(gpt-6-luna $0.10 in / $0.50 out per 1M; gpt-image-2.6 text in $5, image out $30
 per 1M), not from the pricing helpers under test.
 """
 
@@ -25,6 +25,19 @@ HTML = 3000 * LUNA_IN + 1000 * LUNA_OUT          # 0.0008
 RENDER = (500 * 5.0 + 4000 * 30.0) / 1e6         # 0.1225
 RENDER_USAGE = {"input_tokens": 500, "output_tokens": 4000,
                 "input_tokens_details": {"text_tokens": 500, "image_tokens": 0}}
+
+
+def test_duplicate_request_id_has_one_cost_in_checkpoint_and_restored_ledger():
+    from services.analysis_execution import _viz_cost_totals
+    from services.pricing import ledger_entries
+
+    request = {"id": "request-1", "model": "model", "cost_usd": 0.25}
+    items = [{"requests": [request]}]
+    payload = {"items": items, "prior_requests": [request], "cost_unknown_count": 0}
+    assert _viz_cost_totals(items, [request]) == (0.25, 0)
+    assert ledger_entries({"phase": "visualization", "result": json.dumps(payload)}) == [("model", 0.25, "")]
+    conflict = {**request, "cost_usd": 0.5}
+    assert _viz_cost_totals(items, [conflict]) == (0.0, 1)
 
 
 def _reply(text=None, tokens_in=1000, tokens_out=200):
@@ -54,7 +67,7 @@ class PipelineCostTests(PipelineCase):
         self.assertAlmostEqual(items[2]["cost_usd"], MERMAID, places=10)
         self.assertAlmostEqual(items[3]["cost_usd"], HTML, places=10)
         self.assertEqual([r["kind"] for r in items[1]["requests"]], ["describe", "render"])
-        self.assertEqual(items[1]["requests"][1]["model"], "gpt-image-2.5-flare")
+        self.assertEqual(items[1]["requests"][1]["model"], "gpt-image-2.6-flare")
         cost, payload = await self.row()
         self.assertAlmostEqual(cost, MERMAID + DESCRIBE + RENDER + HTML, places=10)
         self.assertEqual((payload["cost_unknown_count"], payload["cost_incomplete"]), (0, False))

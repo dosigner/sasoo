@@ -1,0 +1,330 @@
+
+> sasoo-frontend@1.3.0 lint /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend
+> eslint . --report-unused-disable-directives --max-warnings 0
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend[39m
+
+ [32m✓[39m src/lib/api.figureStream.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 86[2mms[22m[39m
+ [32m✓[39m src/hooks/useDiscussion.dom.test.tsx [2m([22m[2m8 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/components/HtmlVisualization.dom.test.tsx [2m([22m[2m4 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+ [32m✓[39m src/components/AnalysisRuntimeDetails.dom.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+ [32m✓[39m src/components/ReadingCodeBlock.dom.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[32m 54[2mms[22m[39m
+ [32m✓[39m src/lib/vizExport.dom.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 43[2mms[22m[39m
+ [32m✓[39m src/hooks/useAnalysis.rust.dom.test.tsx [2m([22m[2m9 tests[22m[2m)[22m[32m 29[2mms[22m[39m
+ [32m✓[39m src/components/ui/Modal.dom.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 116[2mms[22m[39m
+ [32m✓[39m src/components/ChatPanel.reading.dom.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 56[2mms[22m[39m
+ [32m✓[39m src/components/ReportExport.dom.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+[90mstderr[2m | src/hooks/requestEfficiency.test.js[2m > [22m[2mclears a failed status load after a successful read-only refresh
+[22m[39m[analysis] load error: offline
+
+[90mstderr[2m | src/hooks/requestEfficiency.test.js[2m > [22m[2mretries failed results at the next poll
+[22m[39m[useAnalysis] Failed to fetch results: Error: offline
+    at [90m/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39msrc/hooks/requestEfficiency.test.js:122:48
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:302:11
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:1903:26
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel [90m(file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2323:10[90m)[39m
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout [90m(file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2272:10[90m)[39m
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2956:64
+
+[90mstderr[2m | src/hooks/requestEfficiency.test.js[2m > [22m[2mdoes not generate a legacy diagram when saved visualizations are failed
+[22m[39m[useAnalysis] Failed to fetch visualizations: Error: offline
+    at [90m/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39msrc/hooks/requestEfficiency.test.js:148:67
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2027:60
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:302:11
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:1903:26
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel [90m(file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2323:10[90m)[39m
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout [90m(file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2272:10[90m)[39m
+
+[90mstderr[2m | src/hooks/requestEfficiency.test.js[2m > [22m[2mretries a failed final result before stopping polling
+[22m[39m[useAnalysis] Failed to fetch results: Error: offline
+    at [90m/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39msrc/hooks/requestEfficiency.test.js:193:48
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:302:11
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:1903:26
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2326:20
+    at new Promise (<anonymous>)
+    at runWithCancel [90m(file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2323:10[90m)[39m
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2305:20
+    at new Promise (<anonymous>)
+    at runWithTimeout [90m(file:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2272:10[90m)[39m
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:2956:64
+
+[90mstderr[2m | src/hooks/requestEfficiency.test.js[2m > [22m[2mclears aggregate statistics on a failed list refresh
+[22m[39m[papers] load error: offline
+
+[90mstderr[2m | src/hooks/requestEfficiency.test.js[2m > [22m[2mretries a failed manual result refresh on a completed paper
+[22m[39m[useAnalysis] Failed to fetch results: Error: offline
+    at [90m/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39msrc/hooks/requestEfficiency.test.js:255:48
+    at [90mfile:///Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend/[39mnode_modules/[4m@vitest/runner[24m/dist/chunk-artifact.js:1903:20
+
+ [32m✓[39m src/hooks/requestEfficiency.test.js [2m([22m[2m20 tests[22m[2m)[22m[32m 31[2mms[22m[39m
+ [32m✓[39m src/lib/reportExport.dom.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 40[2mms[22m[39m
+ [32m✓[39m src/components/settings/SaveBar.dom.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 119[2mms[22m[39m
+ [32m✓[39m src/lib/tokenBuffer.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/lib/rehypeHeadingIds.pipeline.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m src/components/Markdown.reading.dom.test.tsx [2m([22m[2m13 tests[22m[2m)[22m[32m 183[2mms[22m[39m
+[90mstderr[2m | src/lib/evidence.test.ts[2m > [22m[2mattachEvidence — label 불일치는 fail closed[2m > [22m[2mlabel이 다르면 앵커를 숨긴다 (엉뚱한 근거보다 근거 없음이 정직하다)
+[22m[39m[evidence] anchor label mismatch — hiding anchor { index: [33m0[39m, expected: [32m'laser_power'[39m, got: [32m'wavelength'[39m }
+
+[90mstderr[2m | src/lib/evidence.test.ts[2m > [22m[2msummarizeAnchoredEvidence / evidenceSummaryTone — 배지는 화면 실제 결과로 센다 (I-2)[2m > [22m[2mfail-closed로 숨겨진 앵커는 미검증으로 잡히고 total에는 남는다
+[22m[39m[evidence] anchor label mismatch — hiding anchor { index: [33m0[39m, expected: [32m'laser_power'[39m, got: [32m'wavelength'[39m }
+
+ [32m✓[39m src/lib/evidence.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/lib/summaryContent.test.ts [2m([22m[2m43 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/components/AnalysisPanel.review.dom.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 118[2mms[22m[39m
+ [32m✓[39m src/components/synthesis/EquationChain.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/lib/workbenchSummaries.test.ts [2m([22m[2m39 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/lib/citations.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+[90mstderr[2m | src/lib/recipeCsv.test.ts[2m > [22m[2mgenerateCsvFromRecipe — 메타 행[2m > [22m[2m라벨 불일치로 숨겨진 앵커는 분자에서 빠진다
+[22m[39m[evidence] anchor label mismatch — hiding anchor { index: [33m0[39m, expected: [32m'temp'[39m, got: [32m'엉뚱한이름'[39m }
+
+ [32m✓[39m src/lib/recipeCsv.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+[90mstderr[2m | src/pages/LoadStates.dom.test.tsx[2m > [22m[2mkeeps Profile defaults from becoming editable after its initial load fails
+[22m[39m[profile] load error: offline
+
+[90mstderr[2m | src/pages/LoadStates.dom.test.tsx[2m > [22m[2mkeeps Settings defaults from becoming editable after its initial load fails
+[22m[39m[settings] load error: offline
+
+ [32m✓[39m src/pages/LoadStates.dom.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[32m 157[2mms[22m[39m
+ [32m✓[39m src/lib/pdfHighlight.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/pendingDelete.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/terminology.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/components/Terminology.dom.test.tsx [2m([22m[2m7 tests[22m[2m)[22m[33m 315[2mms[22m[39m
+ [32m✓[39m src/components/DeepDiveSummary.dom.test.tsx [2m([22m[2m11 tests[22m[2m)[22m[33m 482[2mms[22m[39m
+ [32m✓[39m src/lib/readingGuide.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/lib/mdOutline.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/rehypeHeadingIds.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/hooks/useAnalysis.noGeneration.dom.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m src/lib/download.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/lib/synthesisBlocks.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/components/synthesis/SummaryBlock.dom.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m src/components/VisualizationActions.dom.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m src/lib/analysisRuntime.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/lib/svgSize.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/components/synthesis/DiagramLightbox.dom.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m src/lib/mathDelimiters.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/components/CostDashboard.dom.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+ [32m✓[39m src/components/RecipeCard.steps.dom.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 17[2mms[22m[39m
+ [32m✓[39m src/lib/josa.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/coverflow.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/selectionExplain.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/artifactState.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m src/lib/guideCache.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 1[2mms[22m[39m
+ [32m✓[39m src/components/synthesis/blocks.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 1[2mms[22m[39m
+ [32m✓[39m src/components/AnalysisPanel.reading.dom.test.tsx [2m([22m[2m25 tests[22m[2m)[22m[33m 886[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m50 passed[39m[22m[90m (50)[39m
+[2m      Tests [22m [1m[32m431 passed[39m[22m[90m (431)[39m
+[2m   Start at [22m 21:44:21
+[2m   Duration [22m 2.01s[2m (transform 2.36s, setup 0ms, import 6.88s, tests 3.16s, environment 8.94s)[22m
+
+
+> sasoo-frontend@1.3.0 build /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/frontend
+> tsc -b && vite build
+
+vite v8.2.1 building client environment for production...
+[2Ktransforming...✓ 5004 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/pdfjs-wasm/LICENSE_PDFJS_JBIG2                       0.55 kB
+dist/pdfjs-wasm/LICENSE_QCMS                              1.12 kB
+dist/pdfjs-wasm/LICENSE_PDFJS_OPENJPEG                    1.28 kB
+dist/pdfjs-wasm/LICENSE_PDFJS_QCMS                        1.28 kB
+dist/pdfjs-wasm/LICENSE_OPENJPEG                          2.11 kB
+dist/index.html                                           2.88 kB │ gzip:   1.14 kB
+dist/assets/KaTeX_Size3-Regular-CTq5MqoE.woff             4.42 kB
+dist/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2            4.92 kB
+dist/assets/KaTeX_Size2-Regular-Dy4dx90m.woff2            5.20 kB
+dist/assets/cursor-editorTextHighlight-kG3uUOwL.svg       5.40 kB │ gzip:   2.20 kB
+dist/assets/KaTeX_Size1-Regular-mCD8mA8B.woff2            5.46 kB
+dist/assets/KaTeX_Size4-Regular-BF-4gkZK.woff             5.98 kB
+dist/assets/KaTeX_Size2-Regular-oD1tc_U0.woff             6.18 kB
+dist/pdfjs-wasm/quickjs-eval.js                           6.23 kB
+dist/assets/KaTeX_Size1-Regular-C195tn64.woff             6.49 kB
+dist/assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2      6.90 kB
+dist/assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2         6.91 kB
+dist/assets/KaTeX_Size3-Regular-DgpXs0kz.ttf              7.58 kB
+dist/assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff       7.65 kB
+dist/assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff          7.71 kB
+dist/assets/KaTeX_Script-Regular-D3wIWfF6.woff2           9.64 kB
+dist/assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2       10.34 kB
+dist/assets/KaTeX_Size4-Regular-DWFBv043.ttf             10.36 kB
+dist/assets/KaTeX_Script-Regular-D5yQViql.woff           10.58 kB
+dist/assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2         11.31 kB
+dist/assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2            11.34 kB
+dist/assets/KaTeX_Size2-Regular-B7gKUWhC.ttf             11.50 kB
+dist/assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2        12.02 kB
+dist/assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2          12.21 kB
+dist/assets/KaTeX_Size1-Regular-Dbsnue_I.ttf             12.22 kB
+dist/assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff        12.31 kB
+dist/assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf       12.34 kB
+dist/assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf          12.36 kB
+dist/pdfjs-wasm/LICENSE_JBIG2                            12.86 kB
+dist/assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff          13.20 kB
+dist/assets/KaTeX_Fraktur-Bold-BsDP51OF.woff             13.29 kB
+dist/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2      13.56 kB
+dist/assets/KaTeX_SansSerif-Italic-DN2j7dab.woff         14.11 kB
+dist/assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff           14.40 kB
+dist/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff       16.02 kB
+dist/assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2         16.40 kB
+dist/assets/KaTeX_Math-Italic-t53AETM-.woff2             16.44 kB
+dist/assets/KaTeX_Script-Regular-C5JkGWo-.ttf            16.64 kB
+dist/assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2         16.78 kB
+dist/assets/KaTeX_Main-Italic-NWA7e6Wa.woff2             16.98 kB
+dist/assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff          18.66 kB
+dist/assets/KaTeX_Math-Italic-DA0__PXp.woff              18.74 kB
+dist/assets/KaTeX_Main-BoldItalic-SpSLRI95.woff          19.41 kB
+dist/assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf         19.43 kB
+dist/assets/KaTeX_Fraktur-Regular-CB_wures.ttf           19.57 kB
+dist/assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf              19.58 kB
+dist/assets/KaTeX_Main-Italic-BMLOBm91.woff              19.67 kB
+dist/assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf          22.36 kB
+dist/assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf            24.50 kB
+dist/assets/KaTeX_Main-Bold-Cx986IdX.woff2               25.32 kB
+dist/assets/KaTeX_Main-Regular-B22Nviop.woff2            26.27 kB
+dist/assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf        27.55 kB
+dist/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2             28.07 kB
+dist/assets/KaTeX_Main-Bold-Jm3AIy58.woff                29.91 kB
+dist/assets/KaTeX_Main-Regular-Dr94JaBh.woff             30.77 kB
+dist/assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf           31.19 kB
+dist/assets/KaTeX_Math-Italic-flOr_0UB.ttf               31.30 kB
+dist/assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf           32.96 kB
+dist/assets/KaTeX_AMS-Regular-DMm9YOAa.woff              33.51 kB
+dist/assets/KaTeX_Main-Italic-3WenGoN9.ttf               33.58 kB
+dist/assets/KaTeX_Main-Bold-waoOVXN0.ttf                 51.33 kB
+dist/assets/KaTeX_Main-Regular-ypZvNtVU.ttf              53.58 kB
+dist/assets/KaTeX_AMS-Regular-DRggAlZN.ttf               63.63 kB
+dist/.vite/manifest.json                                 68.30 kB │ gzip:   6.79 kB
+dist/pdfjs-wasm/qcms_bg.wasm                             96.58 kB │ gzip:  36.09 kB
+dist/pdfjs-wasm/jbig2.wasm                              104.85 kB │ gzip:  40.89 kB
+dist/pdfjs-wasm/jbig2_nowasm_fallback.js                145.70 kB
+dist/pdfjs-wasm/openjpeg.wasm                           252.03 kB │ gzip:  83.79 kB
+dist/pdfjs-wasm/openjpeg_nowasm_fallback.js             451.59 kB
+dist/pdfjs-wasm/quickjs-eval.wasm                       469.10 kB │ gzip: 220.69 kB
+dist/assets/pdf.worker.min-CHFwMXne.mjs               1,262.39 kB
+dist/assets/markdown-CUAWePv0.css                        29.38 kB │ gzip:   7.93 kB
+dist/assets/index-BhTaypJx.css                          157.35 kB │ gzip:  21.75 kB
+dist/assets/pdf-C6ybvj2H.css                            229.62 kB │ gzip:  41.05 kB
+dist/assets/pie-RZYD4A2V-v_zeS0vR.js                      0.12 kB │ gzip:   0.13 kB
+dist/assets/info-DKCQHKI2-BHb6Wbor.js                     0.12 kB │ gzip:   0.13 kB
+dist/assets/radar-I7S5WNFK-DMkXsK2G.js                    0.12 kB │ gzip:   0.13 kB
+dist/assets/packet-7NZHBO7P-Bf7qYbG6.js                   0.12 kB │ gzip:   0.13 kB
+dist/assets/cynefin-VYW2F7L2-BJ2NSuHT.js                  0.12 kB │ gzip:   0.13 kB
+dist/assets/treemap-6X3UGDF4-DFPaP7-L.js                  0.12 kB │ gzip:   0.13 kB
+dist/assets/wardley-OPB4EBWU-DK0o0ol6.js                  0.12 kB │ gzip:   0.13 kB
+dist/assets/gitGraph-TEB2WS4Q-gEHOdcuA.js                 0.12 kB │ gzip:   0.13 kB
+dist/assets/railroad-3IZDKUUU-x2t8GyjN.js                 0.12 kB │ gzip:   0.13 kB
+dist/assets/treeView-QDETBFTQ-Bh1vy29o.js                 0.12 kB │ gzip:   0.13 kB
+dist/assets/railroad-peg-LSFZ7HO6-5goL4k_O.js             0.13 kB │ gzip:   0.13 kB
+dist/assets/architecture-TIHT7OUA-LjMnAyQt.js             0.13 kB │ gzip:   0.13 kB
+dist/assets/railroad-abnf-AHOZXSZD-DQbLROe0.js            0.13 kB │ gzip:   0.13 kB
+dist/assets/railroad-ebnf-EBAXGLYW-zd8mxdY-.js            0.13 kB │ gzip:   0.13 kB
+dist/assets/eventmodeling-45OFAUF4-BFyzZCX3.js            0.13 kB │ gzip:   0.13 kB
+dist/assets/array-BifhSqXX.js                             0.15 kB │ gzip:   0.15 kB │ map:     0.52 kB
+dist/assets/channel-S8AsgV-w.js                           0.15 kB │ gzip:   0.16 kB │ map:     0.49 kB
+dist/assets/init-C-OQMol4.js                              0.18 kB │ gzip:   0.16 kB │ map:     1.00 kB
+dist/assets/chunk-Y2CYZVJY-DsF7k-Jl.js                    0.20 kB │ gzip:   0.19 kB │ map:     0.69 kB
+dist/assets/chunk-2Q5K7J3B-C1jixKkw.js                    0.24 kB │ gzip:   0.21 kB │ map:     0.79 kB
+dist/assets/chunk-JWPE2WC7-DVXcaiue.js                    0.27 kB │ gzip:   0.21 kB │ map:     0.79 kB
+dist/assets/chunk-XXDRQBXY-CIgV7LdT.js                    0.35 kB │ gzip:   0.28 kB │ map:     0.99 kB
+dist/assets/chunk-5VM5RSS4-ZNzvKenW.js                    0.41 kB │ gzip:   0.31 kB │ map:     0.73 kB
+dist/assets/linear-CNEal4Ob.js                            0.54 kB │ gzip:   0.29 kB │ map:     1.53 kB
+dist/assets/flowDiagram-UKHOOZJN-0EdmGb_O.js              0.58 kB │ gzip:   0.32 kB
+dist/assets/chunk-KBJHAD2P-BvQKvCxF.js                    0.63 kB │ gzip:   0.45 kB │ map:     2.04 kB
+dist/assets/infoDiagram-6WML65LV-DvMxA5ZD.js              0.72 kB │ gzip:   0.47 kB │ map:     2.07 kB
+dist/assets/classDiagram-JCYQIIEL-CX1vKbUV.js             0.85 kB │ gzip:   0.49 kB │ map:     1.51 kB
+dist/assets/classDiagram-v2-OCEON4UE-CX1vKbUV.js          0.85 kB │ gzip:   0.50 kB │ map:     1.52 kB
+dist/assets/stateDiagram-v2-UEYNNEHI-C3mhXA8S.js          0.85 kB │ gzip:   0.50 kB │ map:     1.50 kB
+dist/assets/swimlanesDiagram-ULZ7WXOC-2lpWiaKh.js         0.91 kB │ gzip:   0.53 kB │ map:     1.51 kB
+dist/assets/sizeCapture-X5ZJPWSS-B0uUizjq.js              0.93 kB │ gzip:   0.56 kB │ map:     3.04 kB
+dist/assets/line-B1V1eGh1.js                              0.97 kB │ gzip:   0.49 kB │ map:     3.42 kB
+dist/assets/chunk-UBXNYLIW-CtahS0IE.js                    1.02 kB │ gzip:   0.63 kB │ map:     3.30 kB
+dist/assets/rolldown-runtime-Dd_uD5pT.js                  1.10 kB │ gzip:   0.62 kB
+dist/assets/ordinal-BDEzSJ7C.js                           1.21 kB │ gzip:   0.61 kB │ map:     4.73 kB
+dist/assets/LevelSlider-DTtVl-D3.js                       1.36 kB │ gzip:   0.70 kB │ map:     3.62 kB
+dist/assets/railroadDiagram-AXF67PYL-CkmSmI-I.js          1.74 kB │ gzip:   0.83 kB │ map:     4.75 kB
+dist/assets/chunk-W5SLKNZC-Dpr3SVug.js                    1.90 kB │ gzip:   0.95 kB │ map:     6.09 kB
+dist/assets/abnfDiagram-N423BO3Z-B_IOSE2A.js              1.92 kB │ gzip:   0.95 kB │ map:     5.73 kB
+dist/assets/chunk-2GRJ4B5K-CARJLrOg.js                    2.05 kB │ gzip:   0.95 kB │ map:     6.53 kB
+dist/assets/reportExport-JBrcfJ4K.js                      2.06 kB │ gzip:   0.99 kB │ map:     3.34 kB
+dist/assets/pegDiagram-VL7TDLO6-cBJZscEW.js               2.08 kB │ gzip:   0.99 kB │ map:     6.09 kB
+dist/assets/ebnfDiagram-BXEA7PRR-12bx1kLi.js              2.14 kB │ gzip:   0.95 kB │ map:     6.24 kB
+dist/assets/chunk-7BUUIJ7U-Bb538aSH.js                    2.15 kB │ gzip:   0.87 kB │ map:    10.47 kB
+dist/assets/dist-B_J_HbC0.js                              2.21 kB │ gzip:   1.01 kB │ map:     6.70 kB
+dist/assets/path-fybaL0A-.js                              2.32 kB │ gzip:   1.02 kB │ map:     8.96 kB
+dist/assets/arc-DgcGdgmL.js                               3.51 kB │ gzip:   1.50 kB │ map:    15.26 kB
+dist/assets/SettingPrimitives-CT1WaNIy.js                 4.11 kB │ gzip:   1.58 kB │ map:    10.86 kB
+dist/assets/diagram-LBJQPF4R-ag2pTESQ.js                  4.34 kB │ gzip:   1.90 kB │ map:    12.34 kB
+dist/assets/defaultLocale-BFoDCU3G.js                     4.68 kB │ gzip:   2.16 kB │ map:    20.77 kB
+dist/assets/map-BaFkSB1l.js                               5.07 kB │ gzip:   2.08 kB │ map:    35.58 kB
+dist/assets/linear-B-W6Qe2x.js                            5.56 kB │ gzip:   2.29 kB │ map:    25.10 kB
+dist/assets/chunk-4I5QYGJK-DWIx9cB9.js                    5.89 kB │ gzip:   2.73 kB │ map:    25.28 kB
+dist/assets/diagram-UB23O5K3-DHNR1jpz.js                  6.13 kB │ gzip:   2.62 kB │ map:    19.42 kB
+dist/assets/pieDiagram-7S7Q4E2Y-Dra99Waf.js               6.30 kB │ gzip:   2.67 kB │ map:    20.97 kB
+dist/assets/chunk-RYQCIY6F-By3PPUEm.js                    7.08 kB │ gzip:   2.73 kB │ map:    31.20 kB
+dist/assets/Profile-pfpTCeUc.js                           7.47 kB │ gzip:   2.75 kB │ map:    26.33 kB
+dist/assets/diagram-7IWD3JNH-AywPmVWX.js                  8.38 kB │ gzip:   3.75 kB │ map:    26.72 kB
+dist/assets/chunk-X3CZISLH-Br3jjueW.js                    8.82 kB │ gzip:   3.69 kB │ map:    22.23 kB
+dist/assets/dagre-VZM6K2ZE-CF_EnEsw.js                    8.87 kB │ gzip:   3.47 kB │ map:    30.75 kB
+dist/assets/cynefinDiagram-MW4NZA55-D87ISZDH.js          10.01 kB │ gzip:   3.56 kB │ map:    31.89 kB
+dist/assets/stateDiagram-OKZ733FA-iB4pnGcp.js            10.73 kB │ gzip:   3.79 kB │ map:    34.60 kB
+dist/assets/diagram-B4RE2ZJO-DBrpW-B8.js                 10.75 kB │ gzip:   4.19 kB │ map:    35.25 kB
+dist/assets/chunk-6Q2QTUOP-Bco9nOKL.js                   15.71 kB │ gzip:   4.41 kB │ map:    49.19 kB
+dist/assets/diagram-Q27KOJAE-LM_1nYY9.js                 15.84 kB │ gzip:   5.60 kB │ map:    57.21 kB
+dist/assets/mermaid-parser.core-DLQu2pF4.js              16.80 kB │ gzip:   3.97 kB │ map:    63.66 kB
+dist/assets/ishikawaDiagram-WSZJBQD7-Bvj_5Nsq.js         17.37 kB │ gzip:   6.58 kB │ map:    58.81 kB
+dist/assets/Home-CUnvPc2-.js                             20.15 kB │ gzip:   6.01 kB │ map:    54.84 kB
+dist/assets/kanban-definition-27J2QSJJ-BA6Mbq9x.js       20.29 kB │ gzip:   7.19 kB │ map:    64.50 kB
+dist/assets/Library-DTyQ1GHP.js                          21.64 kB │ gzip:   6.41 kB │ map:    65.10 kB
+dist/assets/sankeyDiagram-W5VNT64P-B6pefppX.js           22.88 kB │ gzip:   8.32 kB │ map:    82.59 kB
+dist/assets/journeyDiagram-NVQOT4AX-DMM1X0K0.js          23.25 kB │ gzip:   8.22 kB │ map:    75.35 kB
+dist/assets/mindmap-definition-FAOFIHXS-TyCNE61B.js      23.52 kB │ gzip:   8.05 kB │ map:    72.98 kB
+dist/assets/graphlib-DS17s2tU.js                         23.95 kB │ gzip:   8.35 kB │ map:   193.07 kB
+dist/assets/wardleyDiagram-T6FBY63Y-DKx3g10R.js          25.27 kB │ gzip:   6.61 kB │ map:    77.39 kB
+dist/assets/rough.esm-Dy-Kn_BL.js                        27.15 kB │ gzip:   8.89 kB │ map:    72.92 kB
+dist/assets/erDiagram-JOGREHBK-CX41ddti.js               27.19 kB │ gzip:   9.50 kB │ map:    86.49 kB
+dist/assets/Settings-lZK3E2M4.js                         27.29 kB │ gzip:   7.53 kB │ map:    78.56 kB
+dist/assets/gitGraphDiagram-DS77QQ5N-Ck8Gg1Av.js         29.10 kB │ gzip:   8.63 kB │ map:   110.82 kB
+dist/assets/chunk-NSK5VX7P-DPgsmID8.js                   30.38 kB │ gzip:   8.55 kB │ map:   122.55 kB
+dist/assets/timeline-definition-Z64GVDOM-BU_x87ZX.js     30.48 kB │ gzip:  10.02 kB │ map:   101.19 kB
+dist/assets/requirementDiagram-LRYGKXZP-_ZJc8j2u.js      31.07 kB │ gzip:   9.83 kB │ map:    94.84 kB
+dist/assets/dagre-Buvkdvvj.js                            32.10 kB │ gzip:  11.61 kB │ map:   205.75 kB
+dist/assets/quadrantDiagram-CIZ2JOQS-DhKb7vJd.js         33.61 kB │ gzip:   9.82 kB │ map:   105.96 kB
+dist/assets/chunk-7Z6QIM7H-D505cBkz.js                   34.07 kB │ gzip:   7.39 kB │ map:   101.39 kB
+dist/assets/index-Bqpu02WJ.js                            36.48 kB │ gzip:  12.36 kB │ map:   194.45 kB
+dist/assets/src-HxWcSHC9.js                              36.98 kB │ gzip:  12.59 kB │ map:   163.18 kB
+dist/assets/chunk-5RXB4S5H-CnId2Eas.js                   37.77 kB │ gzip:  12.35 kB │ map:   120.01 kB
+dist/assets/vennDiagram-T6HMQDX7-ZxCrNsKx.js             41.25 kB │ gzip:  15.17 kB │ map:   175.63 kB
+dist/assets/xychartDiagram-ELKLHX3M-DHGShtXc.js          41.70 kB │ gzip:  11.79 kB │ map:   132.23 kB
+dist/assets/chunk-WRU74C26-BEvFpDGk.js                   46.91 kB │ gzip:  14.81 kB │ map:   110.48 kB
+dist/assets/chunk-GF5L2VYU-CHWNxZrb.js                   48.87 kB │ gzip:  15.83 kB │ map:   145.73 kB
+dist/assets/chunk-JQJVKLGR-B9X43WHG.js                   60.19 kB │ gzip:  19.60 kB │ map:   182.25 kB
+dist/assets/c4Diagram-5PPSVZJV-DzFiW_HM.js               69.25 kB │ gzip:  19.41 kB │ map:   193.74 kB
+dist/assets/ganttDiagram-PKOTCBZU-DuNHRN3N.js            69.46 kB │ gzip:  22.84 kB │ map:   230.70 kB
+dist/assets/blockDiagram-VBNYF7ZC-BBoNpUln.js            72.81 kB │ gzip:  20.79 kB │ map:   243.36 kB
+dist/assets/cose-bilkent-JH36ORCC-BWMNcuz9.js            81.36 kB │ gzip:  21.62 kB │ map:   289.48 kB
+dist/assets/MermaidRenderer-GDk_n4Od.js                  92.28 kB │ gzip:  31.62 kB │ map:   305.62 kB
+dist/assets/vizExport-C1keG448.js                        98.57 kB │ gzip:  29.91 kB │ map:   222.65 kB
+dist/assets/chunk-QR6OTTB3-DDcyY4_-.js                  101.92 kB │ gzip:  24.91 kB │ map:   373.46 kB
+dist/assets/swimlanes-SLNWSIFB-C6BIMRhb.js              114.17 kB │ gzip:  39.18 kB │ map:   500.47 kB
+dist/assets/sequenceDiagram-SI44F4Z6-cstj37oU.js        115.84 kB │ gzip:  30.66 kB │ map:   333.65 kB
+dist/assets/architectureDiagram-T3A2C74G-BiJUT0Xr.js    149.03 kB │ gzip:  41.22 kB │ map:   564.67 kB
+dist/assets/chunk-I66GZJ75-DCjQKN6E.js                  234.68 kB │ gzip:  37.98 kB │ map:   617.97 kB
+dist/assets/katex-CXMH3UgJ.js                           258.73 kB │ gzip:  77.47 kB │ map:   933.24 kB
+dist/assets/vendor-CUdHru4v.js                          391.28 kB │ gzip: 122.15 kB │ map: 1,672.97 kB
+dist/assets/cytoscape.esm-C2x7inlt.js                   434.97 kB │ gzip: 137.86 kB │ map: 1,709.99 kB
+dist/assets/pdf-D7XWIO1A.js                             595.10 kB │ gzip: 177.50 kB │ map: 1,862.16 kB
+dist/assets/workbench-Ds4Wtpto.js                       596.03 kB │ gzip: 188.19 kB │ map: 2,322.56 kB
+dist/assets/chunk-KEIR6QF5-BICK3FdT.js                  662.14 kB │ gzip: 143.19 kB │ map: 1,952.90 kB
+dist/assets/markdown-4rGFYtP0.js                        859.87 kB │ gzip: 260.17 kB │ map: 3,453.52 kB
+dist/assets/render-X3XFXER2-CioJKMdh.js               1,444.86 kB │ gzip: 448.08 kB │ map: 4,060.40 kB
+
+✓ built in 941ms

@@ -1,0 +1,264 @@
+
+> sasoo@1.3.0 test:unit /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo
+> vitest run
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.11 [39m[90m/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo[39m
+
+ [32m✓[39m frontend/src/lib/synthesisBlocks.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+[90mstdout[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2muses authenticated HTTP shutdown on darwin without sending a process signal
+[22m[39m[PythonManager] Shutdown request sent via HTTP
+
+[90mstdout[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2muses authenticated HTTP shutdown on linux without sending a process signal
+[22m[39m[PythonManager] Shutdown request sent via HTTP
+
+[90mstdout[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2muses authenticated HTTP shutdown on win32 without sending a process signal
+[22m[39m[PythonManager] Shutdown request sent via HTTP
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mwaits for process exit after the final POSIX kill
+[22m[39m[PythonManager] HTTP shutdown request failed; force-kill fallback remains armed connection refused
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mwaits for process exit after the final POSIX kill
+[22m[39m[PythonManager] Graceful shutdown timed out; sending SIGTERM
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mwaits for process exit after the final POSIX kill
+[22m[39m[PythonManager] SIGTERM timed out; sending SIGKILL
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mrejects when the backend never reports exit after the final kill
+[22m[39m[PythonManager] HTTP shutdown request failed; force-kill fallback remains armed connection refused
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mrejects when the backend never reports exit after the final kill
+[22m[39m[PythonManager] Graceful shutdown timed out; sending SIGTERM
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mrejects when the backend never reports exit after the final kill
+[22m[39m[PythonManager] SIGTERM timed out; sending SIGKILL
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mdoes not send SIGTERM when the backend exits at the graceful timeout boundary
+[22m[39m[PythonManager] HTTP shutdown request failed; force-kill fallback remains armed connection refused
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mdoes not send SIGKILL when the backend exits at the terminate timeout boundary
+[22m[39m[PythonManager] HTTP shutdown request failed; force-kill fallback remains armed connection refused
+
+[90mstderr[2m | electron/backend-process-stopper.test.ts[2m > [22m[2mbackend process stopper[2m > [22m[2mdoes not send SIGKILL when the backend exits at the terminate timeout boundary
+[22m[39m[PythonManager] Graceful shutdown timed out; sending SIGTERM
+
+ [32m✓[39m electron/backend-process-stopper.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 17[2mms[22m[39m
+[90mstderr[2m | electron/app-quit-handler.test.ts[2m > [22m[2mgraceful Electron quit[2m > [22m[2mkeeps quit blocked after shutdown fails and retries on the next quit request
+[22m[39m[Main] Backend shutdown failed during app quit backend still running
+
+[90mstderr[2m | electron/app-quit-handler.test.ts[2m > [22m[2mgraceful Electron quit[2m > [22m[2mautomatically retries quit after backend shutdown fails
+[22m[39m[Main] Backend shutdown failed during app quit backend still running
+
+[90mstderr[2m | electron/app-quit-handler.test.ts[2m > [22m[2mgraceful Electron quit[2m > [22m[2mallows app quit after repeated backend shutdown failures
+[22m[39m[Main] Backend shutdown failed during app quit backend still running
+
+[90mstderr[2m | electron/app-quit-handler.test.ts[2m > [22m[2mgraceful Electron quit[2m > [22m[2mallows app quit after repeated backend shutdown failures
+[22m[39m[Main] Backend shutdown failed during app quit backend still running
+
+[90mstderr[2m | electron/app-quit-handler.test.ts[2m > [22m[2mgraceful Electron quit[2m > [22m[2mallows app quit after repeated backend shutdown failures
+[22m[39m[Main] Backend shutdown failed during app quit backend still running
+[Main] Forcing final backend shutdown before app quit
+
+ [32m✓[39m frontend/src/lib/mdOutline.test.ts [2m([22m[2m11 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m electron/app-quit-handler.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/pdfHighlight.test.ts [2m([22m[2m23 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mwaits for authenticated HTTP shutdown on POSIX without sending a signal
+[22m[39m[PythonManager] Stopping FastAPI server...
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mwaits for authenticated HTTP shutdown on POSIX without sending a signal
+[22m[39m[PythonManager] Shutdown request sent via HTTP
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mwaits for authenticated HTTP shutdown on POSIX without sending a signal
+[22m[39m[PythonManager] FastAPI server stopped
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mallows a grace period before SIGTERM and uses SIGKILL only as the last resort
+[22m[39m[PythonManager] Stopping FastAPI server...
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mallows a grace period before SIGTERM and uses SIGKILL only as the last resort
+[22m[39m[PythonManager] HTTP shutdown request failed; force-kill fallback remains armed connection refused
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mallows a grace period before SIGTERM and uses SIGKILL only as the last resort
+[22m[39m[PythonManager] Graceful shutdown timed out; sending SIGTERM
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mallows a grace period before SIGTERM and uses SIGKILL only as the last resort
+[22m[39m[PythonManager] SIGTERM timed out; sending SIGKILL
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mallows a grace period before SIGTERM and uses SIGKILL only as the last resort
+[22m[39m[PythonManager] FastAPI server stopped
+
+ [32m✓[39m frontend/src/lib/pendingDelete.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mignores a stale child exit after a replacement process is installed
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mignores a stale child exit after a replacement process is installed
+[22m[39m[PythonManager] Process exited with code 1, signal null
+
+[90mstderr[2m | frontend/src/lib/evidence.test.ts[2m > [22m[2mattachEvidence — label 불일치는 fail closed[2m > [22m[2mlabel이 다르면 앵커를 숨긴다 (엉뚱한 근거보다 근거 없음이 정직하다)
+[22m[39m[evidence] anchor label mismatch — hiding anchor { index: [33m0[39m, expected: [32m'laser_power'[39m, got: [32m'wavelength'[39m }
+
+ [32m✓[39m frontend/src/lib/summaryContent.test.ts [2m([22m[2m43 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mstops the crashed backend health timer before starting its replacement
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mstops the crashed backend health timer before starting its replacement
+[22m[39m[PythonManager] Process exited with code 1, signal null
+[PythonManager] Restarting in 1000ms...
+
+[90mstderr[2m | frontend/src/lib/evidence.test.ts[2m > [22m[2msummarizeAnchoredEvidence / evidenceSummaryTone — 배지는 화면 실제 결과로 센다 (I-2)[2m > [22m[2mfail-closed로 숨겨진 앵커는 미검증으로 잡히고 total에는 남는다
+[22m[39m[evidence] anchor label mismatch — hiding anchor { index: [33m0[39m, expected: [32m'laser_power'[39m, got: [32m'wavelength'[39m }
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mstops the crashed backend health timer before starting its replacement
+[22m[39m[PythonManager] Crash detected (attempt 1/5)
+
+ [32m✓[39m frontend/src/lib/readingGuide.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m electron/hmac-health-contract.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/evidence.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses a new API token for each backend launch
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses a new API token for each backend launch
+[22m[39m[PythonManager] Process exited with code 0, signal null
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses a new API token for each backend launch
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstdout[2m | electron/hmac-asset-contract.test.ts[2m > [22m[2missues the shared asset proofs from the registered IPC handler
+[22m[39m[Main] Selected backend port 8000
+
+[90mstdout[2m | electron/hmac-asset-contract.test.ts[2m > [22m[2missues the shared asset proofs from the registered IPC handler
+[22m[39m[Main] Python backend started successfully
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses authenticated bounded shutdown after a periodic health failure
+[22m[39m[PythonManager] Stopping FastAPI server...
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses authenticated bounded shutdown after a periodic health failure
+[22m[39m[PythonManager] Health check failed
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses authenticated bounded shutdown after a periodic health failure
+[22m[39m[PythonManager] Shutdown request sent via HTTP
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses authenticated bounded shutdown after a periodic health failure
+[22m[39m[PythonManager] FastAPI server stopped
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses authenticated bounded shutdown after a periodic health failure
+[22m[39m[PythonManager] Restarting in 1000ms...
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2muses authenticated bounded shutdown after a periodic health failure
+[22m[39m[PythonManager] Crash detected (attempt 1/5)
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mresumes health checks when unhealthy backend shutdown fails
+[22m[39m[PythonManager] Unhealthy backend shutdown failed: backend did not exit
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] FastAPI server is ready
+
+ [32m✓[39m electron/hmac-asset-contract.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 45[2mms[22m[39m
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Crash detected (attempt 1/5)
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Process exited with code 1, signal null
+[PythonManager] Restarting in 1000ms...
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Startup timeout exceeded
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Stopping FastAPI server...
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Process exited with code 0, signal null
+[PythonManager] Shutdown request sent via HTTP
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] FastAPI server stopped
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Restarting in 2000ms...
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Restart failed: Error: FastAPI server failed to start within 1000ms
+    at PythonManager.start [90m(/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/[39melectron/python-manager.ts:150:13[90m)[39m
+[90m    at processTicksAndRejections (node:internal/process/task_queues:104:5)[39m
+    at PythonManager.handleCrash [90m(/Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo/[39melectron/python-manager.ts:315:7[90m)[39m
+[PythonManager] Crash detected (attempt 2/5)
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mretries after a crash replacement fails its startup check
+[22m[39m[PythonManager] Successfully restarted after crash
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] Crash detected (attempt 1/1)
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] Process exited with code 1, signal null
+[PythonManager] Restarting in 1000ms...
+
+[90mstderr[2m | frontend/src/lib/recipeCsv.test.ts[2m > [22m[2mgenerateCsvFromRecipe — 메타 행[2m > [22m[2m라벨 불일치로 숨겨진 앵커는 분자에서 빠진다
+[22m[39m[evidence] anchor label mismatch — hiding anchor { index: [33m0[39m, expected: [32m'temp'[39m, got: [32m'엉뚱한이름'[39m }
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] FastAPI server is ready
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] Successfully restarted after crash
+
+[90mstdout[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] Process exited with code 1, signal null
+
+[90mstderr[2m | electron/python-manager.test.ts[2m > [22m[2mPythonManager shutdown[2m > [22m[2mcounts rapid ready-then-crash cycles toward the restart limit
+[22m[39m[PythonManager] Crash detected (attempt 2/1)
+[PythonManager] Max restart attempts exceeded. Giving up.
+
+ [32m✓[39m frontend/src/lib/recipeCsv.test.ts [2m([22m[2m20 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m electron/python-manager.test.ts [2m([22m[2m14 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m frontend/src/components/synthesis/EquationChain.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/api.figureStream.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 69[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/workbenchSummaries.test.ts [2m([22m[2m39 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/rehypeHeadingIds.pipeline.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m electron/log-batcher.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/terminology.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/rehypeHeadingIds.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/citations.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+[90mstdout[2m | electron/backend-process-launcher.test.ts[2m > [22m[2mbackend process launcher[2m > [22m[2mstarts main.py so development uses the authenticated shutdown server
+[22m[39m[PythonManager] Config: {
+  "backendPath": "/tmp/sasoo-backend",
+  "port": 8765,
+  "isDev": true,
+  "pythonPath": "/usr/bin/python3"
+}
+[PythonManager] Backend path: /tmp/sasoo-backend
+[PythonManager] isDev: [33mtrue[39m
+[PythonManager] Bundled backend path: [1mnull[22m
+[PythonManager] Starting FastAPI server on port 8765
+[PythonManager] Python: /usr/bin/python3
+[PythonManager] Backend path: /tmp/sasoo-backend
+
+ [32m✓[39m frontend/src/lib/download.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/guideCache.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 1[2mms[22m[39m
+ [32m✓[39m electron/backend-process-launcher.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/svgSize.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/coverflow.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/josa.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/mathDelimiters.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m electron/stdio-epipe-guard.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 2[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/tokenBuffer.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/analysisRuntime.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/artifactState.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 1[2mms[22m[39m
+ [32m✓[39m frontend/src/lib/selectionExplain.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 1[2mms[22m[39m
+ [32m✓[39m frontend/src/components/synthesis/blocks.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 1[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m34 passed[39m[22m[90m (34)[39m
+[2m      Tests [22m [1m[32m325 passed[39m[22m[90m (325)[39m
+[2m   Start at [22m 21:26:42
+[2m   Duration [22m 548ms[2m (transform 1.24s, setup 0ms, import 1.89s, tests 290ms, environment 1ms)[22m
+
+
+> sasoo@1.3.0 build:electron /Users/dongj/dev/sasoo-rust-m1-execution-20261117/sasoo
+> tsc -p electron/tsconfig.json
+

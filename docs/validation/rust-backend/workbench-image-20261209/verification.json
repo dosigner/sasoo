@@ -1,0 +1,163 @@
+{
+  "before": {
+    "electron_pid": 63864,
+    "rust_pid": 63867,
+    "upload_http": 200,
+    "run_http": 202,
+    "core_status": "completed",
+    "workbench_status": "completed",
+    "state": {
+      "paper_id": 1,
+      "execution_id": "1f9307e2-98f9-447e-a372-46e2abb615ae",
+      "extraction_version": "362cd82c-7f57-430d-b148-a5f4ae792f66",
+      "pdf_sha256": "a806afe94f4bb5af55bc53618575970509de35460dc1ef7178b94938f3a26f53",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/b8696049-7a4a-48db-bc00-2f135d90f634.json",
+          "a8469cbf0876637c397c9cbd44c89cc6d40774f7bf1fb61f29be0310bf36c39f"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/a59e54c0-a1a3-49d4-8411-d11eaee36d32.json",
+          "74d82eed73f70f40453ea4d6d37f21b47572e378582bccc5f6499fa50628a25d"
+        ],
+        [
+          "analysis/recipe",
+          "results/6ec5d9ad-7125-4a06-9274-59b07d951ce4.json",
+          "efa9b2909b54afd0e96053e99992b2b2cf35de86db10dd747ef3d3855a1b556b"
+        ],
+        [
+          "analysis/screening",
+          "results/6aeda51b-e170-49fa-a705-4c83d1eba43e.json",
+          "4a11247c7e9fd4c0c1753533f2c5e040a9cfb3445288398c06755f88d43faaf7"
+        ],
+        [
+          "analysis/synthesis",
+          "results/6f67e752-51a2-4cf4-b827-dba2f6c3cf6f.json",
+          "7b634d96d7fa1c628a3a54d3c9bdfa50964a0fe2abc306bd477958e2337f117e"
+        ],
+        [
+          "analysis/visual",
+          "results/1e29904c-7d19-4ef9-8587-a2d827973425.json",
+          "30cd4f7442e0c61b402ade15eaae890b21321c77b5db1315125f1d1d8ff52b5a"
+        ],
+        [
+          "analysis/visualization",
+          "results/717a1160-98a5-463f-9598-9e64ccfcfd89.json",
+          "e0f435338de9b2c1eba5268c18a1fe16fcafdd502d046719b645bb4aa2c83a2f"
+        ]
+      ],
+      "ledger_rows": 6,
+      "image_requests": 1,
+      "executions": 1,
+      "manifest_sha256": "672c67bd40607041e62b969d03f7b5266170f94345ed9e64440fc87bf6fec913",
+      "paper_status": "completed"
+    },
+    "diagram": {
+      "run_token": "1f9307e2-98f9-447e-a372-46e2abb615ae",
+      "code_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9",
+      "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+      "image_model": "gemini-nano-banana-3",
+      "image_width": 1024,
+      "image_height": 512,
+      "nodes": 3,
+      "edges": 2,
+      "labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "rendered_width": 145.03125,
+      "rendered_height": 240
+    },
+    "console_errors": [],
+    "blocked_hosts": []
+  },
+  "after": {
+    "electron_pid": 64013,
+    "rust_pid": 64016,
+    "state": {
+      "paper_id": 1,
+      "execution_id": "1f9307e2-98f9-447e-a372-46e2abb615ae",
+      "extraction_version": "362cd82c-7f57-430d-b148-a5f4ae792f66",
+      "pdf_sha256": "a806afe94f4bb5af55bc53618575970509de35460dc1ef7178b94938f3a26f53",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/b8696049-7a4a-48db-bc00-2f135d90f634.json",
+          "a8469cbf0876637c397c9cbd44c89cc6d40774f7bf1fb61f29be0310bf36c39f"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/a59e54c0-a1a3-49d4-8411-d11eaee36d32.json",
+          "74d82eed73f70f40453ea4d6d37f21b47572e378582bccc5f6499fa50628a25d"
+        ],
+        [
+          "analysis/recipe",
+          "results/6ec5d9ad-7125-4a06-9274-59b07d951ce4.json",
+          "efa9b2909b54afd0e96053e99992b2b2cf35de86db10dd747ef3d3855a1b556b"
+        ],
+        [
+          "analysis/screening",
+          "results/6aeda51b-e170-49fa-a705-4c83d1eba43e.json",
+          "4a11247c7e9fd4c0c1753533f2c5e040a9cfb3445288398c06755f88d43faaf7"
+        ],
+        [
+          "analysis/synthesis",
+          "results/6f67e752-51a2-4cf4-b827-dba2f6c3cf6f.json",
+          "7b634d96d7fa1c628a3a54d3c9bdfa50964a0fe2abc306bd477958e2337f117e"
+        ],
+        [
+          "analysis/visual",
+          "results/1e29904c-7d19-4ef9-8587-a2d827973425.json",
+          "30cd4f7442e0c61b402ade15eaae890b21321c77b5db1315125f1d1d8ff52b5a"
+        ],
+        [
+          "analysis/visualization",
+          "results/717a1160-98a5-463f-9598-9e64ccfcfd89.json",
+          "e0f435338de9b2c1eba5268c18a1fe16fcafdd502d046719b645bb4aa2c83a2f"
+        ]
+      ],
+      "ledger_rows": 6,
+      "image_requests": 1,
+      "executions": 1,
+      "manifest_sha256": "672c67bd40607041e62b969d03f7b5266170f94345ed9e64440fc87bf6fec913",
+      "paper_status": "completed"
+    },
+    "diagram": {
+      "run_token": "1f9307e2-98f9-447e-a372-46e2abb615ae",
+      "code_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9",
+      "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+      "image_model": "gemini-nano-banana-3",
+      "image_width": 1024,
+      "image_height": 512,
+      "nodes": 3,
+      "edges": 2,
+      "labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "rendered_width": 145.03125,
+      "rendered_height": 240
+    },
+    "console_errors": [],
+    "blocked_hosts": [],
+    "api_posts": 0
+  },
+  "summary_sha256": "2b73f13709bb1d2edc44a178fc879df3b0f361abbda96af98e51ab53011e2da1",
+  "provider_mode": "offline synthetic cassette",
+  "download": {
+    "name": "방법_개념도.png",
+    "sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+    "bytes": 23599,
+    "console_errors": [],
+    "blocked_hosts": []
+  },
+  "mermaid_only_legacy_replay": {
+    "provider_requests": 5,
+    "reopen_api_posts": 0,
+    "diagram_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9"
+  }
+}

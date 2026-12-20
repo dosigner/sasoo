@@ -1,0 +1,50 @@
+{
+  "paperId": 1,
+  "uploadStatus": 200,
+  "sourceSha256": "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a",
+  "extraction": "de1d1610-9692-4c35-abfd-66fe8ff6a1e5",
+  "physicalPages": 6,
+  "textPages": 6,
+  "requestPath": "/api/analysis/1/run",
+  "runHttp": 202,
+  "executionId": "0b0efa0e-0e67-4b56-879a-d345bfa2bf79",
+  "runSource": "51c07295d668d5004c2bebb8b7844325740655004b931663e86fafb4b9c14b1a",
+  "runExtraction": "de1d1610-9692-4c35-abfd-66fe8ff6a1e5",
+  "pids": [
+    48759,
+    48759,
+    48759
+  ],
+  "runtime": "completed",
+  "core": "completed",
+  "overall": "partial",
+  "visibleHash": "af934214b7671739bd154ba7d776a907d6a15de7f667c54e0a00c1e65c704d18",
+  "pageErrors": [],
+  "source_and_document_checked": true,
+  "executions": 1,
+  "model_requests": 6,
+  "settled": 6,
+  "model": "gpt-6-luna",
+  "attempts": 1,
+  "input_tokens": 92996,
+  "output_tokens": 18288,
+  "cached_input_tokens": 0,
+  "cost_estimate_usd_at_previous_rates": "0.0184436",
+  "published_stages": [
+    "citation",
+    "deep_dive",
+    "recipe",
+    "screening",
+    "synthesis",
+    "visual"
+  ],
+  "prior_ui_timeout": {
+    "executions": 0,
+    "requests": 0
+  },
+  "reopened": {
+    "same_execution_and_visible_hash": true,
+    "backend_pid": 69142,
+    "additional_model_requests": 0
+  }
+}
