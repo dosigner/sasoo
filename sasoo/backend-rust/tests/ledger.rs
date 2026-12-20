@@ -573,7 +573,7 @@ mod gateway_tests {
             .insert(ProviderId::Gemini, SecretString::from("synthetic"));
         let mut secondary = request(true);
         secondary.provider = ProviderId::Gemini;
-        secondary.model = sasoo_backend::providers::gemini::HYDROGEN.into();
+        secondary.model = sasoo_backend::providers::gemini::HELIUM.into();
         secondary.max_output_tokens = Some(24_000);
         let (_, response) = gateway.call(secondary).await.unwrap();
         assert_eq!(response.terminal, RequestOutcome::Failed);

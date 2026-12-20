@@ -13,11 +13,12 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
 pub const DEFAULT_GEMINI_IMAGE_MODEL: &str = "gemini-nano-banana-3";
-pub const DEFAULT_GEMINI_MODEL: &str = "gemini-4-hydrogen";
+pub const DEFAULT_GEMINI_MODEL: &str = crate::providers::gemini::HELIUM;
 pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6-luna";
 pub const DEFAULT_OPENAI_IMAGE_MODEL: &str = "gpt-image-2.6-flare";
 pub const ALLOWED_OPENAI_MODELS: [&str; 2] = ["gpt-6-luna", "gpt-6.1-terra"];
-pub const ALLOWED_GEMINI_MODELS: [&str; 2] = ["gemini-4-hydrogen", "gemini-4-neon"];
+pub const ALLOWED_GEMINI_MODELS: [&str; 3] =
+    [DEFAULT_GEMINI_MODEL, "gemini-4-hydrogen", "gemini-4-neon"];
 
 pub struct SettingsService {
     pub db: Db,

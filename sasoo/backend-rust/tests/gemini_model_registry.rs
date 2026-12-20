@@ -139,8 +139,31 @@ fn defaults_stored_settings_and_role_selection_cover_text_and_image_roles() {
     assert_eq!(default_settings.openai_model, DEFAULT_OPENAI_MODEL);
     assert_eq!(default_settings.gemini_model, DEFAULT_GEMINI_MODEL);
 
-    // Gemini hydrogen defaults: text roles use hydrogen with low/medium/high (never minimal), image uses nano-banana-3.
+    let helium =
+        ModelSettings::from_stored_rows(&BTreeMap::from([("ai_provider".into(), "gemini".into())]))
+            .unwrap();
+    for (role, level) in [
+        ("naming", "minimal"),
+        ("screening", "low"),
+        ("citation", "low"),
+        ("recipe", "medium"),
+        ("chat", "medium"),
+        ("visual", "high"),
+        ("deep_dive", "high"),
+        ("synthesis", "high"),
+    ] {
+        let choice = resolve_role(role, &helium).unwrap();
+        assert_eq!(choice.model, "gemini-helium");
+        assert_eq!(choice.effort.as_deref(), Some(level));
+    }
+    assert_eq!(
+        resolve_role("image", &helium).unwrap().model,
+        DEFAULT_GEMINI_IMAGE_MODEL
+    );
+
+    // Explicit Gemini hydrogen settings: text roles use hydrogen with low/medium/high (never minimal), image uses nano-banana-3.
     let gemini_hydrogen = ModelSettings::from_stored_rows(&BTreeMap::from([
+        ("gemini_model".into(), "gemini-4-hydrogen".into()),
         ("ai_provider".into(), "gemini".into()),
         ("image_provider".into(), "gemini".into()),
     ]))

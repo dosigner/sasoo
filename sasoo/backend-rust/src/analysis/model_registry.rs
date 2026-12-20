@@ -137,6 +137,16 @@ fn parse_provider(raw: &str) -> Result<ProviderId> {
     }
 }
 
+/// Use a single policy for the settings registry and live approvals.
+pub fn helium_effort(role: &str) -> &'static str {
+    match role {
+        "naming" | "pdf_parse" => "minimal",
+        "screening" | "citation" | "figure_resolver" | "table_resolver" | "subfigure" => "low",
+        "recipe" | "viz_planning" | "viz_image_plan" | "chat" => "medium",
+        _ => "high",
+    }
+}
+
 /// Resolve the `(provider, model, effort)` choice for a single role using the
 /// provider assigned in `settings` (`image_provider` for `"image"`, `ai_provider`
 /// for all text/analysis roles).
@@ -165,6 +175,11 @@ pub fn resolve_role_for_provider(
     let (model, effort): (&str, Option<&str>) = match provider {
         ProviderId::Gemini => match role {
             "image" => (DEFAULT_GEMINI_IMAGE_MODEL, None),
+            role if settings.gemini_model == crate::providers::gemini::HELIUM
+                && ALL_ROLES.contains(&role) =>
+            {
+                (settings.gemini_model.as_str(), Some(helium_effort(role)))
+            }
             "screening" | "visual" | "pdf_parse" | "citation" | "figure_resolver"
             | "table_resolver" | "subfigure" | "naming" => {
                 (settings.gemini_model.as_str(), Some("low"))

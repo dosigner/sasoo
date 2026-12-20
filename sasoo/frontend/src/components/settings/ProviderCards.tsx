@@ -7,6 +7,7 @@ interface Props {
   onChange: (next: Provider) => void;
   hasOpenAIKey: boolean;
   hasGeminiKey: boolean;
+  geminiModel?: string;
 }
 
 /**
@@ -21,7 +22,7 @@ interface Props {
  * 키 상태 판정은 저장된 값 기준이다(hasOpenAIKey/hasGeminiKey를 baseline에서
  * 받는다). 타이핑 중인 값으로 판정하면 카드가 깜빡인다.
  */
-export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey }: Props) {
+export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, geminiModel }: Props) {
   const options = [
     {
       id: 'openai' as const,
@@ -32,7 +33,9 @@ export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey }: P
     {
       id: 'gemini' as const,
       name: S.settings.aiProviderGemini,
-      model: S.settings.aiProviderGeminiModel,
+      model: geminiModel === 'gemini-helium' ? 'Gemini Helium'
+        : geminiModel === 'gemini-4-neon' ? 'Gemini 4 Neon'
+        : S.settings.aiProviderGeminiModel,
       hasKey: hasGeminiKey,
     },
   ];

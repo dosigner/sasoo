@@ -196,6 +196,7 @@ impl Ledger {
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
         let spec_json = serde_json::to_string(&json!({"scope": scope_json, "spec": &spec, "request_sha256":wire_hex,
+            "cached_input_usd_per_million":(spec.model==crate::providers::gemini::HELIUM).then_some(crate::analysis::pricing::HELIUM_CACHED_INPUT),
             "reservation_usd":reserve.to_string(),"input_usd_per_million":budget.input_usd_per_million.to_string(),
             "output_usd_per_million":budget.output_usd_per_million.to_string()}))
             .map_err(|_| SasooError::InvalidInput("Request spec cannot be encoded".into()))?;
