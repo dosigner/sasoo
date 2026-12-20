@@ -5,6 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  postcss@<=8.5.22: 8.5.35
   js-yaml@>=4.0.0 <4.3.1: 4.3.3
   brace-expansion@<1.1.21: 1.1.22
   '@babel/core@<=7.29.0': 7.29.21
