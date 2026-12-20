@@ -27,6 +27,19 @@ use std::path::Path;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
+pub const HELIUM: &str = "gemini-helium";
+pub const HELIUM_CONTEXT: u64 = 1_048_576;
+pub const HELIUM_SYNC_OUTPUT: u32 = 65_536;
+
+fn check_sync_limit(model: &str, limit: Option<u32>) -> Result<()> {
+    if model == HELIUM && limit.is_some_and(|n| !(1..=HELIUM_SYNC_OUTPUT).contains(&n)) {
+        return Err(SasooError::InvalidInput(
+            "Helium synchronous output must be 1..=65536 tokens".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub const HYDROGEN: &str = "gemini-4-hydrogen";
 pub const INTERACTIONS_URL: &str = "https://generativelanguage.googleapis.com/v1/interactions";
 pub const INTERACTIONS_BETA_URL: &str =
@@ -65,6 +78,7 @@ pub fn is_image_output_model(model: &str) -> bool {
 }
 
 /// Validate `thinking_level` rules against official Gemini model specs:
+/// - Helium adds `minimal` to the Gemini 4 text levels.
 /// - Gemini 4 text (`gemini-4-hydrogen`, `gemini-4-neon`): `low`, `medium`, `high`, `xhigh`
 /// - Nano Banana 3 / 2.1 (`gemini-nano-banana-3`, `gemini-nano-banana-2.1`): `minimal`, `medium`, `high`
 /// - Gemini 3.1 Flash Image (`gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`): `minimal`, `high`
@@ -73,7 +87,12 @@ pub fn validate_thinking_level(model: &str, effort: Option<&str>) -> Result<()> 
         return Ok(());
     };
     match model {
-        "gemini-4-hydrogen" | "gemini-4-neon" => {
+        HELIUM if !matches!(level, "minimal" | "low" | "medium" | "high" | "xhigh") => {
+            return Err(SasooError::InvalidInput(
+                "Unsupported Helium thinking level".into(),
+            ));
+        }
+        HYDROGEN | "gemini-4-neon" => {
             if !matches!(level, "low" | "medium" | "high" | "xhigh") {
                 return Err(SasooError::InvalidInput(
                     "Gemini 4 thinking level must be low, medium, high, or xhigh".into(),
@@ -143,6 +162,7 @@ fn build_interactions_request(
     stream: bool,
 ) -> Result<HttpRequest> {
     check_chain(spec)?;
+    check_sync_limit(&spec.model, spec.max_output_tokens)?;
     if spec.model == IMAGE_MODEL {
         let text = single_text(&spec.input)
             .filter(|text| !text.trim().is_empty())
@@ -167,7 +187,7 @@ fn build_interactions_request(
     validate_thinking_level(&spec.model, spec.effort.as_deref())?;
     let mut body = Map::new();
     body.insert("model".into(), json!(spec.model));
-    body.insert("input".into(), input(&spec.input)?);
+    body.insert("input".into(), input(&spec.input, &spec.model)?);
     body.insert(
         "system_instruction".into(),
         json!(spec.instructions.as_deref().unwrap_or(system_instruction())),
@@ -242,11 +262,12 @@ pub fn build_stateless_request(
         ));
     }
     validate_thinking_level(model, effort)?;
+    check_sync_limit(model, max_output_tokens)?;
     let mut encoded_steps = Vec::with_capacity(steps.len());
     for step in steps {
         match step {
             StatelessStep::UserInput(user_input) => {
-                let content = input_content_blocks(user_input)?;
+                let content = input_content_blocks(user_input, model)?;
                 encoded_steps.push(json!({"type": "user_input", "content": content}));
             }
             StatelessStep::Thought { signature, summary } => {
@@ -312,7 +333,7 @@ pub fn build_stateless_request(
     })
 }
 
-fn input_content_blocks(provider_input: &ProviderInput) -> Result<Vec<Json>> {
+fn input_content_blocks(provider_input: &ProviderInput, model: &str) -> Result<Vec<Json>> {
     let mut content = Vec::new();
     for part in &provider_input.parts {
         match part {
@@ -323,9 +344,13 @@ fn input_content_blocks(provider_input: &ProviderInput) -> Result<Vec<Json>> {
                         "A provider file reference cannot cross providers".into(),
                     ));
                 }
-                content.push(
-                    json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"}),
-                );
+                let mut document =
+                    json!({"type": "document", "uri": file.uri, "mime_type": "application/pdf"});
+                if model == HELIUM {
+                    // Retain embedded text for citations alongside page images for figures.
+                    document["processing"] = json!({"type":"static","page_options":{"content_layers":["page_image","page_text"]}});
+                }
+                content.push(document);
             }
             InputPart::Pdf(PdfPart::Inline { .. }) => {
                 return Err(SasooError::InvalidInput(
@@ -337,11 +362,14 @@ fn input_content_blocks(provider_input: &ProviderInput) -> Result<Vec<Json>> {
     Ok(content)
 }
 
-fn input(provider_input: &ProviderInput) -> Result<Json> {
+fn input(provider_input: &ProviderInput, model: &str) -> Result<Json> {
     if let Some(text) = single_text(provider_input) {
         return Ok(json!(text));
     }
-    let content = input_content_blocks(provider_input)?;
+    let content = input_content_blocks(provider_input, model)?;
+    if model == HELIUM {
+        return Ok(Json::Array(content));
+    }
     // The SDK wraps a part list in one user_input step.
     Ok(json!([{"type": "user_input", "content": content}]))
 }
@@ -377,6 +405,18 @@ fn parse_gemini_usage(model: &str, usage: Option<&Json>) -> ParsedUsage {
         .filter(|v| !v.is_null());
     match reported_interactions_usage(usage) {
         Ok(known) => {
+            if model == HELIUM && known.tokens_in.saturating_add(known.tokens_out) > HELIUM_CONTEXT
+            {
+                return ParsedUsage {
+                    tokens_in: raw_in,
+                    tokens_out: Json::Null,
+                    tokens_thought: raw_thought,
+                    raw_output_tokens: None,
+                    output_tokens_by_modality: None,
+                    known: None,
+                    failure_reason: Some("inconsistent_usage"),
+                };
+            }
             if is_image_output_model(model)
                 && known.output_modalities.is_none()
                 && raw_out.as_u64().unwrap_or(0) > 0
@@ -552,7 +592,7 @@ pub fn parse_response(
         result.insert("output_tokens_by_modality".into(), modalities);
     }
     let mut result = Json::Object(result);
-    if model == HYDROGEN {
+    if matches!(model, HYDROGEN | HELIUM) {
         result["tokens_cached"] = field(&interaction["usage"], "total_cached_tokens");
     }
     if model == IMAGE_MODEL && result["response_status"] == "completed" {
@@ -1044,6 +1084,11 @@ impl GeminiStreamAccumulator {
                 reason.map(|r| json!(r)).unwrap_or(Json::Null),
             );
             if let Some(p) = parsed.filter(|_| usage_complete) {
+                if self.model == HELIUM
+                    && let Some(cached) = p.known.as_ref().and_then(|u| u.tokens_cached)
+                {
+                    map.insert("tokens_cached".into(), json!(cached));
+                }
                 map.insert("tokens_in".into(), p.tokens_in.clone());
                 map.insert("tokens_out".into(), p.tokens_out.clone());
                 map.insert("tokens_thought".into(), p.tokens_thought.clone());
@@ -1891,7 +1936,10 @@ fn decision_input(provider_input: &ProviderInput) -> Result<Json> {
         }
         return Ok(json!(text));
     }
-    Ok(Json::Array(input_content_blocks(provider_input)?))
+    Ok(Json::Array(input_content_blocks(
+        provider_input,
+        DECISION_MODEL,
+    )?))
 }
 
 /// Build a `POST /v1beta/decisions` request for `gemini-decision-1`.
@@ -2545,7 +2593,7 @@ pub fn build_image_request(spec: &ImageRequestSpec, api_key: &str) -> Result<Htt
 
     let mut body = Map::new();
     body.insert("model".into(), json!(spec.model));
-    body.insert("input".into(), input(&spec.input)?);
+    body.insert("input".into(), input(&spec.input, &spec.model)?);
     if let Some(inst) = spec.instructions.as_deref().filter(|s| !s.is_empty()) {
         body.insert("system_instruction".into(), json!(inst));
     }

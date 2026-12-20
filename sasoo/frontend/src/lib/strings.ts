@@ -477,7 +477,7 @@ export const S = {
     geminiKey: 'Google Gemini API 키',
     openaiKey: 'OpenAI API 키',
     claudeKey: 'Anthropic Claude API 키',
-    geminiHelp: 'Gemini 4 Hydrogen을 쓸 때 필요해요.',
+    geminiHelp: 'Gemini 모델을 사용할 때 필요해요.',
     openaiHelp: 'GPT 이미지 생성(figure_gen)처럼 OpenAI 모델을 쓸 때 필요해요.',
     claudeHelp: 'Claude Sonnet으로 심층 분석할 때 필요해요.',
     getKeyAt: (name: string) => `${name}에서 키를 발급받으세요.`,

@@ -2,6 +2,16 @@
 
 이 crate는 Rust 전환을 위한 격리 개발 모드를 제공한다. Workbench 분석은 격리 개발 보관함에서 실행할 수 있다. 현재 배포 앱의 운영 백엔드는 Python이다. 초기 구현 범위는 [현재 기준점 기록](../../docs/validation/rust-backend/m1-baseline-20261116.md)에 기록한다.
 
+## Gemini Helium 개발 설정
+
+Rust에서 Gemini를 선택하면 새 텍스트 분석의 기본 모델은 `gemini-helium`이다. 공급사 선택과 명시적으로 저장한 모델 설정은 유지한다. 기존 Hydrogen 분석이나 채팅의 호출 승인은 Helium에 재사용할 수 없다. 새 호출은 PDF 또는 세션별 승인이 필요하다.
+
+- 이름 생성과 단순 추출은 `minimal`, 스크리닝과 인용은 `low`, 채팅과 레시피는 `medium`, 시각 해석과 심층 분석 및 종합은 `high`를 사용한다. 실제 논문 품질 비교 전의 초기 설정이다.
+- PDF 요청은 페이지 이미지와 내장 텍스트를 함께 지정한다. 텍스트도 입력 비용에 포함된다. 이미지 생성 모델은 그대로 유지한다.
+- 동기 요청의 출력 상한은 65,536토큰이다. 입력과 사고 및 출력이 1,048,576토큰을 공유한다. 예산은 캐시 할인을 가정하지 않고 보수적으로 예약한다. 정산 시 보고된 캐시 입력에는 100만 토큰당 0.075 USD를 적용하며 일반 입력은 1.50 USD, 사고를 포함한 출력은 7.50 USD다.
+
+2026-12-20 기준 [모델 카드](https://deepmind.google/models/model-cards/gemini-helium/), [API 한도와 가격](https://aistudio.google.com/docs/models/gemini-helium), [마이그레이션 가이드](https://aistudio.google.com/docs/whats-new-gemini-helium), [문서 처리](https://aistudio.google.com/docs/document-processing#page-options)를 참고했다.
+
 ## 초기 이식에서 확인된 경계
 
 - CLI, health/asset HMAC, 인증/CORS, shutdown, docs/OpenAPI wire shell.

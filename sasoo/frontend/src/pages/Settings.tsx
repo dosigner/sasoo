@@ -418,6 +418,7 @@ export default function Settings() {
               onChange={setAiProvider}
               hasOpenAIKey={hasSavedOpenAIKey}
               hasGeminiKey={hasSavedGeminiKey}
+              geminiModel={baselineSettings.gemini_model}
             />
             {!hasSavedOpenAIKey && !hasSavedGeminiKey && (
               <p className="mt-2 text-xs text-fg-muted">{S.settings.aiProviderLocked}</p>

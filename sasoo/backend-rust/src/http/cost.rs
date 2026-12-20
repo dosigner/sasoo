@@ -262,6 +262,7 @@ fn request_rows(conn: &Connection, summary: &mut Summary, period: &Period) -> Re
             'provider',json_extract(r.spec_json,'$.spec.provider'),
             'model',json_extract(r.spec_json,'$.spec.model'),
             'purpose',json_extract(r.spec_json,'$.purpose'),
+            'cached_input_usd_per_million',json_extract(r.spec_json,'$.cached_input_usd_per_million'),
             'input_usd_per_million',json_extract(r.spec_json,'$.input_usd_per_million'),
             'output_usd_per_million',json_extract(r.spec_json,'$.output_usd_per_million')) END,
           CASE WHEN (r.state='settled' OR (r.state='recovery_unknown' AND EXISTS (

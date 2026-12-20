@@ -208,16 +208,24 @@ PDF 문맥을 준비한 뒤 다음 순서로 주요 분석을 수행합니다. �
 
 ### 로컬 실행
 
-[패키지 요구사항](sasoo/package.json)은 Node.js **22.13 이상**입니다. [릴리스 CI](.github/workflows/release.yml)는 **Node.js 24, pnpm 10, Python 3.12, Java 21**을 사용합니다. 로컬 개발에서도 해당 버전을 기준으로 환경을 준비하세요. PDF 추출에 쓸 Java 런타임은 `JAVA_HOME` 또는 `SASOO_JAVA_HOME`으로 지정할 수 있습니다.
+기본 개발 환경은 Node.js 22.13 이상, pnpm 10, rustup을 사용합니다. [Rust 도구 버전](rust-toolchain.toml)은 1.94.1로 고정돼 있습니다. 아래 명령은 네이티브 PDF 기능을 포함한 Rust 서버를 빌드하고 Vite와 Electron을 시작합니다.
 
 ```bash
 git clone https://github.com/dosigner/sasoo.git
 cd sasoo/sasoo
 pnpm install --frozen-lockfile
+pnpm dev
+```
+
+개발 보관함은 운영 데이터와 분리된 앱 데이터 폴더의 `Sasoo-Rust-Development`에 유지됩니다. 기존 격리 보관함은 `SASOO_RUST_ISOLATED_ROOT`로 지정할 수 있습니다. Rust 시작에 실패하면 실행을 중단합니다. PDF 업로드와 추출은 로컬에서 가능하며, 모델 분석에는 해당 PDF의 재생 자료 또는 별도 호출 승인이 필요합니다.
+
+기존 Python 서버를 직접 선택하거나 Python 테스트와 패키징을 실행하려면 다음 환경을 추가로 준비합니다. Python 백엔드에서 PDF 추출에 쓸 Java 21은 `JAVA_HOME` 또는 `SASOO_JAVA_HOME`으로 지정할 수 있습니다.
+
+```bash
 python3.12 -m venv backend/.venv
 source backend/.venv/bin/activate
 python -m pip install -r backend/requirements.txt -r backend/requirements-test.txt pyinstaller
-pnpm dev
+SASOO_DEV_BACKEND=python pnpm dev
 ```
 
 위 명령은 macOS/Linux 셸 기준입니다. Windows PowerShell에서는 가상환경 생성에 `py -3.12 -m venv backend/.venv`, 활성화에 `.\backend\.venv\Scripts\Activate.ps1`을 사용합니다.

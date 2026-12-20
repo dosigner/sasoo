@@ -208,16 +208,24 @@ Explore functions and modules in the [Graphify HTML graph](graphify-out/graph.ht
 
 ### Run locally
 
-The [package requirements](sasoo/package.json) specify **Node.js 22.13 or later**. [Release CI](.github/workflows/release.yml) uses **Node.js 24, pnpm 10, Python 3.12, and Java 21**; use these versions as the baseline for local setup. You can select the Java runtime for PDF extraction through `JAVA_HOME` or `SASOO_JAVA_HOME`.
+Local development uses Node.js 22.13 or later, pnpm 10 and rustup. The [Rust toolchain](rust-toolchain.toml) pins Rust 1.94.1. The commands below build Rust with native PDF support and start Vite and Electron.
 
 ```bash
 git clone https://github.com/dosigner/sasoo.git
 cd sasoo/sasoo
 pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Development data persists in `Sasoo-Rust-Development` under the app data directory. Set `SASOO_RUST_ISOLATED_ROOT` to reuse an existing marked development library. Startup stops on Rust errors. PDF upload and extraction run locally. Model analysis requires a matching replay bundle or explicit approval for that PDF.
+
+For the Python backend, Python tests or packaging, also prepare the environment below. Set `JAVA_HOME` or `SASOO_JAVA_HOME` to select Java 21 for Python PDF extraction.
+
+```bash
 python3.12 -m venv backend/.venv
 source backend/.venv/bin/activate
 python -m pip install -r backend/requirements.txt -r backend/requirements-test.txt pyinstaller
-pnpm dev
+SASOO_DEV_BACKEND=python pnpm dev
 ```
 
 These commands use a macOS/Linux shell. In Windows PowerShell, create the environment with `py -3.12 -m venv backend/.venv` and activate it with `.\backend\.venv\Scripts\Activate.ps1`.

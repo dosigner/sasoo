@@ -4,7 +4,7 @@ use rust_decimal::Decimal;
 use sasoo_backend::{
     analysis::config::{ConfigInput, resolve_config},
     http::papers::validate_isolated_root,
-    providers::gemini::HYDROGEN,
+    providers::gemini::HELIUM,
     runtime::interactive,
     storage::{
         credentials::{CredentialManager, OsKeyStore, SecretUpdate},
@@ -115,15 +115,8 @@ fn approval(
         let (model, effort) = match provider {
             ProviderId::OpenAi => ("gpt-6-luna", None),
             ProviderId::Gemini => (
-                HYDROGEN,
-                Some(
-                    match role.as_str() {
-                        "screening" => "low",
-                        "deep_dive" | "visual" => "high",
-                        _ => "medium",
-                    }
-                    .to_owned(),
-                ),
+                HELIUM,
+                Some(sasoo_backend::analysis::model_registry::helium_effort(role).to_owned()),
             ),
         };
         config.models.insert(role.clone(), model.to_owned());
@@ -443,7 +436,7 @@ mod tests {
         }
         for (role, effort) in [("screening", "low"), ("deep_dive", "high")] {
             assert_eq!(config.provider_roles[role], Gemini);
-            assert_eq!(config.models[role], HYDROGEN);
+            assert_eq!(config.models[role], HELIUM);
             assert_eq!(config.efforts[role].as_deref(), Some(effort));
         }
         let inverse = approval(
@@ -529,7 +522,7 @@ mod tests {
     fn binds_all_roles_to_one_model_and_credential_epoch() {
         for (id, model, min, cap) in [
             (OpenAi, "gpt-6-luna", "6", "128000"),
-            (Gemini, "gemini-4-hydrogen", "9", "65536"),
+            (Gemini, "gemini-helium", "9", "65536"),
         ] {
             let grant =
                 single_approval(&"ab".repeat(32), id, KeyEpoch(4), min, "0.12345", cap).unwrap();
@@ -556,8 +549,8 @@ mod tests {
                 assert_eq!(config.models[role], model);
                 let expected = match (id, role) {
                     (OpenAi, _) => None,
-                    (Gemini, "screening") => Some("low"),
-                    (Gemini, "visual" | "deep_dive") => Some("high"),
+                    (Gemini, "screening" | "citation") => Some("low"),
+                    (Gemini, "visual" | "deep_dive" | "synthesis") => Some("high"),
                     (Gemini, _) => Some("medium"),
                 };
                 assert_eq!(config.efforts[role].as_deref(), expected);
