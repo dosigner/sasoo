@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { AppIcon } from '@/components/icons';
 import AgentAvatar from '@/components/AgentAvatar';
 import type { AgentMeta } from '@/lib/agents';
@@ -209,7 +209,7 @@ interface WorkbenchHeaderProps {
   /** 완료된 phase 결과가 현재 설정과 다른 모델로 만들어졌으면 그 모델명(스펙 §D). */
   staleModel?: string | null;
   onBack: () => void;
-  onTogglePdf: () => void;
+  onTogglePdf: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   onSplitPresetChange: (preset: WorkbenchSplitPreset) => void;
   onStartAnalysis: () => void;
   onCancelAnalysis: () => void;

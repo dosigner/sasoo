@@ -196,26 +196,22 @@ export default function Profile() {
 
   return (
     <div className="page-container-settings">
-      <section className="archive-panel panel-compact mb-4">
-        <div className="page-header-dense gap-4 lg:flex lg:items-start lg:justify-between">
-          <div>
-            <div className="archive-kicker">{S.profile.heroKicker}</div>
-            <h1 className="settings-hero-title mt-1 text-[1.8rem] font-semibold tracking-tighter">
-              {S.settings.researcherProfile}
-            </h1>
-            <p className="settings-hero-body mt-1 text-sm leading-6">
-              {S.settings.researcherProfileDesc} {S.profile.defaultsNote}
-            </p>
-          </div>
-          {/* 저장·되돌리기 버튼은 하단 저장바(SaveBar)로 옮겼다. */}
-          {saved && (
-            <div className="archive-inline-status archive-inline-status-success shrink-0">
-              <AppIcon name="success" className="w-4 h-4" />
-              {S.settings.saved}
-            </div>
-          )}
+      <header className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">
+            {S.settings.researcherProfile}
+          </h1>
+          <span className="text-xs text-fg-muted">
+            {S.profile.defaultsNote}
+          </span>
         </div>
-      </section>
+        {saved && (
+          <span className="archive-inline-status archive-inline-status-success shrink-0">
+            <AppIcon name="success" className="h-3.5 w-3.5" />
+            {S.settings.saved}
+          </span>
+        )}
+      </header>
 
       {error && (
         <div className="mb-4 archive-inline-status archive-inline-status-error">
@@ -224,10 +220,10 @@ export default function Profile() {
         </div>
       )}
 
-      <div className="space-y-4">
-        {/* 1. 연구 배경 — 내가 어떤 분야에서 무엇을 연구하는지 */}
-        <SettingSection title={S.profile.backgroundTitle} description={S.profile.backgroundDesc}>
-          <SettingRow full label={S.settings.researchContext} description={S.settings.researchContextHelper}>
+      <div className="space-y-6">
+        {/* 1. 연구 배경 */}
+        <SettingSection title={S.profile.backgroundTitle}>
+          <SettingRow full label={S.settings.researchContext}>
             <textarea
               value={researchContext}
               onChange={(e) => setResearchContext(e.target.value)}
@@ -255,8 +251,8 @@ export default function Profile() {
           </SettingRow>
         </SettingSection>
 
-        {/* 2. 설명 눈높이 — 분석이 나에게 설명하는 깊이와 관점 */}
-        <SettingSection title={S.profile.levelTitle} description={S.profile.levelDesc}>
+        {/* 2. 설명 눈높이 */}
+        <SettingSection title={S.profile.levelTitle}>
           <SettingRow full label={S.settings.defaultLevel}>
             <LevelCards value={defaultLevel} onChange={setDefaultLevel} />
           </SettingRow>

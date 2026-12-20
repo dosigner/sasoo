@@ -279,7 +279,7 @@ export default function ReadingGuideTab({
     return (
       <div className="reading-prose space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <span className="shimmer-label text-xs font-medium">{S.readingGuide.generating}</span>
+          <span className="animate-fade-in"><span className="shimmer-label text-xs font-medium">{S.readingGuide.generating}</span></span>
           <button type="button" onClick={cancel} className="btn-ghost px-2.5 py-1 text-2xs">
             {S.readingGuide.cancel}
           </button>

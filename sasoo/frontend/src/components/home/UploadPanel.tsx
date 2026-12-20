@@ -1,5 +1,9 @@
+// Lucian UX/UI Prompt #032 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#032
+
 import { useState, useCallback, useRef, useEffect, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
+import { BorderBeam } from 'border-beam';
+import { useLongWaitBeam } from '@/hooks/useLongWaitBeam';
 import {
   ApiError,
   getSettings,
@@ -38,13 +42,15 @@ function formatFileSize(bytes: number): string {
 type UploadStage = 'idle' | 'uploading' | 'parsing' | 'classified' | 'error';
 
 interface UploadPanelProps {
-  /** 보관함에 이미 있는 논문 수. 0이면 첫 업로드 문구를, 1편 이상이면 재방문 문구를 보여준다. */
+  /** 보관함에 이미 있는 논문 수. 0이면 첫 업로드 안내를, 1편 이상이면 컴팩트 재방문 레이아웃을 쓴다. */
   paperCount?: number;
 }
 
 export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dropzoneRef = useRef<HTMLButtonElement>(null);
+  const dragDepthRef = useRef(0);
   const { toast } = useToast();
 
   const [stage, setStage] = useState<UploadStage>('idle');
@@ -60,6 +66,19 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const isReturning = paperCount > 0;
+  const isBusy = stage === 'uploading' || stage === 'parsing';
+  // 업로드 100% 이후 실제 진행률을 알 수 없는 긴 파싱(>3초)에서만 하단 라인 Beam을 켠다.
+  const fileKey = selectedFile ? `${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}` : null;
+  const {
+    showBeam: showParsingBeam,
+    resolvedTheme,
+    beamStrength,
+  } = useLongWaitBeam({
+    active: stage === 'parsing' && !error,
+    resetKey: fileKey,
+  });
 
   // 기본 설명 수준(연구자 프로필)을 슬라이더 초기값으로 쓰기 위해 설정을 미리 읽어둔다.
   useEffect(() => {
@@ -82,7 +101,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
   }, []);
 
   const validateFile = useCallback((file: File): string | null => {
-    if (!ACCEPTED_TYPES.includes(file.type) && !file.name.endsWith('.pdf')) {
+    if (!ACCEPTED_TYPES.includes(file.type) && !file.name.toLowerCase().endsWith('.pdf')) {
       return S.upload.onlyPdf;
     }
     if (file.size > MAX_FILE_SIZE) {
@@ -96,6 +115,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
   const handleFileSelect = useCallback(
     (file: File) => {
+      if (isBusy) return;
       const validationError = validateFile(file);
       if (validationError) {
         setError(validationError);
@@ -106,11 +126,17 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       setStage('idle');
       setUploadResult(null);
     },
-    [validateFile]
+    [isBusy, validateFile]
   );
 
   const uploadAndAnalyze = settingsSnapshot?.upload_analysis_supported
     && (settingsSnapshot.backend_mode !== 'rust-development' || settingsSnapshot.auto_analyze === true);
+
+  const openFilePicker = useCallback(() => {
+    if (isBusy) return;
+    fileInputRef.current?.click();
+  }, [isBusy]);
+
   const handleUpload = useCallback(async () => {
     if (!selectedFile) return;
 
@@ -177,16 +203,22 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     }
   }, [navigate, uploadResult, domainOverride, levelOverride, focusChips, focusNote]);
 
-  const handleDragEnter = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  }, []);
+  const handleDragEnter = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isBusy) return;
+      dragDepthRef.current += 1;
+      setIsDragging(true);
+    },
+    [isBusy]
+  );
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.currentTarget === e.target) setIsDragging(false);
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setIsDragging(false);
   }, []);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -198,12 +230,14 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      dragDepthRef.current = 0;
       setIsDragging(false);
+      if (isBusy) return;
 
       const files = Array.from(e.dataTransfer.files);
       if (files.length > 0) handleFileSelect(files[0]);
     },
-    [handleFileSelect]
+    [handleFileSelect, isBusy]
   );
 
   const clearFile = useCallback(() => {
@@ -213,6 +247,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     setError(null);
     setUploadProgress(0);
     if (fileInputRef.current) fileInputRef.current.value = '';
+    requestAnimationFrame(() => dropzoneRef.current?.focus());
   }, []);
 
   if (!settingsLoaded || !settingsSnapshot) {
@@ -228,92 +263,93 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
   return (
     <section
+      aria-label={S.upload.surfaceTitle}
       onDragEnter={handleDragEnter}
       onDragLeave={handleDragLeave}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
-      className={`archive-panel panel-compact relative overflow-hidden ${
-        isDragging ? 'border-accent/40 bg-accent/10' : ''
-      }`}
+      data-upload-stage={stage}
+      data-upload-density={isReturning ? 'returning' : 'first'}
+      data-dragging={isDragging ? 'true' : undefined}
+      className={`archive-panel upload-panel-shell relative overflow-hidden ${
+        selectedFile ? 'panel-compact' : isReturning ? 'p-3' : 'p-4'
+      } ${isDragging ? 'is-over' : ''}`}
     >
-      <div className="page-header-dense gap-3 border-b border-border/70 pb-4">
-        <div className="min-w-0 flex-1">
-          <div className="archive-kicker">{S.upload.surfaceTitle}</div>
-          <h2
-            className={
-              selectedFile
-                ? 'mt-2 line-clamp-2 wrap-anywhere text-lg font-semibold tracking-[-0.04em] text-fg'
-                : 'mt-2 text-[1.55rem] font-semibold tracking-[-0.04em] text-fg'
-            }
-            title={selectedFile?.name}
-          >
-            {selectedFile ? selectedFile.name : S.upload.dragDrop}
-          </h2>
-          <p className="mt-2 max-w-xl text-sm leading-6 text-fg-muted">
-            {selectedFile
-              ? formatFileSize(selectedFile.size)
-              : paperCount > 0
-                ? S.upload.surfaceBodyReturning
-                : S.upload.surfaceBody}
-          </p>
-        </div>
-        {!selectedFile && (
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            className="btn-primary shrink-0 justify-center py-3 text-sm"
-          >
-            <AppIcon name="upload" className="h-4 w-4" />
-            {uploadAndAnalyze ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
-          </button>
-        )}
-      </div>
-
       <input
         ref={fileInputRef}
         type="file"
         accept=".pdf,application/pdf"
-        className="hidden"
+        className="sr-only"
+        tabIndex={-1}
+        aria-hidden="true"
         onChange={(e) => {
           const file = e.target.files?.[0];
+          e.currentTarget.value = '';
           if (file) handleFileSelect(file);
         }}
       />
 
       {!selectedFile && (
         <button
+          ref={dropzoneRef}
           type="button"
-          onClick={() => fileInputRef.current?.click()}
-          className="mt-4 block w-full rounded-surface border border-dashed border-border bg-surface/40 px-4 py-5 text-left transition-colors hover:border-accent/50 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+          data-upload-dropzone
+          onClick={openFilePicker}
+          className={`upload-dropzone ${isReturning ? 'upload-dropzone--returning' : 'upload-dropzone--first'} ${
+            isDragging ? 'is-over' : ''
+          }`}
         >
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-border/80 bg-surface/90">
-              <AppIcon name="upload" className="h-5 w-5 text-accent" />
-            </div>
-            <div className="text-sm font-medium text-fg">{S.upload.surfaceActionTitle}</div>
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs text-fg-muted">
-            <span>{S.upload.pdfOnly}</span>
-            <span className="h-1 w-1 rounded-full bg-border" />
-            <span>{S.upload.maxSize(formatFileSize(MAX_FILE_SIZE))}</span>
-          </div>
+          <svg className="upload-dropzone-dash" aria-hidden="true">
+            <rect width="100%" height="100%" rx="11" ry="11" />
+          </svg>
+
+          <span className="upload-dropzone-main">
+            <span className="upload-dropzone-icon" aria-hidden="true">
+              <AppIcon name="upload" className={isReturning ? 'h-4 w-4' : 'h-5 w-5'} />
+            </span>
+            <span className="upload-dropzone-copy">
+              <span className="upload-dropzone-title">
+                {isDragging ? S.upload.dragDrop : 'PDF를 놓거나 파일 선택'}
+              </span>
+              {!isReturning ? (
+                <span className="upload-dropzone-meta">
+                  <span>{S.upload.pdfOnly}</span>
+                  <span className="upload-dropzone-sep" aria-hidden="true">·</span>
+                  <span>{S.upload.maxSize(formatFileSize(MAX_FILE_SIZE))}</span>
+                </span>
+              ) : (
+                <span className="upload-dropzone-hint">
+                  PDF · {S.upload.maxSize(formatFileSize(MAX_FILE_SIZE))}
+                </span>
+              )}
+            </span>
+          </span>
+
+          <span className="upload-dropzone-cta">
+            <AppIcon name="upload" className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>PDF 선택</span>
+          </span>
         </button>
       )}
 
       {selectedFile && (
-        <div className="mt-6 space-y-4">
+        <div className="space-y-4">
           <div className="rounded-surface border border-border bg-surface/60 p-4">
             <div className="flex items-start gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-border bg-surface">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface">
                 <AppIcon name="document" className="h-5 w-5 text-accent" />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-fg" title={selectedFile.name}>{selectedFile.name}</div>
-                <div className="mt-1 text-xs text-fg-muted">{formatFileSize(selectedFile.size)}</div>
+                <div className="line-clamp-2 wrap-anywhere text-sm font-semibold text-fg" title={selectedFile.name}>
+                  {selectedFile.name}
+                </div>
+                <div className="mt-1 text-[13px] text-fg-muted">{formatFileSize(selectedFile.size)}</div>
               </div>
               {stage === 'idle' && (
                 <button
+                  type="button"
                   onClick={clearFile}
-                  className="rounded-full border border-border px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-border hover:text-fg"
+                  className="shrink-0 rounded-full border border-border px-3 py-1.5 text-[13px] text-fg-secondary transition-colors hover:border-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
                 >
                   {S.upload.clear}
                 </button>
@@ -321,26 +357,50 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
             </div>
           </div>
 
-          {(stage === 'uploading' || stage === 'parsing') && (
-            <div className="rounded-surface border border-border bg-surface/60 p-4">
-              {stage === 'uploading' ? (
-                <>
-                  <div className="h-2 overflow-hidden rounded-full bg-surface">
-                    <div
-                      className="h-full w-full bg-accent transition-transform duration-300 ease-out"
-                      style={{
-                        transformOrigin: 'left',
-                        transform: `scaleX(${uploadProgress / 100})`,
-                      }}
-                    />
-                  </div>
-                  <div className="mt-3 text-sm text-fg-muted">
-                    {S.upload.uploading(uploadProgress)}
-                  </div>
-                </>
-              ) : (
-                <div className="text-sm shimmer-label">{S.upload.parsing}</div>
-              )}
+          {isBusy && (
+            <div
+              className="upload-status-shell"
+              data-parsing-beam-active={showParsingBeam ? 'true' : undefined}
+            >
+              <BorderBeam
+                size="line"
+                colorVariant="ocean"
+                strength={beamStrength}
+                theme={resolvedTheme}
+                active={showParsingBeam}
+                borderRadius={11}
+              >
+                <div role="status" aria-live="polite" className="upload-status-card">
+                  {stage === 'uploading' ? (
+                    <>
+                      <div
+                        className="h-2 overflow-hidden rounded-full bg-border/60"
+                        role="progressbar"
+                        aria-label={S.upload.uploading(uploadProgress)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={uploadProgress}
+                      >
+                        <div
+                          className="h-full w-full bg-accent transition-transform duration-300 ease-out motion-reduce:transition-none"
+                          style={{
+                            transformOrigin: 'left',
+                            transform: `scaleX(${uploadProgress / 100})`,
+                          }}
+                        />
+                      </div>
+                      <div className="mt-3 text-sm text-fg-muted tabular-nums">
+                        {S.upload.uploading(uploadProgress)}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex items-center gap-2 text-sm text-fg-secondary">
+                      <AppIcon name="spinner" className="h-4 w-4 shrink-0 animate-spin text-accent motion-reduce:animate-none" aria-hidden="true" />
+                      <span>{S.upload.parsing}</span>
+                    </div>
+                  )}
+                </div>
+              </BorderBeam>
             </div>
           )}
 
@@ -351,9 +411,9 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
                 {S.upload.handoffTitle}
               </div>
 
-            <div className="rounded-surface border border-border bg-surface/60 p-4">
-              <div className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
-                {S.upload.titleLabel}
+              <div className="rounded-surface border border-border bg-surface/60 p-4">
+                <div className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
+                  {S.upload.titleLabel}
                 </div>
                 <p className="mt-2 text-sm leading-6 text-fg">{uploadResult.title}</p>
 
@@ -436,75 +496,81 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
                   />
                 </button>
 
-                {analysisOptionsOpen && (
-                  <div className="space-y-5 border-t border-border/70 px-4 pb-4 pt-4">
-                    <div>
-                      <label className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
-                        {S.upload.focusChipsLabel}
-                      </label>
-                      <p className="mt-1 text-xs leading-5 text-fg-muted">
-                        {S.upload.focusChipsHelp}
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {FOCUS_CHIPS.map((chip) => {
-                          const selected = focusChips.includes(chip.key);
-                          return (
-                            <button
-                              key={chip.key}
-                              type="button"
-                              aria-pressed={selected}
-                              onClick={() => toggleFocusChip(chip.key)}
-                              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm transition-colors ${
-                                selected
-                                  ? 'border-accent bg-accent font-semibold accent-solid-fg'
-                                  : 'border-border bg-surface font-normal text-fg-secondary hover:border-accent/50 hover:text-fg'
-                              }`}
-                            >
-                              {selected && <AppIcon name="success" className="h-3.5 w-3.5" />}
-                              {chip.label}
-                            </button>
-                          );
-                        })}
+                <div
+                  className={`analysis-options ${analysisOptionsOpen ? 'is-open' : ''}`}
+                  aria-hidden={!analysisOptionsOpen}
+                  inert={!analysisOptionsOpen}
+                >
+                  <div>
+                    <div className="space-y-5 border-t border-border/70 px-4 pb-4 pt-4">
+                      <div>
+                        <label className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
+                          {S.upload.focusChipsLabel}
+                        </label>
+                        <p className="mt-1 text-xs leading-5 text-fg-muted">
+                          {S.upload.focusChipsHelp}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {FOCUS_CHIPS.map((chip) => {
+                            const selected = focusChips.includes(chip.key);
+                            return (
+                              <button
+                                key={chip.key}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => toggleFocusChip(chip.key)}
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm transition-colors ${
+                                  selected
+                                    ? 'border-accent bg-accent font-semibold accent-solid-fg'
+                                    : 'border-border bg-surface font-normal text-fg-secondary hover:border-accent/50 hover:text-fg'
+                                }`}
+                              >
+                                {selected && <AppIcon name="success" className="h-3.5 w-3.5" />}
+                                {chip.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
 
-                    <div>
-                      <label
-                        htmlFor="focus-note"
-                        className="text-2xs uppercase tracking-[0.22em] text-fg-muted"
-                      >
-                        {S.upload.focusNoteLabel}
-                      </label>
-                      <textarea
-                        id="focus-note"
-                        value={focusNote}
-                        onChange={(e) => setFocusNote(e.target.value)}
-                        placeholder={S.upload.focusNotePlaceholder}
-                        rows={2}
-                        className="input mt-2 resize-none"
-                      />
-                      <p className="mt-2 text-xs leading-6 text-fg-muted">
-                        {S.upload.focusNoteHelper}
-                      </p>
-                    </div>
-
-                    <div>
-                      <label className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
-                        {S.explanationLevel.title}
-                      </label>
-                      <div className="mt-3">
-                        <LevelSlider
-                          value={levelOverride ?? settingsSnapshot?.default_explanation_level ?? 'masters'}
-                          onChange={setLevelOverride}
-                          compact
+                      <div>
+                        <label
+                          htmlFor="focus-note"
+                          className="text-2xs uppercase tracking-[0.22em] text-fg-muted"
+                        >
+                          {S.upload.focusNoteLabel}
+                        </label>
+                        <textarea
+                          id="focus-note"
+                          value={focusNote}
+                          onChange={(e) => setFocusNote(e.target.value)}
+                          placeholder={S.upload.focusNotePlaceholder}
+                          rows={2}
+                          className="input mt-2 resize-none"
                         />
+                        <p className="mt-2 text-xs leading-6 text-fg-muted">
+                          {S.upload.focusNoteHelper}
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
+                          {S.explanationLevel.title}
+                        </label>
+                        <div className="mt-3">
+                          <LevelSlider
+                            value={levelOverride ?? settingsSnapshot?.default_explanation_level ?? 'masters'}
+                            onChange={setLevelOverride}
+                            compact
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>
-                )}
+                </div>
               </div>
 
-              <button onClick={handleStartAnalysis} className="btn-primary w-full justify-center py-3 text-sm">
+              <button type="button" onClick={handleStartAnalysis} className="btn-primary w-full justify-center py-3 text-sm">
                 {S.upload.openWorkbench}
                 <AppIcon name="arrow-right" className="h-4 w-4" />
               </button>
@@ -513,15 +579,15 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
           {stage === 'error' && (
             <div className="space-y-4">
-              <div className="archive-inline-status archive-inline-status-error">
-                <AppIcon name="warning" className="h-4 w-4" />
+              <div role="alert" data-upload-error className="archive-inline-status archive-inline-status-error">
+                <AppIcon name="warning" className="h-4 w-4 shrink-0" />
                 {error}
               </div>
               <div className="flex gap-2">
-                <button onClick={handleUpload} className="btn-primary flex-1 justify-center">
+                <button type="button" onClick={handleUpload} className="btn-primary flex-1 justify-center">
                   {S.upload.retry}
                 </button>
-                <button onClick={clearFile} className="btn-secondary">
+                <button type="button" onClick={clearFile} className="btn-secondary">
                   {S.upload.clear}
                 </button>
               </div>
@@ -529,7 +595,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
           )}
 
           {stage === 'idle' && (
-            <button onClick={handleUpload} className="btn-primary w-full justify-center py-3 text-sm">
+            <button type="button" onClick={handleUpload} className="btn-primary w-full justify-center py-3 text-sm">
               <AppIcon name="upload" className="h-4 w-4" />
               {uploadAndAnalyze ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
             </button>
@@ -538,8 +604,8 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       )}
 
       {error && stage === 'idle' && (
-        <div className="mt-5 archive-inline-status archive-inline-status-error">
-          <AppIcon name="warning" className="h-4 w-4" />
+        <div role="alert" data-upload-error className="mt-3 archive-inline-status archive-inline-status-error">
+          <AppIcon name="warning" className="h-4 w-4 shrink-0" />
           {error}
         </div>
       )}

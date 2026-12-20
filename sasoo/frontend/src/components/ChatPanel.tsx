@@ -1,3 +1,7 @@
+// Lucian UX/UI Prompt #452 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#452
+
+import SiriOrb from './smoothui/siri-orb';
+import { BorderBeam } from 'border-beam';
 import { Children, useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import {
   ArrowDown,
@@ -21,6 +25,7 @@ import {
   lastResetIndex,
   useDiscussion,
 } from '@/hooks/useDiscussion';
+import { useLongWaitBeam } from '@/hooks/useLongWaitBeam';
 import { withRoJosa } from '@/lib/josa';
 import { getAgentMeta } from '@/lib/agents';
 import { detectCitations, type CitationType } from '@/lib/citations';
@@ -93,13 +98,11 @@ function processCitationChildren(children: ReactNode, onCitation: CitationHandle
 
 type OrbState = 'pending' | 'ready' | 'busy';
 
-// 사수의 브랜드 표식. 색 그라디언트가 천천히 돌고, 답변 중에는 빨라진다. 의미는 감싼
-// 버튼의 aria-label이 전달하므로 장식으로 숨긴다.
-function DiscussionOrb({ state, className = '' }: { state: OrbState; className?: string }) {
+function DiscussionOrb({ state, size }: { state: OrbState; size: string }) {
   return (
-    <span aria-hidden="true" data-state={state} className={`discussion-orb shrink-0 ${className}`}>
-      <span />
-    </span>
+    <div aria-hidden="true" data-state={state} className="discussion-orb shrink-0">
+      <SiriOrb size={size} state={state === 'busy' ? 'thinking' : 'idle'} colors={{ bg: '#ede9fe', c1: '#f472d0', c2: '#38bdf8', c3: '#6d5cff', c4: '#5eead4' }} />
+    </div>
   );
 }
 
@@ -139,6 +142,10 @@ export default function ChatPanel({
 }: ChatPanelProps) {
   const { items, context, loadState, error, busy, mutating, refresh, send, stop, reset, remove } =
     useDiscussion(paperId, open);
+  const { showBeam, resolvedTheme, beamStrength } = useLongWaitBeam({
+    active: open && busy && !error,
+    resetKey: paperId,
+  });
   const [showOld, setShowOld] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -229,7 +236,9 @@ export default function ChatPanel({
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 112)}px`;
+    const nextHeight = Math.min(el.scrollHeight, 112);
+    el.style.height = `${nextHeight}px`;
+    el.style.overflowY = el.scrollHeight > 112 ? 'auto' : 'hidden';
   }, [draft, open]);
 
   const lastUserMessage = useMemo(
@@ -379,7 +388,7 @@ export default function ChatPanel({
           >
             {/* 런처는 테두리 1px을 포함해 44px이라 안쪽은 42px이다. 오브를 44px로 두면
                 1px씩 밀리고 가장자리가 overflow-hidden에 잘린다. */}
-            <DiscussionOrb state={ready && generationSupported ? 'ready' : 'pending'} className="h-[42px] w-[42px]" />
+            <DiscussionOrb state={ready && generationSupported ? 'ready' : 'pending'} size="42px" />
             {/* 원형 휴지 상태에서는 overflow-hidden에 가려 보이지 않다가, 첫 ready
                 전환 순간에만 data-expanded로 잠깐 드러난다. 접근성 정보는 위 aria-label이
                 항상 담당하므로 이 텍스트는 스크린 리더에서 숨긴다. */}
@@ -412,8 +421,8 @@ export default function ChatPanel({
             <div className="chat-floating-header" data-scrolled={scrolled || undefined}>
               <div className="flex min-w-0 items-center gap-2">
                 <DiscussionOrb
-                  state={!ready || !generationSupported ? 'pending' : busy ? 'busy' : 'ready'}
-                  className="discussion-orb-sm h-4 w-4"
+                  state={!ready || !generationSupported ? 'pending' : 'ready'}
+                  size="16px"
                 />
                 <span className="shrink-0 text-sm font-semibold text-fg">사수</span>
                 {(fieldLabel || agent?.domain_display) && (
@@ -474,7 +483,7 @@ export default function ChatPanel({
               </div>
             </div>
 
-            {!ready ? (
+            {!ready && generationSupported ? (
               <div className="flex flex-1 flex-col items-center justify-center px-5 py-8 text-center">
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-bg/70">
                   <MessageSquare className="h-5 w-5 text-fg-muted" />
@@ -559,7 +568,7 @@ export default function ChatPanel({
                           return (
                             <div
                               key={item.id}
-                              className={`chat-message flex ${isUser ? 'justify-end' : 'justify-start'}`}
+                              className={`chat-message flex ${isUser ? 'justify-end' : 'chat-message-agent justify-start'}`}
                             >
                               {/* chat-message의 fadeIn(fill both)이 opacity를 붙잡으므로 흐림은 안쪽에 건다. */}
                               <div className={`chat-bubble-wrap ${isUser ? 'items-end' : 'chat-bubble-wrap-agent items-start'} ${dim ? 'opacity-40' : ''}`}>
@@ -572,10 +581,8 @@ export default function ChatPanel({
                                         {item.content}
                                       </Markdown>
                                     ) : item.status === 'streaming' ? (
-                                      <span className="chat-typing" role="status" aria-label="답변을 작성하고 있어요">
-                                        <span />
-                                        <span />
-                                        <span />
+                                      <span className="chat-streaming-status" role="status">
+                                        답변을 작성하고 있어요
                                       </span>
                                     ) : null}
                                     {item.error && (
@@ -669,11 +676,11 @@ export default function ChatPanel({
                           </button>
                           {contextOpen && (
                             <div className="absolute bottom-full left-3 right-3 z-10 mb-1 space-y-1.5 rounded-surface border border-border bg-surface p-3 text-2xs shadow-lg">
-                              <p className="mb-1 font-semibold text-fg-secondary">사수가 보는 맥락 (토큰, 추정)</p>
-                              {context.sources.map((source) => (
-                                <div key={source.key} className="flex items-center gap-2">
+                              <p className="mb-1 font-semibold text-fg-secondary">직전 답에 제공한 자료 (자료별 토큰은 추정)</p>
+                              {context.sources.map((source, sourceIndex) => (
+                                <div key={`${source.key}-${sourceIndex}`} className="flex items-center gap-2">
                                   <span className="text-fg-secondary">{source.label}</span>
-                                  {source.truncated && <span className="text-fg-muted">앞 3,000자만</span>}
+                                  {source.truncated && <span className="text-fg-muted">일부 생략</span>}
                                   <span className="ml-auto tabular-nums text-fg-muted">
                                     {source.estimated_tokens != null ? `약 ${formatTokens(source.estimated_tokens)}` : ''}
                                   </span>
@@ -699,38 +706,56 @@ export default function ChatPanel({
                       </button>
                     </div>
                   )}
-                  <div className="chat-composer">
-                    <textarea
-                      ref={inputRef}
-                      value={draft}
-                      onChange={(e) => onDraftChange(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                      rows={1}
-                      disabled={!ready || !generationSupported}
-                      aria-label="질문 입력"
-                      placeholder={!generationSupported ? 'Unsupported: 새 질문 생성은 이 실행 모드에서 지원하지 않아요.' : busy ? '답변 중에도 이어서 질문할 수 있어요' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
-                      className="chat-composer-input"
-                    />
-                    {busy && (
-                      <button
-                        type="button"
-                        onClick={stop}
-                        className="chat-stop-button"
-                        aria-label="답변 중지"
-                        title="답변 중지"
-                      >
-                        <Square className="h-3 w-3 fill-current" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleSend}
-                      disabled={!draft.trim() || !canSend}
-                      className="chat-send-button"
-                      aria-label="질문 보내기"
+                  <div
+                    className="discussion-input-shell"
+                    data-beam-active={showBeam ? 'true' : undefined}
+                    data-disabled={!ready || !generationSupported ? 'true' : undefined}
+                  >
+                    <BorderBeam
+                      size="line"
+                      colorVariant="ocean"
+                      strength={beamStrength}
+                      theme={resolvedTheme}
+                      active={showBeam}
+                      borderRadius={11}
                     >
-                      <Send className="h-4 w-4" />
-                    </button>
+                      <div className="chat-composer">
+                        <textarea
+                          ref={inputRef}
+                          value={draft}
+                          onChange={(e) => onDraftChange(e.target.value)}
+                          onKeyDown={handleKeyDown}
+                          rows={1}
+                          disabled={!ready || !generationSupported}
+                          aria-label="질문 입력"
+                          aria-busy={busy || undefined}
+                          placeholder={!generationSupported ? 'Unsupported: 새 질문 생성은 이 실행 모드에서 지원하지 않아요.' : busy ? '답변 중에도 이어서 질문할 수 있어요' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
+                          className="chat-composer-input"
+                        />
+                        <div className="chat-composer-actions">
+                          {busy && (
+                            <button
+                              type="button"
+                              onClick={stop}
+                              className="chat-stop-button"
+                              aria-label="답변 중지"
+                              title="답변 중지"
+                            >
+                              <Square className="h-3 w-3 fill-current" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleSend}
+                            disabled={!draft.trim() || !canSend}
+                            className="chat-send-button"
+                            aria-label="질문 보내기"
+                          >
+                            <Send className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </BorderBeam>
                   </div>
                 </div>
               </>

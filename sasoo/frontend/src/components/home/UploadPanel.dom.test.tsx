@@ -20,6 +20,15 @@ vi.mock('@/lib/api', async (original) => ({
 
 it('opens the saved paper when automatic analysis needs approval', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    media: '',
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
   const container = document.createElement('div');
   const root = createRoot(container);
   try {

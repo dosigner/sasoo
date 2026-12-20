@@ -126,7 +126,7 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
       {visible.length ? <ul className="list-none divide-y divide-border pl-0" aria-label="용어 목록">
         {visible.map(entry => <li key={entry.term} className="py-3 first:pt-0">
           <div className="flex items-start gap-3">
-            <input type="checkbox" aria-label={`${entry.term} 비교 선택`} className="mt-1 h-4 w-4 shrink-0 accent-accent"
+            <input type="checkbox" aria-label={`${entry.term} 비교 선택`} className="term-compare-checkbox mt-1 h-4 w-4 shrink-0 accent-accent"
               checked={selected.includes(entry.term)} disabled={compared.length >= 3 && !selected.includes(entry.term)} onChange={() => toggle(entry.term)} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">

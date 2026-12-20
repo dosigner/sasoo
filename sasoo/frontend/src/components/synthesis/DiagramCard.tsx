@@ -138,19 +138,21 @@ export function DiagramCard({
               <PaperBananaViewer item={item} />
             </div>
           ) : (
-            <Suspense fallback={<Skeleton />}>
-              <MermaidRenderer
-                compact
-                diagram={{
-                  paper_id: paperId,
-                  mermaid_code: item.mermaid_code ?? '',
-                  diagram_type: item.diagram_type,
-                  description: item.description,
-                }}
-                title={item.title}
-                onRepair={onRepair}
-              />
-            </Suspense>
+            <div className="px-4 pb-2">
+              <Suspense fallback={<Skeleton />}>
+                <MermaidRenderer
+                  compact
+                  diagram={{
+                    paper_id: paperId,
+                    mermaid_code: item.mermaid_code ?? '',
+                    diagram_type: item.diagram_type,
+                    description: item.description,
+                  }}
+                  title={item.title}
+                  onRepair={onRepair}
+                />
+              </Suspense>
+            </div>
           )}
         </div>
       )}

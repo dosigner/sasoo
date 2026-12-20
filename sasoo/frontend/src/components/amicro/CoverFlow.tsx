@@ -38,7 +38,7 @@ export default function CoverFlow({ items, activeIndex, onActiveChange, onOpen }
               className="absolute aspect-4/3 w-[180px] cursor-pointer"
               initial={false}
               animate={{ x: t.x * 2.2, rotateY: t.rotateY, z: t.z, scale: t.scale, opacity: t.opacity }}
-              transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 200, damping: 25 }}
+              transition={reduceMotion ? { duration: 0 } : { duration: 0.18, ease: [0.77, 0, 0.175, 1] }}
               style={{ zIndex: 100 - Math.abs(i - activeIndex) }}
               onClick={() => (isActive ? onOpen?.(i) : onActiveChange(i))}
             >

@@ -20,7 +20,7 @@ export default function Tooltip({ children, content, side = 'top', className = '
         <RadixTooltip.Content
           side={side}
           sideOffset={6}
-          className={`z-50 border border-border bg-surface px-2 py-1 text-2xs text-fg shadow-lg rounded-control animate-fade-in data-[state=instant-open]:animate-none ${className}`}
+          className={`z-50 border border-border bg-surface px-2 py-1 text-2xs text-fg shadow-lg rounded-control animate-pop-in origin-(--radix-tooltip-content-transform-origin) data-[state=instant-open]:animate-none ${className}`}
         >
           {content}
           <RadixTooltip.Arrow className="fill-surface" />

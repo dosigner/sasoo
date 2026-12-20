@@ -36,7 +36,7 @@ function paperStatusClass(status: Paper['status']): string {
     case 'analyzing':
       return 'border-accent/40 text-accent';
     case 'error':
-      return 'border-danger/40 text-danger';
+      return 'border-danger/40 text-danger-fg';
     case 'pending':
     default:
       return 'border-warning/40 text-warning-fg';
@@ -70,42 +70,48 @@ export default function RecentPaperRow({
   onOpen: (id: string) => void;
 }) {
   const agent = getAgentMeta(paper.agent_used);
+  const fieldLabel = paperFieldLabel(paper);
+  const subtitle = paper.authors || paper.journal || null;
 
   return (
     <button
       type="button"
       onClick={() => onOpen(String(paper.id))}
-      className="group w-full rounded-surface bg-surface/30 px-4 py-3.5 text-left transition-colors duration-200 hover:bg-surface/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
+      className="group w-full rounded-surface border border-border/50 bg-surface px-4 py-3 text-left transition-colors duration-150 hover:border-border hover:bg-surface-hover/50 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
       aria-label={`${paper.title} 워크벤치 열기`}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-2xs ${paperStatusClass(paper.status)}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${paperStatusDotClass(paper.status)}`} />
-            {paperStatusLabel(paper.status)}
-          </div>
-          <h3 className="mt-3 line-clamp-2 text-base font-semibold leading-6 text-fg transition-colors group-hover:text-fg">
+        <div className="min-w-0 flex-1">
+          <h3 className="line-clamp-1 text-[14px] font-semibold leading-5 text-fg">
             {paper.title}
           </h3>
-          <p className="mt-1.5 line-clamp-1 text-sm leading-5 text-fg-muted">
-            {paper.authors || paper.journal || paperFieldLabel(paper)}
-          </p>
+          {subtitle && (
+            <p className="mt-1 line-clamp-1 text-[13px] leading-5 text-fg-muted">
+              {subtitle}
+            </p>
+          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 text-fg-muted">
+            <span className="tabular-nums">{metaLabel} {metaValue}</span>
+            <span className="text-border" aria-hidden="true">·</span>
+            <span>{fieldLabel}</span>
+            {agent && (
+              <>
+                <span className="text-border" aria-hidden="true">·</span>
+                <span>{agent.name}</span>
+              </>
+            )}
+          </div>
         </div>
-        <span className="mt-0.5 shrink-0 rounded-full bg-surface/70 p-2 text-fg-muted transition-colors group-hover:text-fg">
-          <AppIcon name="arrow-right" className="h-3.5 w-3.5" />
-        </span>
-      </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm leading-5 text-fg-muted">
-        <span>{metaLabel} {metaValue}</span>
-        <span className="h-1 w-1 rounded-full bg-border" />
-        <span>{paperFieldLabel(paper)}</span>
-        {agent && (
-          <>
-            <span className="h-1 w-1 rounded-full bg-border" />
-            <span>{agent.name}</span>
-          </>
-        )}
+        <div className="flex shrink-0 items-center gap-2 pt-0.5">
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${paperStatusClass(paper.status)}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${paperStatusDotClass(paper.status)}`} />
+            {paperStatusLabel(paper.status)}
+          </span>
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full text-fg-muted transition-colors group-hover:text-fg">
+            <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </div>
       </div>
     </button>
   );

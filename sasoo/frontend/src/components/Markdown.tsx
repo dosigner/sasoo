@@ -1,4 +1,4 @@
-import { Children, useContext, useMemo, type ReactNode } from 'react';
+import { Children, memo, useContext, useMemo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -108,7 +108,7 @@ interface MarkdownProps {
   terminology?: boolean;
 }
 
-export function Markdown({
+export const Markdown = memo(function Markdown({
   children,
   className,
   components,
@@ -188,4 +188,4 @@ export function Markdown({
   // <div class=...>로 감쌌으므로 같은 조건으로 감싸 DOM 구조를 그대로 유지한다.
   // 무조건 감싸면 className을 안 주는 호출부(표 셀 등)에 없던 블록 요소가 생긴다.
   return className ? <div className={className}>{markdown}</div> : markdown;
-}
+});

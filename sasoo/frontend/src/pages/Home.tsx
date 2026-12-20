@@ -109,34 +109,31 @@ export default function Home() {
   return (
     <div className="page-container-compact">
       <div className="home-stagger">
-        <section className="page-header-dense mb-4">
-          <div>
-            <div className="archive-kicker">{todayLabel()}</div>
-            <h1 className="mt-1 text-[1.8rem] font-semibold tracking-tighter text-fg">
-              {S.home.greeting}
-            </h1>
-            <p className="mt-1 text-sm text-fg-muted">{S.home.subGreeting}</p>
-          </div>
-        </section>
+        <header className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">
+            {S.home.greeting}
+          </h1>
+          <span className="text-xs text-fg-muted">{todayLabel()}</span>
+        </header>
 
         <UploadPanel paperCount={papersTotal ?? 0} />
 
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
           <section className="card lg:col-span-2">
             <div className="flex items-center justify-between gap-3">
-              <div className="text-2xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
+              <h2 className="text-[18px] font-semibold leading-snug tracking-tight text-fg">
                 {S.home.recentPapers}
-              </div>
+              </h2>
               {recentPapers.length > 0 && (
                 <Link
                   to="/library"
-                  className="text-sm text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                  className="text-[13px] font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
                   {S.home.viewAll}
                 </Link>
               )}
             </div>
-            <div className="mt-3 grid gap-3">
+            <div className="mt-3 grid gap-2.5">
               {papersLoading ? (
                 <ContentState icon={(props) => <AppIcon name="spinner" {...props} />} title={S.library.loading} loading compact tone="muted" />
               ) : papersError ? (
@@ -167,7 +164,7 @@ export default function Home() {
 
           <div className="grid gap-4">
             {cost !== null && (
-              <section className="card">
+              <section className="card animate-fade-in">
                 <div className="text-2xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
                   {S.home.costTitle}
                 </div>

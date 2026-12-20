@@ -1,4 +1,6 @@
-import { useState, useCallback, useEffect, type KeyboardEvent } from 'react';
+// Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092
+
+import { useState, useCallback, useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router';
 import {
   ChevronLeft,
@@ -13,10 +15,11 @@ import { getSettings, type Paper, type PaperStatus } from '@/lib/api';
 import { getAllAgents } from '@/lib/agents';
 import { LEVEL_LABELS, type LevelKey } from '@/components/LevelSlider';
 import { S } from '@/lib/strings';
-import { paperFieldLabel } from '@/lib/workbenchSummaries';
+import { DOMAIN_LABELS, paperFieldLabel } from '@/lib/workbenchSummaries';
 import { useToast } from '@/components/Toast';
 import { ContentState, Modal, Select } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
+import SelectionIndicator from '@/components/ui/SelectionIndicator';
 
 type ViewMode = 'grid' | 'list';
 
@@ -255,6 +258,10 @@ function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowP
 }
 
 export default function Library() {
+  const indicatorId = useId();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [instantView, setInstantView] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -300,7 +307,10 @@ export default function Library() {
 
   // 삭제 예약 중인 논문은 목록에서만 낙관적으로 숨긴다. total/페이지네이션은
   // 실제 삭제(커밋)가 끝나야 서버 값으로 갱신된다.
+  const hiddenPendingPapers = papers.filter((p) => pendingDelete.isPending(String(p.id)));
   const visiblePapers = papers.filter((p) => !pendingDelete.isPending(String(p.id)));
+  const allRowsPendingDelete =
+    papers.length > 0 && visiblePapers.length === 0 && hiddenPendingPapers.length > 0;
 
   const handleOpenPaper = useCallback(
     (id: string) => {
@@ -344,8 +354,14 @@ export default function Library() {
     setDeleteModal({ show: false, paperId: null, paperTitle: '' });
   }, []);
 
+  const clearSearch = useCallback(() => {
+    setSearchValue('');
+    setSearch('');
+  }, [setSearch]);
+
   const clearFilters = useCallback(() => {
     setFilters({
+      search: undefined,
       domain: undefined,
       year: undefined,
       status: undefined,
@@ -357,8 +373,102 @@ export default function Library() {
     setSearchValue('');
   }, [setFilters, setSearch]);
 
-  const hasActiveFilters =
-    filters.search || filters.domain || filters.year || filters.status || (filters.tags && filters.tags.length > 0);
+  const hasActiveFilters = Boolean(
+    filters.search || filters.domain || filters.year || filters.status || (filters.tags && filters.tags.length > 0)
+  );
+  const activeSearchLabel = searchValue.trim() || (filters.search?.trim() ?? '');
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{
+      id: string;
+      label: string;
+      ariaLabel: string;
+      onRemove: () => void;
+    }> = [];
+
+    if (activeSearchLabel) {
+      chips.push({
+        id: 'search',
+        label: `검색 "${activeSearchLabel}"`,
+        ariaLabel: `검색어 ${activeSearchLabel} 해제`,
+        onRemove: clearSearch,
+      });
+    }
+
+    if (filters.domain) {
+      const domainLabel =
+        getAllAgents().find((agent) => agent.domain === filters.domain)?.domain_display ??
+        DOMAIN_LABELS[filters.domain] ??
+        filters.domain;
+      chips.push({
+        id: 'domain',
+        label: `${S.library.domain} ${domainLabel}`,
+        ariaLabel: `${S.library.domain} ${domainLabel} 조건 해제`,
+        onRemove: () => setFilters({ domain: undefined }),
+      });
+    }
+
+    if (filters.year) {
+      chips.push({
+        id: 'year',
+        label: `${S.library.year} ${filters.year}`,
+        ariaLabel: `${S.library.year} ${filters.year} 조건 해제`,
+        onRemove: () => setFilters({ year: undefined }),
+      });
+    }
+
+    if (filters.status) {
+      const label = statusLabel(filters.status);
+      chips.push({
+        id: 'status',
+        label,
+        ariaLabel: `${label} 조건 해제`,
+        onRemove: () => setFilters({ status: undefined }),
+      });
+    }
+
+    if (filters.tags && filters.tags.length > 0) {
+      for (const tag of filters.tags) {
+        chips.push({
+          id: `tag:${tag}`,
+          label: `#${tag}`,
+          ariaLabel: `태그 ${tag} 조건 해제`,
+          onRemove: () => {
+            const remaining = (filters.tags ?? []).filter((item) => item !== tag);
+            setFilters({ tags: remaining.length > 0 ? remaining : undefined });
+          },
+        });
+      }
+    }
+
+    return chips;
+  }, [activeSearchLabel, clearSearch, filters.domain, filters.status, filters.tags, filters.year, setFilters]);
+
+  chipRefs.current.length = activeFilterChips.length;
+
+  const handleDismissChip = useCallback(
+    (index: number, onRemove: () => void) => {
+      const remainingCount = activeFilterChips.length - 1;
+      onRemove();
+      requestAnimationFrame(() => {
+        if (remainingCount <= 0) {
+          searchInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
+        const nextIndex = Math.min(index, remainingCount - 1);
+        const nextButton = chipRefs.current[nextIndex];
+        (nextButton ?? searchInputRef.current)?.focus({ preventScroll: true });
+      });
+    },
+    [activeFilterChips.length]
+  );
+
+  const handleClearAllFromBar = useCallback(() => {
+    clearFilters();
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus({ preventScroll: true });
+    });
+  }, [clearFilters]);
 
   const from = (page - 1) * (filters.page_size || 20) + 1;
   const to = Math.min(page * (filters.page_size || 20), total);
@@ -379,31 +489,26 @@ export default function Library() {
   return (
     <div className="page-container-wide">
       <section className="library-archive-header archive-panel panel-compact mb-4">
-        <div className="page-header-dense">
-          <div>
-            <div className="archive-kicker">{S.library.heroKicker}</div>
-            <h1 className="mt-1 text-[1.8rem] font-semibold tracking-tighter text-fg">
-              {S.library.title}
-            </h1>
-            <p className="mt-1 max-w-2xl text-sm leading-6 text-fg-muted">
-              {S.library.heroBody}
-            </p>
-            <div className="page-status-strip mt-3">
-              <span>{loading ? S.library.loading : error ? '논문 수를 확인할 수 없어요' : S.library.paperCount(total)}</span>
-              {completedTotal !== null && (
-                <>
-                  <span className="h-1 w-1 rounded-full bg-border" />
-                  <span>{S.library.collectionReady(completedTotal)}</span>
-                </>
-              )}
-            </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-fg">
+            {S.library.title}
+          </h1>
+          <div className="page-status-strip">
+            <span>{loading ? S.library.loading : error ? '논문 수를 확인할 수 없어요' : S.library.paperCount(total)}</span>
+            {completedTotal !== null && (
+              <>
+                <span className="h-1 w-1 rounded-full bg-border" />
+                <span>{S.library.collectionReady(completedTotal)}</span>
+              </>
+            )}
           </div>
         </div>
 
-        <div className="library-controlbar mt-4 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:items-center">
-          <div className="relative" role="search">
-            <AppIcon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-muted" />
+        <div className="library-controlbar mt-4">
+          <div className="library-search-wrap relative" role="search">
+            <AppIcon name="search" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
             <input
+              ref={searchInputRef}
               type="text"
               placeholder={S.library.searchPlaceholder}
               value={searchValue}
@@ -411,94 +516,152 @@ export default function Library() {
                 setSearchValue(e.target.value);
                 setSearch(e.target.value);
               }}
-              className="w-full rounded-full border border-border bg-surface px-10 py-3 text-sm text-fg outline-hidden transition-colors placeholder:text-fg-muted focus:border-accent focus-visible:ring-2 focus-visible:ring-accent"
+              className={`w-full rounded-full border border-border bg-surface py-2.5 pl-10 text-[14px] text-fg outline-hidden transition-colors placeholder:text-fg-muted focus:border-accent focus-visible:ring-2 focus-visible:ring-accent ${
+                searchValue ? 'pr-10' : 'pr-4'
+              }`}
               aria-label="논문 검색"
             />
+            {searchValue && (
+              <button
+                type="button"
+                data-search-clear
+                onClick={() => {
+                  clearSearch();
+                  searchInputRef.current?.focus({ preventScroll: true });
+                }}
+                aria-label="검색어 지우기"
+                className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <AppIcon name="close" className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
-          <button
-            onClick={() => setShowFilters(!showFilters)}
-            className={`inline-flex items-center justify-center gap-2 rounded-full border px-4 py-3 text-xs transition-colors ${
-              showFilters || hasActiveFilters
-                ? 'border-accent/30 bg-accent/10 text-accent'
-                : 'border-border bg-surface text-fg-secondary hover:border-fg-muted'
-            }`}
-            aria-expanded={showFilters}
-            aria-label="필터 열기/닫기"
-          >
-            <AppIcon name="filter" className="w-3.5 h-3.5" />
-            {S.library.filters}
-            {hasActiveFilters && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-            <AppIcon
-              name="chevron-down"
-              className={`w-3 h-3 transition-transform ${showFilters ? 'rotate-180' : ''}`}
-            />
-          </button>
-
-          {viewMode === 'grid' && (
-            <Select
-              value={`${filters.sort_by}:${filters.sort_order}`}
-              onValueChange={(value) => {
-                const [sort_by, sort_order] = value.split(':') as [
-                  'created_at' | 'title' | 'year' | 'analyzed_at',
-                  'asc' | 'desc',
-                ];
-                setFilters({ sort_by, sort_order });
-              }}
-              aria-label="정렬 기준"
-              className="rounded-full"
-              options={[
-                { value: 'created_at:desc', label: S.library.newestFirst },
-                { value: 'created_at:asc', label: S.library.oldestFirst },
-                { value: 'title:asc', label: S.library.titleAZ },
-                { value: 'title:desc', label: S.library.titleZA },
-                { value: 'year:desc', label: S.library.yearNewest },
-                { value: 'year:asc', label: S.library.yearOldest },
-                { value: 'analyzed_at:desc', label: S.library.recentlyAnalyzed },
-              ]}
-            />
-          )}
-
-          <div className="inline-flex items-center rounded-full border border-border bg-surface p-1">
+          <div className="library-control-group">
             <button
-              onClick={() => setViewMode('list')}
-              className={`rounded-full px-3 py-2 text-xs transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-accent/10 text-accent'
-                  : 'text-fg-muted hover:text-fg-secondary'
+              type="button"
+              onClick={() => setShowFilters(!showFilters)}
+              className={`inline-flex items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+                showFilters || hasActiveFilters
+                  ? 'border-accent/35 bg-accent/10 text-accent'
+                  : 'border-border bg-surface text-fg-secondary hover:border-fg-muted hover:text-fg'
               }`}
-              aria-label={S.library.listView}
-              aria-pressed={viewMode === 'list'}
+              aria-expanded={showFilters}
+              aria-label="필터 열기/닫기"
             >
-              {S.library.listView}
+              <AppIcon name="filter" className="h-3.5 w-3.5" />
+              {S.library.filters}
+              {hasActiveFilters && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+              <AppIcon
+                name="chevron-down"
+                className={`h-3 w-3 transition-transform ${showFilters ? 'rotate-180' : ''}`}
+              />
             </button>
-            <button
-              onClick={() => setViewMode('grid')}
-              className={`rounded-full px-3 py-2 text-xs transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-accent/10 text-accent'
-                  : 'text-fg-muted hover:text-fg-secondary'
-              }`}
-              aria-label={S.library.gridView}
-              aria-pressed={viewMode === 'grid'}
-            >
-              {S.library.gridView}
-            </button>
+
+            {viewMode === 'grid' && (
+              <Select
+                value={`${filters.sort_by}:${filters.sort_order}`}
+                onValueChange={(value) => {
+                  const [sort_by, sort_order] = value.split(':') as [
+                    'created_at' | 'title' | 'year' | 'analyzed_at',
+                    'asc' | 'desc',
+                  ];
+                  setFilters({ sort_by, sort_order });
+                }}
+                aria-label="정렬 기준"
+                className="rounded-full"
+                options={[
+                  { value: 'created_at:desc', label: S.library.newestFirst },
+                  { value: 'created_at:asc', label: S.library.oldestFirst },
+                  { value: 'title:asc', label: S.library.titleAZ },
+                  { value: 'title:desc', label: S.library.titleZA },
+                  { value: 'year:desc', label: S.library.yearNewest },
+                  { value: 'year:asc', label: S.library.yearOldest },
+                  { value: 'analyzed_at:desc', label: S.library.recentlyAnalyzed },
+                ]}
+              />
+            )}
+
+            <div className="inline-flex items-center rounded-full border border-border bg-surface p-1">
+              <button
+                type="button"
+                onClick={(event) => { setInstantView(event.detail === 0); setViewMode('list'); }}
+                className={`relative rounded-full px-3 py-1.5 text-[13px] transition-colors ${
+                  viewMode === 'list'
+                    ? 'font-medium text-accent'
+                    : 'text-fg-muted hover:text-fg-secondary'
+                }`}
+                aria-label={S.library.listView}
+                aria-pressed={viewMode === 'list'}
+              >
+                {viewMode === 'list' && <SelectionIndicator id={`library-view-${indicatorId}`} instant={instantView} className="rounded-full bg-accent/10" />}
+                <span className="relative">{S.library.listView}</span>
+              </button>
+              <button
+                type="button"
+                onClick={(event) => { setInstantView(event.detail === 0); setViewMode('grid'); }}
+                className={`relative rounded-full px-3 py-1.5 text-[13px] transition-colors ${
+                  viewMode === 'grid'
+                    ? 'font-medium text-accent'
+                    : 'text-fg-muted hover:text-fg-secondary'
+                }`}
+                aria-label={S.library.gridView}
+                aria-pressed={viewMode === 'grid'}
+              >
+                {viewMode === 'grid' && <SelectionIndicator id={`library-view-${indicatorId}`} instant={instantView} className="rounded-full bg-accent/10" />}
+                <span className="relative">{S.library.gridView}</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        {activeFilterChips.length > 0 && (
+          <div
+            data-active-filters
+            role="group"
+            aria-label="적용된 조건"
+            className="library-active-filters"
+          >
+            <div className="library-active-filters-list">
+              {activeFilterChips.map((chip, index) => (
+                <button
+                  key={chip.id}
+                  ref={(node) => {
+                    chipRefs.current[index] = node;
+                  }}
+                  type="button"
+                  data-filter-chip={chip.id}
+                  aria-label={chip.ariaLabel}
+                  onClick={() => handleDismissChip(index, chip.onRemove)}
+                  className="library-filter-chip"
+                >
+                  <span className="truncate">{chip.label}</span>
+                  <span className="library-filter-chip-x" aria-hidden="true">
+                    <AppIcon name="close" className="h-3 w-3" />
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              data-clear-all-filters
+              onClick={handleClearAllFromBar}
+              className="library-clear-all-btn"
+            >
+              {S.library.clearAll}
+            </button>
+          </div>
+        )}
       </section>
 
       {showFilters && (
         <section className="library-filter-panel mb-4">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <div className="text-2xs uppercase tracking-[0.16em] text-fg-muted">분류 기준</div>
-              <div className="mt-1 text-sm leading-6 text-fg-secondary">분석 담당과 상태로 먼저 좁히고, 연도와 태그는 보조 기준으로 쓰세요. 표시된 학술 분야와 분석 담당은 다를 수 있어요.</div>
-            </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold text-fg-secondary">필터</h2>
             {hasActiveFilters && (
               <button
                 onClick={clearFilters}
-                className="rounded-full border border-border px-3 py-2 text-xs text-fg-secondary transition-colors hover:border-fg-muted hover:text-fg"
+                className="rounded-full border border-border px-3 py-1.5 text-xs text-fg-secondary transition-colors hover:border-fg-muted hover:text-fg"
               >
                 {S.library.clearAll}
               </button>
@@ -619,44 +782,56 @@ export default function Library() {
         />
       )}
 
-      {loading && (
+      {!error && loading && (
         <div className="flex items-center justify-center py-20" role="status" aria-busy="true">
           <span className="text-sm shimmer-label">{S.library.loading}</span>
         </div>
       )}
 
-      {!loading && !error && visiblePapers.length === 0 && (
-        <div className="archive-panel px-6 py-16 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-border bg-bg">
-            <AppIcon name="library" className="w-6 h-6 text-fg-muted" />
-          </div>
-          <h3 className="text-lg font-semibold text-fg-secondary mb-2">
-            {hasActiveFilters ? S.library.noMatch : S.library.noPapers}
-          </h3>
-          <p className="mx-auto max-w-md text-sm leading-relaxed text-fg-muted mb-4">
-            {hasActiveFilters
-              ? S.library.noMatchDesc
-              : S.library.noPapersDesc}
-          </p>
-          {hasActiveFilters ? (
-            <button
-              onClick={clearFilters}
-              className="rounded-full border border-border px-4 py-2 text-sm text-fg transition-colors hover:border-fg-muted"
-            >
-              {S.library.clearFilters}
-            </button>
-          ) : canMutate ? (
-            <button
-              onClick={handleGoUpload}
-              className="btn-primary"
-            >
-              <AppIcon name="upload" className="w-4 h-4" />
-              {S.library.emptyCta}
-            </button>
-          ) : (
-            <p className="text-sm text-fg-muted">Unsupported: 이 격리 실행 모드에서는 업로드할 수 없어요.</p>
-          )}
-        </div>
+      {!loading && !error && allRowsPendingDelete && (
+        <ContentState
+          icon={(props) => <AppIcon name="delete" {...props} />}
+          title="선택한 논문을 삭제하고 있어요"
+          description="잠시 후 보관함에서 영구 삭제돼요. 취소하면 바로 목록으로 돌아와요."
+          actionLabel="삭제 취소"
+          onAction={() => {
+            hiddenPendingPapers.forEach((paper) => pendingDelete.cancel?.(String(paper.id)));
+          }}
+          tone="muted"
+          className="mb-5"
+        />
+      )}
+
+      {!loading && !error && papers.length === 0 && (
+        hasActiveFilters ? (
+          <ContentState
+            icon={(props) => <AppIcon name="search" {...props} />}
+            title={S.library.noMatch}
+            description={S.library.noMatchDesc}
+            actionLabel={S.library.clearFilters}
+            onAction={clearFilters}
+            tone="muted"
+            className="mb-5"
+          />
+        ) : canMutate ? (
+          <ContentState
+            icon={(props) => <AppIcon name="library" {...props} />}
+            title={S.library.noPapers}
+            description={S.library.noPapersDesc}
+            actionLabel={S.library.emptyCta}
+            onAction={handleGoUpload}
+            tone="default"
+            className="mb-5"
+          />
+        ) : (
+          <ContentState
+            icon={(props) => <AppIcon name="library" {...props} />}
+            title={S.library.noPapers}
+            description="Unsupported: 이 격리 실행 모드에서는 업로드할 수 없어요."
+            tone="muted"
+            className="mb-5"
+          />
+        )
       )}
 
       {!loading && !error && visiblePapers.length > 0 && viewMode === 'list' && (

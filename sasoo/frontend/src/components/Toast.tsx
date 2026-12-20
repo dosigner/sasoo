@@ -155,7 +155,7 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
         relative overflow-hidden rounded-xl shadow-lg border
         w-96 max-w-full
         transition-[opacity,transform] duration-200 ease-out
-        ${isExiting ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0 animate-slide-in-right'}
+        ${isExiting ? 'opacity-0 translate-y-2 motion-reduce:translate-y-0' : 'opacity-100 translate-y-0 animate-slide-up'}
         toast-surface border-border/50
       `}
     >
@@ -180,7 +180,7 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
             {toast.action && (
               <button
                 onClick={handleActionClick}
-                className="mt-1.5 text-xs font-semibold text-accent hover:underline"
+                className="mt-1.5 text-xs font-semibold text-accent transition-transform hover:underline motion-safe:active:scale-[0.97] motion-reduce:transition-none"
               >
                 {toast.action.label}
               </button>

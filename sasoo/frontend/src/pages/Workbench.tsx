@@ -66,6 +66,7 @@ export default function Workbench() {
   const [searchRequest, setSearchRequest] = useState<PdfSearchRequest | null>(null);
   const [citationFocus, setCitationFocus] = useState<CitationFocus | null>(null);
   const [selection, setSelection] = useState<PdfTextSelection | null>(null);
+  const [animatePdfToggle, setAnimatePdfToggle] = useState(false);
   const pdfAreaRef = useRef<HTMLDivElement>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState('');
@@ -104,6 +105,12 @@ export default function Workbench() {
     togglePdf,
     setSplitPreset,
   } = useWorkbenchLayout();
+
+  useEffect(() => {
+    if (!animatePdfToggle) return;
+    const timer = window.setTimeout(() => setAnimatePdfToggle(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [animatePdfToggle, pdfCollapsed]);
 
   const {
     showAnalysisConfirm,
@@ -334,7 +341,7 @@ export default function Workbench() {
     visual_state: paper.visual_state,
   };
   // Legacy Python responses predate capability flags. Rust must explicitly opt in.
-  const interactiveCapability = paper.read_only || paper.generation_supported === false
+  const interactiveCapability = paper.generation_supported === false
     ? false : paper.interactive_supported ?? (paper.backend_mode ? false : undefined);
   const interactiveSupported = interactiveCapability !== false;
   const chatStarters = buildChatStarterPrompts({
@@ -410,18 +417,19 @@ export default function Workbench() {
         primaryActionLabel={primaryActionLabel}
         staleModel={statusSummary.staleModel}
         onBack={() => navigate('/library')}
-        onTogglePdf={togglePdf}
-        onSplitPresetChange={setSplitPreset}
+        onTogglePdf={(event) => { setAnimatePdfToggle(event.detail !== 0); togglePdf(); }}
+        onSplitPresetChange={(preset) => { setAnimatePdfToggle(false); setSplitPreset(preset); }}
         onStartAnalysis={openAnalysisConfirm}
         onCancelAnalysis={() => void onCancelCurrentAnalysis()}
       />
 
       <div ref={containerRef} className="flex flex-1 min-h-0">
-        {!pdfCollapsed && (
           <div
             ref={pdfAreaRef}
-            className="relative h-full overflow-hidden"
-            style={{ width: `${splitPosition}%` }}
+            className={`relative h-full overflow-hidden ${animatePdfToggle && !isResizing && !isSnapping ? 'workbench-pane-transition' : ''}`}
+            style={{ width: pdfCollapsed ? '0%' : `${splitPosition}%` }}
+            aria-hidden={pdfCollapsed}
+            inert={pdfCollapsed}
           >
             <Suspense
               fallback={
@@ -444,13 +452,14 @@ export default function Workbench() {
               selection={selection}
               containerRef={pdfAreaRef}
               onExplain={handleExplainSelection}
+              onSearch={handleGuideSearch}
+              onDismiss={() => setSelection(null)}
               tooLong={selection !== null && isSelectionTooLong(selection.text)}
             />}
             {isResizing && (
               <div className="absolute inset-0 z-10" />
             )}
           </div>
-        )}
 
         {!pdfCollapsed && (
           <div
@@ -460,15 +469,15 @@ export default function Workbench() {
             aria-valuemin={20}
             aria-valuemax={80}
             aria-label={S.workbench.panelResize}
-            onMouseDown={handleMouseDown}
-            onDoubleClick={handleDoubleClick}
-            onKeyDown={handleKeyDown}
+            onMouseDown={(event) => { setAnimatePdfToggle(false); handleMouseDown(event); }}
+            onDoubleClick={() => { setAnimatePdfToggle(false); handleDoubleClick(); }}
+            onKeyDown={(event) => { setAnimatePdfToggle(false); handleKeyDown(event); }}
             className={`resize-handle ${isResizing ? 'active' : ''} ${isSnapping ? 'snapping' : ''}`}
           />
         )}
 
         <div
-          className="flex h-full overflow-hidden bg-bg"
+          className={`flex h-full overflow-hidden bg-bg ${animatePdfToggle && !isResizing && !isSnapping ? 'workbench-pane-transition' : ''}`}
           style={{ width: pdfCollapsed ? '100%' : `${100 - splitPosition}%` }}
         >
           <div className="min-w-0 flex-1">

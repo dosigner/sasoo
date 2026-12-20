@@ -83,6 +83,19 @@ it('disables persisted settings in synthetic Rust mode', async () => {
   expect(container.textContent).toContain('Unsupported: 격리 Rust 실행');
   expect(container.querySelector('fieldset')?.disabled).toBe(true);
 });
+it('removes only the clicked tag when multiple tags are active', async () => {
+  const setFilters = vi.fn();
+  mocks.usePapers.mockReturnValue({
+    ...mocks.usePapers(),
+    setFilters,
+    filters: { tags: ['robotics', 'sim2real'], year: 2025 },
+  });
+  await render(<Library />);
+  const tagChip = container.querySelector<HTMLButtonElement>('[data-filter-chip="tag:robotics"]');
+  expect(tagChip).not.toBeNull();
+  act(() => tagChip!.click());
+  expect(setFilters).toHaveBeenCalledWith({ tags: ['sim2real'] });
+});
 it('keeps Home fetch failures separate from its empty state and lets users retry', async () => {
   await render(<Home />);
   expect(container.textContent).not.toContain(S.home.recentEmpty);
