@@ -1,6 +1,8 @@
 pub mod artifacts;
 pub mod coordinates;
 #[cfg(feature = "pdf-xberg-native")]
+mod enrichment;
+#[cfg(feature = "pdf-xberg-native")]
 pub mod import;
 pub mod legacy_context;
 pub mod legacy_helper;
@@ -38,7 +40,7 @@ pub fn extract_document(
     }
     if options.engine.name == "xberg-native-pdf" {
         #[cfg(feature = "pdf-xberg-native")]
-        return native::extract(input, options, cancel);
+        return native::extract(input, options, cancel).map(|data| data.document);
         #[cfg(not(feature = "pdf-xberg-native"))]
         return Err(SasooError::Unsupported(
             "PDF engine 'xberg-native-pdf' requires a build with --features pdf-xberg-native; no fallback was run".into(),

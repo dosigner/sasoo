@@ -14,11 +14,16 @@ fn re(pattern: &str) -> Regex {
 }
 
 static JOURNAL: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(?:Nature|Science|Cell|Phys\.[\s\x1c-\x1f]*Rev(?:[\s\x1c-\x1f]+\w+)?|Adv\.[\s\x1c-\x1f]*Mater|ACS[\s\x1c-\x1f]+\w+|IEEE(?:[\s\x1c-\x1f]+\w+)?|Opt\.[\s\x1c-\x1f]*Express|Biomed\.[\s\x1c-\x1f]*Opt\.[\s\x1c-\x1f]*Express|Biomedical[\s\x1c-\x1f]+optics[\s\x1c-\x1f]+express|Opt\.[\s\x1c-\x1f]*Eng\.?|Astron\.[\s\x1c-\x1f]*Astrophys\.?|J\.[\s\x1c-\x1f]*Biophotonics|J\.[\s\x1c-\x1f]*Opt\.[\s\x1c-\x1f]*Soc\.[\s\x1c-\x1f]*Am\.[\s\x1c-\x1f]*[AB]?|J\.[\s\x1c-\x1f]*Astron\.[\s\x1c-\x1f]*Telesc\.[\s\x1c-\x1f]*Instrum\.[\s\x1c-\x1f]*Syst\.?|Appl\.[\s\x1c-\x1f]*\w+|Proc\.[\s\x1c-\x1f]*SPIE|Ann\.[\s\x1c-\x1f]*\w+|Light:[\s\x1c-\x1f]*\w+|Optica|Photonics|Laser|Chem\.[\s\x1c-\x1f]*\w+|Angew\.[\s\x1c-\x1f]*\w+|PNAS|PLoS|BMC[\s\x1c-\x1f]+\w+|Nat\.[\s\x1c-\x1f]*\w+)\b[^,;.]*")
+    re(
+        r"(?i)\b(?:Nature|Science|Cell|Phys\.[\s\x1c-\x1f]*Rev(?:[\s\x1c-\x1f]+\w+)?|Adv\.[\s\x1c-\x1f]*Mater|ACS[\s\x1c-\x1f]+\w+|IEEE(?:[\s\x1c-\x1f]+\w+)?|Opt\.[\s\x1c-\x1f]*Express|Biomed\.[\s\x1c-\x1f]*Opt\.[\s\x1c-\x1f]*Express|Biomedical[\s\x1c-\x1f]+optics[\s\x1c-\x1f]+express|Opt\.[\s\x1c-\x1f]*Eng\.?|Astron\.[\s\x1c-\x1f]*Astrophys\.?|J\.[\s\x1c-\x1f]*Biophotonics|J\.[\s\x1c-\x1f]*Opt\.[\s\x1c-\x1f]*Soc\.[\s\x1c-\x1f]*Am\.[\s\x1c-\x1f]*[AB]?|J\.[\s\x1c-\x1f]*Astron\.[\s\x1c-\x1f]*Telesc\.[\s\x1c-\x1f]*Instrum\.[\s\x1c-\x1f]*Syst\.?|Appl\.[\s\x1c-\x1f]*\w+|Proc\.[\s\x1c-\x1f]*SPIE|Ann\.[\s\x1c-\x1f]*\w+|Light:[\s\x1c-\x1f]*\w+|Optica|Photonics|Laser|Chem\.[\s\x1c-\x1f]*\w+|Angew\.[\s\x1c-\x1f]*\w+|PNAS|PLoS|BMC[\s\x1c-\x1f]+\w+|Nat\.[\s\x1c-\x1f]*\w+)\b[^,;.]*",
+    )
 });
-static BRACKET_CITE: LazyLock<Regex> = LazyLock::new(|| re(r"\[\d+(?:[,\s\x1c-\x1f\-\x{2013}]+\d+)*\]"));
+static BRACKET_CITE: LazyLock<Regex> =
+    LazyLock::new(|| re(r"\[\d+(?:[,\s\x1c-\x1f\-\x{2013}]+\d+)*\]"));
 static AUTHOR_YEAR_CITE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"\([A-Z][a-z]+(?:[\s\x1c-\x1f]+(?:et[\s\x1c-\x1f]+al\.|and[\s\x1c-\x1f]+[A-Z][a-z]+))?,?[\s\x1c-\x1f]*\d{4}\)")
+    re(
+        r"\([A-Z][a-z]+(?:[\s\x1c-\x1f]+(?:et[\s\x1c-\x1f]+al\.|and[\s\x1c-\x1f]+[A-Z][a-z]+))?,?[\s\x1c-\x1f]*\d{4}\)",
+    )
 });
 static BRACKET_NUM: LazyLock<Regex> = LazyLock::new(|| re(r"\[(\d+)\]"));
 static CITE_GROUP: LazyLock<Regex> = LazyLock::new(|| re(r"\[([\d,\s\x1c-\x1f\-\x{2013}]+)\]"));
@@ -30,9 +35,12 @@ static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})\b"));
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| re("[\"\u{201c}](.+?)[\"\u{201d}]"));
 static INITIAL_DOT: LazyLock<Regex> = LazyLock::new(|| re(r"\b[A-Z]\."));
 static ET_AL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bet[\s\x1c-\x1f]+al\b"));
-static ET_AL_TAIL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[\s\x1c-\x1f]*et[\s\x1c-\x1f]+al\.?[\s\x1c-\x1f]*$"));
+static ET_AL_TAIL: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)[\s\x1c-\x1f]*et[\s\x1c-\x1f]+al\.?[\s\x1c-\x1f]*$"));
 static AUTHOR_SPLIT: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"[\s\x1c-\x1f]+and[\s\x1c-\x1f]+|[\s\x1c-\x1f]*&[\s\x1c-\x1f]*|[\s\x1c-\x1f]*;[\s\x1c-\x1f]*")
+    re(
+        r"[\s\x1c-\x1f]+and[\s\x1c-\x1f]+|[\s\x1c-\x1f]*&[\s\x1c-\x1f]*|[\s\x1c-\x1f]*;[\s\x1c-\x1f]*",
+    )
 });
 static INITIAL_TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"^[A-Z]\.?$"));
 static NAME_TOKEN: LazyLock<Regex> =
@@ -42,10 +50,47 @@ static PAPER_AUTHOR_SPLIT: LazyLock<Regex> = LazyLock::new(|| re(r"[,;&]+"));
 static ND: LazyLock<Regex> = LazyLock::new(|| re(r"^\d$"));
 
 const NOT_A_CITATION_WORD: &[&str] = &[
-    "table", "fig", "figs", "figure", "eq", "eqs", "equation", "section", "sec", "ref", "refs", "chapter",
-    "appendix", "algorithm", "step", "phase", "level", "type", "class", "group", "case", "mode", "model",
-    "method", "sample", "test", "exp", "part", "panel", "note", "line", "row", "col", "column", "item", "task",
-    "stage", "round", "run", "set", "version",
+    "table",
+    "fig",
+    "figs",
+    "figure",
+    "eq",
+    "eqs",
+    "equation",
+    "section",
+    "sec",
+    "ref",
+    "refs",
+    "chapter",
+    "appendix",
+    "algorithm",
+    "step",
+    "phase",
+    "level",
+    "type",
+    "class",
+    "group",
+    "case",
+    "mode",
+    "model",
+    "method",
+    "sample",
+    "test",
+    "exp",
+    "part",
+    "panel",
+    "note",
+    "line",
+    "row",
+    "col",
+    "column",
+    "item",
+    "task",
+    "stage",
+    "round",
+    "run",
+    "set",
+    "version",
 ];
 const SUPERSCRIPT_BRACKET_MAX: usize = 5;
 
@@ -117,23 +162,40 @@ pub fn detect_citation_style(body: &str) -> &'static str {
 
 /// `re.findall(r'\[(\d+)\]\s*(.+?)(?=\[\d+\]|\Z)', text, re.DOTALL)`.
 fn bracket_matches(text: &str) -> Vec<(String, String)> {
-    let marks: Vec<(usize, usize, String)> =
-        BRACKET_NUM.captures_iter(text).map(|c| (c.get(0).unwrap().start(), c.get(0).unwrap().end(), c[1].to_owned())).collect();
+    let marks: Vec<(usize, usize, String)> = BRACKET_NUM
+        .captures_iter(text)
+        .map(|c| {
+            (
+                c.get(0).unwrap().start(),
+                c.get(0).unwrap().end(),
+                c[1].to_owned(),
+            )
+        })
+        .collect();
     let mut out = Vec::new();
     let mut pos = 0;
     for (i, (start, end, num)) in marks.iter().enumerate() {
         if *start < pos {
             continue;
         }
-        let ws_end = end + text[*end..].find(|c| !is_py_space(c)).unwrap_or(text.len() - end);
+        let ws_end = end
+            + text[*end..]
+                .find(|c| !is_py_space(c))
+                .unwrap_or(text.len() - end);
         let content = if ws_end < text.len() {
             ws_end
         } else if ws_end > *end {
-            text[..ws_end].char_indices().next_back().map_or(ws_end, |(i, _)| i)
+            text[..ws_end]
+                .char_indices()
+                .next_back()
+                .map_or(ws_end, |(i, _)| i)
         } else {
             continue; // `[n]` at the very end: `.+?` has nothing to take.
         };
-        let stop = marks[i + 1..].iter().find(|m| m.0 > content).map_or(text.len(), |m| m.0);
+        let stop = marks[i + 1..]
+            .iter()
+            .find(|m| m.0 > content)
+            .map_or(text.len(), |m| m.0);
         out.push((num.clone(), text[content..stop].to_owned()));
         pos = stop;
     }
@@ -165,7 +227,13 @@ fn dot_matches(text: &str) -> Vec<(String, String)> {
         de > d && chars.get(de) == Some(&'.')
     };
     let attempt = |p: usize, from_start: bool| -> Option<(String, String, usize)> {
-        let after = if from_start { p } else if chars.get(p) == Some(&'\n') { p + 1 } else { return None };
+        let after = if from_start {
+            p
+        } else if chars.get(p) == Some(&'\n') {
+            p + 1
+        } else {
+            return None;
+        };
         let d = skip_ws(after);
         let de = digits_end(d);
         if de == d || chars.get(de) != Some(&'.') {
@@ -176,9 +244,19 @@ fn dot_matches(text: &str) -> Vec<(String, String)> {
         if ws_end == ws {
             return None;
         }
-        let content = if ws_end < n { ws_end } else if ws_end - ws >= 2 { ws_end - 1 } else { return None };
+        let content = if ws_end < n {
+            ws_end
+        } else if ws_end - ws >= 2 {
+            ws_end - 1
+        } else {
+            return None;
+        };
         let stop = (content + 1..n).find(|&e| lookahead(e)).unwrap_or(n);
-        Some((chars[d..de].iter().collect(), chars[content..stop].iter().collect(), stop))
+        Some((
+            chars[d..de].iter().collect(),
+            chars[content..stop].iter().collect(),
+            stop,
+        ))
     };
     let mut out = Vec::new();
     let mut p = 0;
@@ -204,8 +282,10 @@ fn parse_references(text: &str) -> Vec<ParsedRef> {
     if py_strip(text).is_empty() {
         return Vec::new();
     }
-    let candidates: Vec<Vec<(String, String)>> =
-        [bracket_matches(text), dot_matches(text)].into_iter().filter(|m| m.len() >= 3).collect();
+    let candidates: Vec<Vec<(String, String)>> = [bracket_matches(text), dot_matches(text)]
+        .into_iter()
+        .filter(|m| m.len() >= 3)
+        .collect();
     if !candidates.is_empty() {
         let mut best = &candidates[0];
         for candidate in &candidates[1..] {
@@ -241,7 +321,11 @@ fn parse_references(text: &str) -> Vec<ParsedRef> {
 }
 
 fn parse_single_reference(raw: &str, num: u64) -> ParsedRef {
-    let mut r = ParsedRef { ref_num: num, raw_text: raw.to_owned(), ..ParsedRef::default() };
+    let mut r = ParsedRef {
+        ref_num: num,
+        raw_text: raw.to_owned(),
+        ..ParsedRef::default()
+    };
     let normalized = SPACES.replace_all(raw, " ");
     let text = py_strip(&normalized);
     let journal = JOURNAL.find(text);
@@ -249,7 +333,10 @@ fn parse_single_reference(raw: &str, num: u64) -> ParsedRef {
     if let Some(y) = &year {
         r.year = py_int(&y[1]);
     }
-    let prefix_end = journal.map(|m| m.start()).or_else(|| year.as_ref().map(|y| y.get(0).unwrap().start())).unwrap_or(text.len());
+    let prefix_end = journal
+        .map(|m| m.start())
+        .or_else(|| year.as_ref().map(|y| y.get(0).unwrap().start()))
+        .unwrap_or(text.len());
     let (authors, title) = split_reference_prefix(strip_chars(&text[..prefix_end], " ,.;"));
     r.authors = authors;
     r.title = title;
@@ -259,7 +346,9 @@ fn parse_single_reference(raw: &str, num: u64) -> ParsedRef {
         r.title = q[1].to_owned();
     }
     if let Some(m) = journal {
-        r.journal = py_strip(m.as_str()).trim_end_matches(['.', ',', ';']).to_owned();
+        r.journal = py_strip(m.as_str())
+            .trim_end_matches(['.', ',', ';'])
+            .to_owned();
     }
     r
 }
@@ -315,7 +404,10 @@ fn split_reference_prefix(prefix: &str) -> (String, String) {
     if let Some((head, tail)) = prefix.split_once(". ")
         && looks_like_author_prefix(head)
     {
-        return (strip_chars(head, " ,.;").to_owned(), strip_chars(tail, " ,.;").to_owned());
+        return (
+            strip_chars(head, " ,.;").to_owned(),
+            strip_chars(tail, " ,.;").to_owned(),
+        );
     }
     (String::new(), prefix.to_owned())
 }
@@ -326,7 +418,16 @@ fn looks_like_author_prefix(text: &str) -> bool {
         return false;
     }
     let lower = normalized.to_lowercase();
-    if ["introduction", "method", "results", "discussion", "conclusion"].iter().any(|p| lower.starts_with(p)) {
+    if [
+        "introduction",
+        "method",
+        "results",
+        "discussion",
+        "conclusion",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p))
+    {
         return false;
     }
     INITIAL_DOT.is_match(normalized)
@@ -341,9 +442,15 @@ fn superscript_matches(sentence: &str) -> Vec<(String, String)> {
     let chars: Vec<char> = sentence.chars().collect();
     let n = chars.len();
     let digit_run = |p: usize| (p..n.min(p + 3)).take_while(|&i| is_d(chars[i])).count();
-    let tail_ok = |p: usize| !(p < n && is_d(chars[p]) || p + 1 < n && chars[p] == '.' && is_d(chars[p + 1]));
+    let tail_ok =
+        |p: usize| !(p < n && is_d(chars[p]) || p + 1 < n && chars[p] == '.' && is_d(chars[p + 1]));
     // Greedy `(?:[,–-]\d{1,3})*` followed by the lookaheads, with backtracking.
-    fn star(p: usize, chars: &[char], run: &dyn Fn(usize) -> usize, ok: &dyn Fn(usize) -> bool) -> Option<usize> {
+    fn star(
+        p: usize,
+        chars: &[char],
+        run: &dyn Fn(usize) -> usize,
+        ok: &dyn Fn(usize) -> bool,
+    ) -> Option<usize> {
         if p < chars.len() && matches!(chars[p], ',' | '\u{2013}' | '-') {
             for k in (1..=run(p + 1)).rev() {
                 if let Some(end) = star(p + 1 + k, chars, run, ok) {
@@ -357,13 +464,23 @@ fn superscript_matches(sentence: &str) -> Vec<(String, String)> {
     let mut s = 0;
     while s < n {
         let behind_ok = s == 0 || !(is_d(chars[s - 1]) || chars[s - 1] == '.');
-        let word_end = s + chars[s..].iter().take_while(|c| c.is_ascii_alphabetic()).count();
+        let word_end = s + chars[s..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .count();
         let found = (behind_ok && word_end - s >= 3)
-            .then(|| (1..=digit_run(word_end)).rev().find_map(|k| star(word_end + k, &chars, &digit_run, &tail_ok)))
+            .then(|| {
+                (1..=digit_run(word_end))
+                    .rev()
+                    .find_map(|k| star(word_end + k, &chars, &digit_run, &tail_ok))
+            })
             .flatten();
         match found {
             Some(end) => {
-                out.push((chars[s..word_end].iter().collect(), chars[word_end..end].iter().collect()));
+                out.push((
+                    chars[s..word_end].iter().collect(),
+                    chars[word_end..end].iter().collect(),
+                ));
                 s = end;
             }
             None => s += 1,
@@ -381,7 +498,9 @@ fn extract_citation_numbers(sentence: &str, max_ref: u64, superscript: bool) -> 
                 continue;
             }
             if let Some(range) = RANGE.captures(part) {
-                let (Some(start), Some(end)) = (py_int(&range[1]), py_int(&range[2])) else { continue };
+                let (Some(start), Some(end)) = (py_int(&range[1]), py_int(&range[2])) else {
+                    continue;
+                };
                 nums.extend(start..end.saturating_add(1).min(max_ref.saturating_add(1)));
             } else if DIGITS.is_match(part)
                 && let Some(n) = py_int(part).filter(|n| (1..=max_ref).contains(n))
@@ -411,7 +530,9 @@ fn extract_first_surname(authors: &str) -> String {
     if text.is_empty() {
         return String::new();
     }
-    let first = AUTHOR_SPLIT.find(&text).map_or(&text[..], |m| &text[..m.start()]);
+    let first = AUTHOR_SPLIT
+        .find(&text)
+        .map_or(&text[..], |m| &text[..m.start()]);
     let first = first.split(',').next().unwrap_or("");
     first
         .split(is_py_space)
@@ -428,7 +549,9 @@ fn split_sentences(text: &str) -> Vec<String> {
     while i < chars.len() {
         if matches!(chars[i - 1], '.' | '!' | '?') && is_py_space(chars[i]) {
             let j = i + chars[i..].iter().take_while(|c| is_py_space(**c)).count();
-            if j < chars.len() && (chars[j].is_ascii_uppercase() || chars[j] == '[' || chars[j] == '(') {
+            if j < chars.len()
+                && (chars[j].is_ascii_uppercase() || chars[j] == '[' || chars[j] == '(')
+            {
                 pieces.push(chars[last..i].iter().collect::<String>());
                 last = j;
                 i = j + 1;
@@ -438,7 +561,10 @@ fn split_sentences(text: &str) -> Vec<String> {
         i += 1;
     }
     pieces.push(chars[last..].iter().collect());
-    pieces.into_iter().filter(|s| s.chars().count() > 10).collect()
+    pieces
+        .into_iter()
+        .filter(|s| s.chars().count() > 10)
+        .collect()
 }
 
 fn section_spans(body: &str, sections: &[(String, String)]) -> Vec<(usize, String)> {
@@ -453,7 +579,12 @@ fn section_spans(body: &str, sections: &[(String, String)]) -> Vec<(usize, Strin
         if probe.is_empty() {
             continue;
         }
-        let Some(offset) = body.get(cursor..).and_then(|b| b.find(probe)).map(|o| o + cursor).or_else(|| body.find(probe)) else {
+        let Some(offset) = body
+            .get(cursor..)
+            .and_then(|b| b.find(probe))
+            .map(|o| o + cursor)
+            .or_else(|| body.find(probe))
+        else {
             continue;
         };
         spans.push((offset, name.clone()));
@@ -469,7 +600,10 @@ fn sentences_with_section(body: &str, sections: &[(String, String)]) -> Vec<(Str
     split_sentences(body)
         .into_iter()
         .map(|sentence| {
-            let offset = body.get(cursor..).and_then(|b| b.find(&sentence)).map(|o| o + cursor);
+            let offset = body
+                .get(cursor..)
+                .and_then(|b| b.find(&sentence))
+                .map(|o| o + cursor);
             let mut section = String::new();
             if let Some(offset) = offset {
                 cursor = offset + sentence.len();
@@ -484,12 +618,16 @@ fn sentences_with_section(body: &str, sections: &[(String, String)]) -> Vec<(Str
 }
 
 fn context(sentence: &str, section: &str) -> Context {
-    Context { sentence: prefix(py_strip(sentence), 300), section: section.to_owned() }
+    Context {
+        sentence: prefix(py_strip(sentence), 300),
+        section: section.to_owned(),
+    }
 }
 
 fn count_numbered(body: &str, refs: &[ParsedRef], sections: &[(String, String)]) -> Vec<Entry> {
     let max_ref = refs.iter().map(|r| r.ref_num).max().unwrap_or(0);
-    let mut hits: HashMap<u64, (usize, Vec<Context>)> = refs.iter().map(|r| (r.ref_num, (0, Vec::new()))).collect();
+    let mut hits: HashMap<u64, (usize, Vec<Context>)> =
+        refs.iter().map(|r| (r.ref_num, (0, Vec::new()))).collect();
     let superscript = BRACKET_CITE.find_iter(body).count() < SUPERSCRIPT_BRACKET_MAX;
     for (sentence, section) in sentences_with_section(body, sections) {
         for num in extract_citation_numbers(&sentence, max_ref, superscript) {
@@ -502,7 +640,11 @@ fn count_numbered(body: &str, refs: &[ParsedRef], sections: &[(String, String)])
     refs.iter()
         .map(|r| {
             let (count, contexts) = hits[&r.ref_num].clone();
-            Entry { reference: r.clone(), count, contexts }
+            Entry {
+                reference: r.clone(),
+                count,
+                contexts,
+            }
         })
         .collect()
 }
@@ -511,18 +653,28 @@ fn count_author_year(body: &str, refs: &[ParsedRef], sections: &[(String, String
     let sentences = sentences_with_section(body, sections);
     refs.iter()
         .map(|r| {
-            let surname = if r.authors.is_empty() { String::new() } else { extract_first_surname(&r.authors) };
+            let surname = if r.authors.is_empty() {
+                String::new()
+            } else {
+                extract_first_surname(&r.authors)
+            };
             let mut contexts = Vec::new();
             if !surname.is_empty() {
                 let surname = surname.to_lowercase();
                 let year = r.year.map(|y| y.to_string()).unwrap_or_default();
                 for (sentence, section) in &sentences {
-                    if sentence.to_lowercase().contains(&surname) && (year.is_empty() || sentence.contains(&year)) {
+                    if sentence.to_lowercase().contains(&surname)
+                        && (year.is_empty() || sentence.contains(&year))
+                    {
                         contexts.push(context(sentence, section));
                     }
                 }
             }
-            Entry { reference: r.clone(), count: contexts.len(), contexts }
+            Entry {
+                reference: r.clone(),
+                count: contexts.len(),
+                contexts,
+            }
         })
         .collect()
 }
@@ -552,12 +704,20 @@ fn self_citations(entries: &[Entry], paper_authors: &str) -> (usize, f64) {
             surnames.iter().any(|s| authors.contains(s.as_str()))
         })
         .count();
-    let ratio = if entries.is_empty() { 0.0 } else { count as f64 / entries.len() as f64 };
+    let ratio = if entries.is_empty() {
+        0.0
+    } else {
+        count as f64 / entries.len() as f64
+    };
     (count, py_round3(ratio))
 }
 
 fn contexts_json(contexts: &[Context]) -> (Json, Json) {
-    let first: Vec<Json> = contexts.iter().take(5).map(|c| json!({"sentence": c.sentence, "section": c.section})).collect();
+    let first: Vec<Json> = contexts
+        .iter()
+        .take(5)
+        .map(|c| json!({"sentence": c.sentence, "section": c.section}))
+        .collect();
     let mut counts = Map::new();
     for c in contexts {
         let n = counts.get(&c.section).and_then(Json::as_u64).unwrap_or(0);
@@ -567,8 +727,17 @@ fn contexts_json(contexts: &[Context]) -> (Json, Json) {
 }
 
 /// `analyze_citations(...).to_dict()`.
-pub fn analyze_citations(references: &str, body: &str, sections: &[(String, String)], paper_authors: &str) -> Json {
-    let refs = if references.is_empty() { Vec::new() } else { parse_references(references) };
+pub fn analyze_citations(
+    references: &str,
+    body: &str,
+    sections: &[(String, String)],
+    paper_authors: &str,
+) -> Json {
+    let refs = if references.is_empty() {
+        Vec::new()
+    } else {
+        parse_references(references)
+    };
     let (style, entries) = if refs.is_empty() {
         ("numbered", Vec::new())
     } else {
@@ -583,7 +752,11 @@ pub fn analyze_citations(references: &str, body: &str, sections: &[(String, Stri
     };
     let mut distribution = Map::new();
     for c in entries.iter().flat_map(|e| &e.contexts) {
-        let key = if c.section.is_empty() { "unknown" } else { &c.section };
+        let key = if c.section.is_empty() {
+            "unknown"
+        } else {
+            &c.section
+        };
         let n = distribution.get(key).and_then(Json::as_u64).unwrap_or(0);
         distribution.insert(key.to_owned(), json!(n + 1));
     }
@@ -623,7 +796,12 @@ mod tests {
     #[test]
     fn superscript_backtracks_like_sre() {
         let got = superscript_matches("links1,2. abc12,34.5 x1abcd23 version1.2 Cn2 interval26.");
-        let want = [("links", "1,2"), ("abc", "12"), ("bcd", "23"), ("interval", "26")];
+        let want = [
+            ("links", "1,2"),
+            ("abc", "12"),
+            ("bcd", "23"),
+            ("interval", "26"),
+        ];
         assert_eq!(got, want.map(|(a, b)| (a.to_owned(), b.to_owned())));
     }
 }

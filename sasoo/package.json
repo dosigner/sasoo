@@ -7,11 +7,13 @@
   "author": "dosigner",
   "license": "MIT",
   "scripts": {
-    "dev": "concurrently --kill-others \"pnpm dev:frontend\" \"pnpm dev:electron\"",
+    "dev": "pnpm build:electron && node frontend/scripts/dev-electron.mjs",
+    "dev:legacy": "concurrently --kill-others \"pnpm dev:frontend\" \"pnpm dev:electron\"",
     "dev:frontend": "cd frontend && pnpm dev",
     "dev:electron": "tsc -p electron/tsconfig.json && electron . --disable-gpu",
     "dev:electron:watch": "concurrently \"tsc -p electron/tsconfig.json --watch\" \"electron .\"",
     "build:frontend": "cd frontend && pnpm build",
+    "build:internal": "pnpm build:backend && pnpm build:frontend && pnpm build:electron && node scripts/stage-internal-rust.js && electron-builder --config scripts/electron-builder-internal.js --dir --publish never",
     "build:electron": "tsc -p electron/tsconfig.json",
     "build:backend": "node scripts/build-backend.js",
     "build": "pnpm build:frontend && pnpm build:electron && electron-builder",
@@ -109,7 +111,8 @@
   },
   "pnpm": {
     "overrides": {
-      "vite@>=8.0.0 <8.1.6": "8.1.6",
+      "vite@>=8.0.0 <8.1.7": "8.1.7",
+      "semver@>=7.0.0 <7.8.6": "7.8.6",
       "undici@>=6.0.0 <6.29.1": "6.29.1",
       "undici@>=7.0.0 <7.30.1": "7.30.1",
       "fast-uri@>=3.0.0 <3.1.9": "3.1.9",

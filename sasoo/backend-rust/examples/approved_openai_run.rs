@@ -274,7 +274,7 @@ fn provision_openai(db: &Db, root: &Path) -> Result<()> {
     let secret = source.read_secret(ProviderId::OpenAi)?.ok_or_else(|| {
         SasooError::CredentialUnavailable("Approved OpenAI credential is missing".into())
     })?;
-    let target = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), &root);
+    let target = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
     let epoch = target.apply_secret_update(
         SecretUpdate::Set {
             provider: ProviderId::OpenAi,
@@ -291,6 +291,8 @@ fn provision_openai(db: &Db, root: &Path) -> Result<()> {
     Ok(())
 }
 
+// Keep each approved input explicit at the validation entry point.
+#[allow(clippy::too_many_arguments)]
 async fn start_prepared(
     db: &Db,
     root: &Path,
@@ -329,7 +331,7 @@ async fn start_prepared(
     let dir = root
         .join("validation")
         .join(accepted.execution_id.0.to_string());
-    fs::create_dir(&root.join("validation"))?;
+    fs::create_dir(root.join("validation"))?;
     fs::create_dir(&dir)?;
     write_new(&dir, "source.pdf", pdf)?;
     write_new(&dir, "full_text.txt", text)?;

@@ -9,19 +9,22 @@ use crate::{
     },
     error::Result,
     providers::{
+        gemini::{HELIUM, HYDROGEN},
         transport::BoxFuture,
         types::{InputPart, NewRequestSpec, ProviderInput},
     },
-    types::Json,
+    types::{Json, ProviderId},
 };
 use serde_json::json;
 use stage::{
-    call, choice, clean_llm_json, combine_retry_usage, is_unfinished, parse_error_text, python_dumps,
-    python_loads, result_cost_or_mark, result_row, salvage_truncated_json, stage_output, stage_result_defect,
+    call, choice, clean_llm_json, combine_retry_usage, is_unfinished, parse_error_text,
+    python_dumps, python_loads, result_cost_or_mark, result_row, salvage_truncated_json,
+    stage_output, stage_result_defect,
 };
 
 pub const UNFINISHED: &str = "응답이 완료되지 않았습니다";
 pub const SALVAGED_NOTE: &str = "잘린 응답에서 복구한 일부 결과입니다.";
+const GEMINI_SCREENING_MAX_OUTPUT_TOKENS: u32 = 4_000;
 
 pub fn screening_prompt(screening_input: &str) -> String {
     format!(
@@ -62,7 +65,10 @@ pub struct ScreeningExecutor {
 
 fn incomplete_status(result: &Json) -> bool {
     result.get("incomplete").is_some_and(stage::truthy)
-        || matches!(result.get("response_status").and_then(Json::as_str), Some("incomplete" | "failed" | "cancelled"))
+        || matches!(
+            result.get("response_status").and_then(Json::as_str),
+            Some("incomplete" | "failed" | "cancelled")
+        )
 }
 
 impl PhaseExecutor for ScreeningExecutor {
@@ -73,7 +79,13 @@ impl PhaseExecutor for ScreeningExecutor {
         _input: &'a StageInput,
     ) -> BoxFuture<'a, Result<StageOutput>> {
         Box::pin(async move {
-            let choice = choice(ctx, "screening")?;
+            let mut choice = choice(ctx, "screening")?;
+            let max_output_tokens = (choice.provider == ProviderId::Gemini
+                && matches!(choice.model.as_str(), HYDROGEN | HELIUM))
+            .then_some(GEMINI_SCREENING_MAX_OUTPUT_TOKENS);
+            if max_output_tokens.is_some() {
+                choice.effort = Some("low".into());
+            }
             let prompt = screening_prompt(&self.screening_input);
             let cache_key = String::from_utf8(phase_cache_key(&CacheInput {
                 model: choice.model.clone(),
@@ -81,21 +93,23 @@ impl PhaseExecutor for ScreeningExecutor {
                 system_instruction: String::new(),
                 prompt: prompt.clone(),
                 source_signature: String::new(),
-                max_output_tokens: None,
+                max_output_tokens: max_output_tokens.map(u64::from),
             })?)
             .unwrap_or_default();
             let spec = NewRequestSpec {
                 provider: choice.provider,
                 single_attempt: self.single_attempt,
                 model: choice.model.clone(),
-                input: ProviderInput { parts: vec![InputPart::Text(prompt)] },
+                input: ProviderInput {
+                    parts: vec![InputPart::Text(prompt)],
+                },
                 instructions: None,
                 schema: Some(stage::stage_schema("screening")?),
                 strict_schema: false,
                 effort: choice.effort.clone(),
                 previous_id: None,
                 store: false,
-                max_output_tokens: None,
+                max_output_tokens,
                 service_tier: None,
                 source_identity: None,
             };
@@ -128,7 +142,10 @@ impl PhaseExecutor for ScreeningExecutor {
             result["text"] = if python_loads(&cleaned).is_some() {
                 json!(cleaned)
             } else {
-                json!(parse_error_text(&cleaned, &crate::analysis::screening::stage::json_error_message(&cleaned)))
+                json!(parse_error_text(
+                    &cleaned,
+                    &crate::analysis::screening::stage::json_error_message(&cleaned)
+                ))
             };
             let cost = result_cost_or_mark(&mut result, at);
             let row = result_row("screening", &result, cost, &cache_key, &choice);

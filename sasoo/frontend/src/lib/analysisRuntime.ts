@@ -35,6 +35,13 @@ export function runtimeStatusCopy(status: AnalysisStatus | null): {
   if (state === 'cancelled') return {
     label: 'Cancelled', tone: 'danger', description: '이번 실행이 취소됐어요. 이전 결과를 이번 실행의 결과로 표시하지 않아요.',
   };
+  if (state === 'partial' && status.retry_stage) {
+    const stage = status.completion_checks?.find((check) => check.stage === status.retry_stage);
+    if (stage?.status === 'completed') return {
+      label: 'Stage completed', tone: 'success',
+      description: `${stage.label} 단계만 다시 실행했어요. 나머지 결과는 이전 실행에서 가져왔어요.`,
+    };
+  }
   if (state === 'partial' || (state === 'completed' && status.overall_status !== 'completed')) return {
     label: 'Partial', tone: 'accent', description: status.analysis_core_status === 'completed'
       ? '분석 core는 완료됐어요. 미지원 단계가 있어 전체 분석은 부분 완료 상태예요.'

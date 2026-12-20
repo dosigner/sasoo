@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   FlaskConical,
   Loader2,
@@ -68,6 +68,7 @@ interface PlanContent {
 interface ExperimentPlanTabProps {
   paperId: string;
   recipeAvailable: boolean;
+  localRecipe?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -97,12 +98,11 @@ const warningTypeLabel: Record<string, string> = {
 // Component
 // ---------------------------------------------------------------------------
 
-export default function ExperimentPlanTab({ paperId, recipeAvailable }: ExperimentPlanTabProps) {
+export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecipe }: ExperimentPlanTabProps) {
   const [plan, setPlan] = useState<ExperimentPlan | null>(null);
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
 
   // Try to load existing plan
@@ -111,20 +111,18 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable }: Experime
     setLoading(true);
     setError(null);
     try {
-      const result = await getExperimentPlan(paperId);
+      const result = await getExperimentPlan(paperId, Boolean(localRecipe));
       setPlan(result);
-      setLoaded(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        // No plan yet, that's fine
-        setLoaded(true);
+        setPlan(null);
       } else {
         setError('실험 계획서를 불러오지 못했어요.');
       }
     } finally {
       setLoading(false);
     }
-  }, [paperId]);
+  }, [paperId, localRecipe]);
 
   // Generate new plan
   const handleGenerate = useCallback(async () => {
@@ -134,7 +132,6 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable }: Experime
     try {
       const result = await generateExperimentPlan(paperId);
       setPlan(result);
-      setLoaded(true);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message || '실험 계획서를 만들지 못했어요.');
@@ -146,10 +143,9 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable }: Experime
     }
   }, [paperId]);
 
-  // Auto-load on first render
-  if (!loaded && !loading) {
-    loadPlan();
-  }
+  useEffect(() => {
+    void loadPlan();
+  }, [loadPlan]);
 
   // Recipe not available
   if (!recipeAvailable) {
@@ -210,7 +206,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable }: Experime
             </>
           )}
         </button>
-        <p className="mt-2 text-xs text-fg-muted">{S.experimentPlan.generateCostHint}</p>
+        <p className="mt-2 text-xs text-fg-muted">{localRecipe ? '저장된 레시피로 작성해요. 추가 API 비용은 없어요.' : S.experimentPlan.generateCostHint}</p>
       </div>
     );
   }
@@ -224,7 +220,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable }: Experime
         <h3 className="mb-2 text-lg font-semibold text-fg">{S.experimentPlan.regenerateTitle}</h3>
         <div className="mb-4 space-y-1 text-sm text-fg-muted">
           <p>{S.experimentPlan.regenerateBody}</p>
-          <p className="font-medium text-accent">{S.experimentPlan.regenerateCostLine}</p>
+          <p className="font-medium text-accent">{localRecipe ? '추가 API 비용은 없어요.' : S.experimentPlan.regenerateCostLine}</p>
         </div>
         <div className="flex gap-2">
           <button

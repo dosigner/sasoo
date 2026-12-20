@@ -271,3 +271,124 @@ async fn operation_recovery_route_returns_committed_version_and_never_reuploads(
     assert_eq!(result["version"], paper["extraction"]["version"]);
     assert_eq!(result["automatic_retry"], false);
 }
+
+async fn post_pdf(app: &axum::Router, bytes: &[u8]) -> (StatusCode, Value) {
+    let (code, body) = call(
+        app,
+        "POST",
+        "/api/papers/upload",
+        "multipart/form-data; boundary=test-boundary",
+        multipart("unrelated.pdf", bytes),
+        true,
+    )
+    .await;
+    (code, serde_json::from_slice(&body).unwrap())
+}
+
+#[tokio::test]
+async fn image_only_is_readable_but_has_no_text_and_failed_imports_do_not_publish() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    // Synthetic PDFs contain a rasterized page and an AES-256 password-protected page.
+    let (status, scan) = post_pdf(&app, include_bytes!("fixtures/native-image-only.pdf")).await;
+    assert_eq!(status, StatusCode::OK, "{scan}");
+    assert_eq!(scan["text_ready"], false);
+    assert_eq!(
+        scan["extraction"]["metadata_state"],
+        "filename_stub_unverified"
+    );
+    assert_eq!(scan["title"], "unrelated");
+    assert_eq!(scan["extraction"]["text_state"], "no_native_text");
+    let pdf = call(
+        &app,
+        "GET",
+        &format!("/api/papers/{}/pdf", scan["id"]),
+        "",
+        vec![],
+        true,
+    )
+    .await;
+    assert_eq!(pdf.0, StatusCode::OK);
+    assert_eq!(pdf.1, include_bytes!("fixtures/native-image-only.pdf"));
+    let before = get(&app, "/api/papers").await;
+    for (bytes, reason) in [
+        (
+            include_bytes!("fixtures/native-locked.pdf").as_slice(),
+            "Encrypted PDF",
+        ),
+        (b"%PDF-1.4\nbroken".as_slice(), "Damaged or unsupported PDF"),
+    ] {
+        let (code, error) = post_pdf(&app, bytes).await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert!(
+            error["detail"].as_str().unwrap().contains(reason),
+            "{error}"
+        );
+        assert_eq!(get(&app, "/api/papers").await, before);
+    }
+}
+
+#[tokio::test]
+async fn metadata_and_coordinates_follow_the_published_extraction() {
+    let root = tempfile::tempdir().unwrap();
+    let app = app(root.path());
+    let pdf=String::from_utf8(fixture::minimal_pdf()).unwrap().replace("/Root 1 0 R >>","/Root 1 0 R /Info << /Title (Optical waveguides) /Author (Author One; Author Two) /DOI (10.1234/test.2021) /Year (2022) >> >>");
+    let (status, paper) = post_pdf(&app, pdf.as_bytes()).await;
+    assert_eq!(status, StatusCode::OK, "{paper}");
+    let base = format!("/api/papers/{}", paper["id"]);
+    let (code, body) = call(
+        &app,
+        "POST",
+        &format!("{base}/extraction"),
+        "application/json",
+        vec![],
+        true,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let refreshed = get(&app, &base).await;
+    let version = &refreshed["extraction"]["version"];
+    assert_ne!(version, &paper["extraction"]["version"]);
+    let stale = json!({"text":"Efficiency","page":1,"end_page":1,"extraction_version":paper["extraction"]["version"]});
+    assert_eq!(
+        call(
+            &app,
+            "POST",
+            &format!("{base}/selection-context"),
+            "application/json",
+            serde_json::to_vec(&stale).unwrap(),
+            true
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(refreshed["title"], "Optical waveguides");
+    assert_eq!(refreshed["authors"], "Author One; Author Two");
+    assert_eq!(refreshed["doi"], "10.1234/test.2021");
+    assert_eq!(refreshed["year"], 2022);
+    assert_eq!(refreshed["domain"], "optics");
+    let found = get(&app, &format!("{base}/search?q=efficiency")).await;
+    assert_eq!(&found["extraction_version"], version);
+    assert_eq!(found["results"][0]["page"], 1);
+    let (code, body) = call(
+        &app,
+        "POST",
+        &format!("{base}/selection-context"),
+        "application/json",
+        br#"{"text":"Efficiency","page":1,"end_page":1}"#.to_vec(),
+        true,
+    )
+    .await;
+    let result: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(code, StatusCode::OK, "{result}");
+    assert_eq!(&result["extraction_version"], version);
+    assert_eq!(result["context"]["status"], "matched");
+    let rect = &result["highlight"]["boxes"][0];
+    // The PDF stream explicitly moves from (60,720) to baseline (60,688).
+    assert_eq!(rect[0], 60.0, "{result}");
+    assert!(
+        rect[1].as_f64().unwrap() <= 688. && rect[3].as_f64().unwrap() >= 688.,
+        "{result}"
+    );
+}

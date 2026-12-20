@@ -109,6 +109,8 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
     [validateFile]
   );
 
+  const uploadAndAnalyze = settingsSnapshot?.upload_analysis_supported
+    && (settingsSnapshot.backend_mode !== 'rust-development' || settingsSnapshot.auto_analyze === true);
   const handleUpload = useCallback(async () => {
     if (!selectedFile) return;
 
@@ -124,7 +126,15 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
       setUploadResult(result);
       if (settingsSnapshot?.upload_analysis_supported) {
-        await runAnalysis(String(result.id));
+        if (uploadAndAnalyze) {
+          try {
+            await runAnalysis(String(result.id));
+          } catch (err) {
+            if (!(err instanceof ApiError && err.status === 402)) throw err;
+            // The upload is durable even when the analysis budget is blocked.
+            toast.error('PDF는 저장했어요. 분석을 시작하려면 비용 한도와 승인 상태를 확인해 주세요.');
+          }
+        }
         navigate(`/workbench/${result.id}`);
         return;
       }
@@ -143,7 +153,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       if (err instanceof Error) console.warn('[upload] error:', err.message);
       toast.error(message);
     }
-  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, navigate]);
+  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, uploadAndAnalyze, navigate]);
 
   const handleStartAnalysis = useCallback(async () => {
     if (!uploadResult) return;
@@ -253,7 +263,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
             className="btn-primary shrink-0 justify-center py-3 text-sm"
           >
             <AppIcon name="upload" className="h-4 w-4" />
-            {settingsSnapshot.upload_analysis_supported ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
+            {uploadAndAnalyze ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
           </button>
         )}
       </div>
@@ -521,7 +531,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
           {stage === 'idle' && (
             <button onClick={handleUpload} className="btn-primary w-full justify-center py-3 text-sm">
               <AppIcon name="upload" className="h-4 w-4" />
-              {settingsSnapshot.upload_analysis_supported ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
+              {uploadAndAnalyze ? 'PDF 업로드 후 분석' : S.upload.uploadBtn}
             </button>
           )}
         </div>

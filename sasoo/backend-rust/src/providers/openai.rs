@@ -17,6 +17,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Map, json};
 use sha2::{Digest, Sha256};
 
+pub const IMAGES_URL: &str = "https://api.openai.com/v1/images/generations";
 pub const RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
 const MAX_PDF_BYTES: u64 = 50_000_000;
 
@@ -73,7 +74,9 @@ fn is_empty_schema(schema: &Json) -> bool {
 fn close_objects(schema: &mut Json) {
     let mut pending: Vec<&mut Json> = vec![schema];
     while let Some(node) = pending.pop() {
-        let Some(obj) = node.as_object_mut() else { continue };
+        let Some(obj) = node.as_object_mut() else {
+            continue;
+        };
         let names: Vec<Json> = obj
             .get("properties")
             .and_then(Json::as_object)
@@ -108,7 +111,10 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
     for part in &spec.input.parts {
         match part {
             InputPart::Text(text) => content.push(json!({"type": "input_text", "text": text})),
-            InputPart::Pdf(PdfPart::Inline { source_sha256, path }) => {
+            InputPart::Pdf(PdfPart::Inline {
+                source_sha256,
+                path,
+            }) => {
                 let size = std::fs::metadata(path)?.len();
                 if size == 0 || size >= MAX_PDF_BYTES {
                     return Err(SasooError::InvalidInput(format!(
@@ -120,7 +126,9 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
                     return Err(SasooError::InvalidInput("Invalid PDF input".into()));
                 }
                 if Sha256::digest(&data).as_slice() != source_sha256.as_slice() {
-                    return Err(SasooError::Conflict("PDF bytes differ from the source identity".into()));
+                    return Err(SasooError::Conflict(
+                        "PDF bytes differ from the source identity".into(),
+                    ));
                 }
                 let filename = path
                     .file_name()
@@ -144,7 +152,12 @@ fn input(spec: &NewRequestSpec) -> Result<Json> {
 }
 
 /// Port of `_response_metadata` plus the SDK `output_text` property.
-pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMillis) -> ProviderOutcome {
+pub fn parse_response(
+    model: &str,
+    status: u16,
+    body: &[u8],
+    received_at: UtcMillis,
+) -> ProviderOutcome {
     if !(200..300).contains(&status) {
         return http_error_outcome(status, body, received_at);
     }
@@ -158,7 +171,10 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
     let tokens_in = field(&usage, "input_tokens");
     let tokens_out = field(&usage, "output_tokens");
     let status_value = field(&response, "status");
-    let incomplete = matches!(status_value.as_str(), Some("incomplete" | "failed" | "cancelled"));
+    let incomplete = matches!(
+        status_value.as_str(),
+        Some("incomplete" | "failed" | "cancelled")
+    );
     let result = json!({
         "text": output_text(&response),
         "model": model,
@@ -180,11 +196,21 @@ pub fn parse_response(model: &str, status: u16, body: &[u8], received_at: UtcMil
 
 fn output_text(response: &Json) -> String {
     let mut text = String::new();
-    for item in response.get("output").and_then(Json::as_array).into_iter().flatten() {
+    for item in response
+        .get("output")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+    {
         if item.get("type").and_then(Json::as_str) != Some("message") {
             continue;
         }
-        for content in item.get("content").and_then(Json::as_array).into_iter().flatten() {
+        for content in item
+            .get("content")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
             if content.get("type").and_then(Json::as_str) == Some("output_text") {
                 text.push_str(content.get("text").and_then(Json::as_str).unwrap_or(""));
             }

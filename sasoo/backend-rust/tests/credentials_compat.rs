@@ -335,11 +335,16 @@ fn rust_ciphertext_is_decrypted_by_python_without_keychain_or_app_imports() {
         .unwrap();
     let stored = records.read(ProviderId::OpenAi).unwrap().stored.unwrap();
     let mut child=std::process::Command::new(python)
-        .arg("-c").arg("import json,sys; from cryptography.fernet import Fernet; d=json.load(sys.stdin); p=Fernet(d['key'].encode()).decrypt(d['stored'][7:].encode()).decode(); sys.exit(0 if p==d['expected'] else 1)")
+        .arg("-c").arg("import json,sys; from cryptography.fernet import Fernet; d=json.load(sys.stdin.buffer); p=Fernet(d['key'].encode()).decrypt(d['stored'][7:].encode()).decode(); sys.exit(0 if p==d['expected'] else 1)")
         .env_clear().stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
     use std::io::Write;
     child.stdin.take().unwrap().write_all(serde_json::to_string(&serde_json::json!({"key":keys.get_key().unwrap().unwrap().expose_secret(),"stored":stored,"expected":plain})).unwrap().as_bytes()).unwrap();
-    assert!(child.wait_with_output().unwrap().status.success());
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "Python Fernet oracle failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]
@@ -474,11 +479,9 @@ fn database_fixture() -> (
 }
 
 fn credential_database_snapshot(path: &std::path::Path) -> serde_json::Value {
-    let conn = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )
-    .unwrap();
+    let conn =
+        rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .unwrap();
     let settings = conn
         .prepare("SELECT key,value FROM settings ORDER BY key")
         .unwrap()
@@ -566,7 +569,12 @@ fn nonowners_clear_and_settings_are_forbidden_before_file_or_key_access() {
             assert!(!lock.exists());
             let before = credential_database_snapshot(&paths.db_path);
             let updates = if clear_secret {
-                vec![(SecretUpdate::Clear { provider: ProviderId::OpenAi }, KeyEpoch(0))]
+                vec![(
+                    SecretUpdate::Clear {
+                        provider: ProviderId::OpenAi,
+                    },
+                    KeyEpoch(0),
+                )]
             } else {
                 Vec::new()
             };
@@ -587,10 +595,15 @@ fn nonowner_repository_commit_keeps_its_final_authorization_check() {
     use sasoo_backend::storage::db::{DbAccess, open_db};
     for access in [DbAccess::Worker, DbAccess::ReadOnly] {
         let (_temp, _owner, paths) = database_fixture();
-        let repository = DbCredentialRepository { db: open_db(&paths, access).unwrap() };
+        let repository = DbCredentialRepository {
+            db: open_db(&paths, access).unwrap(),
+        };
         let before = credential_database_snapshot(&paths.db_path);
         let error = repository
-            .commit_batch(Vec::new(), BTreeMap::from([("theme".into(), "dark".into())]))
+            .commit_batch(
+                Vec::new(),
+                BTreeMap::from([("theme".into(), "dark".into())]),
+            )
             .unwrap_err();
         assert!(matches!(error, SasooError::Forbidden(_)));
         assert!(before == credential_database_snapshot(&paths.db_path));
@@ -775,14 +788,10 @@ fn db_settings_library_fallback_and_noop_masks_preserve_storage() {
         platform: sasoo_backend::storage::paths::Platform::MacOs,
     };
     let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
-    let legacy = paths
-        .app_data_root
-        .join("legacy-library")
-        .to_string_lossy()
-        .into_owned();
+    let legacy = "/fixture/legacy-library";
     conn.execute(
         "INSERT INTO settings(key,value) VALUES('library_path',?1)",
-        [&legacy],
+        [legacy],
     )
     .unwrap();
     conn.execute(

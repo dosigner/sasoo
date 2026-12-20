@@ -59,6 +59,35 @@
       "utf8_base64": "eyJjb3N0X3VzZCI6IDAuMDU0NDAwOTV9"
     },
     {
+      "byte_length": 17,
+      "expected": {
+        "cost_usd": 9.0
+      },
+      "id": "cost:gemini-4-hydrogen:1000000:2026-12-31",
+      "input": {
+        "as_of": "2026-12-31",
+        "model": "gemini-4-hydrogen",
+        "tokens_in": 1000000,
+        "tokens_out": 1000000
+      },
+      "provenance": {
+        "path": "backend/services/pricing.py",
+        "symbol": "calc_cost"
+      },
+      "serializer": {
+        "default": "str",
+        "ensure_ascii": false,
+        "kind": "json.dumps",
+        "separators": [
+          ", ",
+          ": "
+        ],
+        "sort_keys": true
+      },
+      "sha256": "740cb4812e5c937859d0739df1b6c2708196ca77b2baea2285096ac370c9042f",
+      "utf8_base64": "eyJjb3N0X3VzZCI6IDkuMH0="
+    },
+    {
       "byte_length": 18,
       "expected": {
         "cost_usd": 0.75
@@ -343,11 +372,11 @@
     },
     {
       "path": "backend/services/llm/gemini_client.py",
-      "sha256": "e87b5b443ee0036a7c6c8ae9aed992a63e09596f30b294b79040218693cd97a5"
+      "sha256": "1f551385e4f7de91b67116c37e4b5e733f85608a84c972890232371b1e3c468b"
     },
     {
       "path": "backend/services/pricing.py",
-      "sha256": "1667bf86faa63cc1652aab82469030e6362967ce88878592b7d33616d8a1934b"
+      "sha256": "b206b224c33bd53c20e29458eb753f67573c9c7ba05c1c31b863168e951af828"
     },
     {
       "path": "backend/services/test_schema_hash_contract.py",

@@ -1,0 +1,48 @@
+<style>
+  .method-steps { padding-inline-start: 2rem; }
+  .method-steps li {
+    padding: .55rem .7rem;
+    margin-block: .28rem;
+    border: 1px solid transparent;
+    border-radius: .45rem;
+    overflow-wrap: anywhere;
+  }
+  .method-steps [aria-current="step"] {
+    border-color: #b9a8f5;
+    background: #f1edff;
+    font-weight: 600;
+  }
+  .step-control {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .45rem .85rem;
+    margin-block: .25rem .85rem;
+  }
+  .step-control input { width: min(12rem, 100%); accent-color: #6240c7; }
+  .step-control output { min-width: 3.5rem; font-variant-numeric: tabular-nums; }
+</style>
+{{controls}}
+<ol id="method-steps" class="method-steps" aria-label="저장된 방법 순서">
+{{steps}}
+</ol>
+<script>
+  (() => {
+    const input = document.getElementById('method-step');
+    if (!input) return;
+    const steps = [...document.querySelectorAll('#method-steps li')];
+    const progress = document.getElementById('method-progress');
+    const update = () => {
+      const index = Number(input.value) - 1;
+      steps.forEach((item, position) => {
+        if (position === index) item.setAttribute('aria-current', 'step');
+        else item.removeAttribute('aria-current');
+      });
+      progress.textContent = (index + 1) + ' / ' + steps.length;
+      input.setAttribute('aria-valuetext', (index + 1) + '단계 ' + steps[index].textContent);
+    };
+    input.addEventListener('input', update);
+    input.addEventListener('change', update);
+    update();
+  })();
+</script>

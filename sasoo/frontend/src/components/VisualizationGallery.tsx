@@ -13,16 +13,22 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
 
-  // Download the generated illustration. Served same-origin from the backend
-  // (/static/...), so fetching it into a blob is enough.
+  // Read inline PNGs locally and fetch library files through the backend.
   const handleDownload = useCallback(async () => {
     if (!item.image_url) return;
     setSaving(true);
     setSaveError('');
     try {
-      const res = await fetch(getStaticUrl(item.image_url));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
+      const pngPrefix = 'data:image/png;base64,';
+      let blob: Blob;
+      if (item.image_url.startsWith(pngPrefix)) {
+        const bytes = Uint8Array.from(atob(item.image_url.slice(pngPrefix.length)), (char) => char.charCodeAt(0));
+        blob = new Blob([bytes], { type: 'image/png' });
+      } else {
+        const res = await fetch(getStaticUrl(item.image_url));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        blob = await res.blob();
+      }
       const base = safeAssetFilename(item.title, 'illustration');
       downloadBlob(`${base}.${assetExtension(item.image_url)}`, blob);
     } catch (err) {
@@ -96,13 +102,17 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
  * 도착하면 이전 실행의 override, 진행 표시, 오류는 보이지 않고, 늦게 끝난
  * 이전 실행의 재생성 결과도 새 실행에 적용되지 않는다.
  */
-export function useVisualizationActions(plan: VisualizationPlan | null) {
+export function useVisualizationActions(
+  plan: VisualizationPlan | null,
+  mode: 'legacy' | 'interactive' | 'readonly' = 'legacy',
+  onSaved?: () => Promise<void>,
+) {
   const runId = plan?.run_id ?? null;
   const runToken = plan?.run_token ?? null;
   // A reanalysis with the same inputs reuses the row id with a new token.
-  const runKey = `${runId}:${runToken ?? ''}`;
+  const runKey = `${plan?.paper_id}:${runId}:${runToken ?? ''}`;
   // Locally regenerated/repaired items override the fetched plan until the
-  // next reload (the backend persists them too). Keys are `${runId}:${vizId}`.
+  // next reload (the backend persists them too). Keys are `${runKey}:${vizId}`.
   const [overridesByRun, setItemOverrides] = useState<Record<string, VisualizationItem>>({});
   const [regeneratingByRun, setRegeneratingIds] = useState<Record<string, boolean>>({});
   const [errorsByRun, setRegenerateErrors] = useState<Record<string, string>>({});
@@ -140,14 +150,28 @@ export function useVisualizationActions(plan: VisualizationPlan | null) {
     []
   );
 
+  const interactive = mode === 'interactive' && !!runToken;
+  const canRepair = mode === 'legacy' || (interactive && plan?.can_regenerate === true);
+  const canRegenerate = useCallback((item: VisualizationItem) =>
+    mode === 'legacy' || (interactive && (
+      item.tool === 'html' ? plan?.can_edit_html === true
+        : (item.tool === 'paperbanana' ? plan?.can_generate_image : plan?.can_regenerate) === true
+    )), [mode, interactive, plan]);
+
   const handleRegenerate = useCallback(
     async (paperId: number, vizId: number) => {
+      const item = plan?.items.find((it) => it.id === vizId);
+      if (!item || plan?.paper_id !== paperId || !canRegenerate(item)) return;
+      if (interactive && item.tool !== 'html' && !window.confirm(
+        `기존 시각화를 교체하려면 ${item.tool === 'paperbanana' ? plan.image_model || '이미지 모델' : 'Mermaid 생성 모델'}을 최대 1회 호출해요. 승인한 한도에서 비용이 발생할 수 있어요. 계속할까요?`,
+      )) return;
       const key = `${runKey}:${vizId}`;
       setRegeneratingIds((prev) => ({ ...prev, [key]: true }));
       setRegenerateErrors((prev) => ({ ...prev, [key]: '' }));
       try {
         const updated = await regenerateVisualization(paperId, vizId, runId, runToken);
         setItemOverrides((prev) => ({ ...prev, [key]: updated }));
+        if (interactive) void onSaved?.();
       } catch (err) {
         setRegenerateErrors((prev) => ({
           ...prev,
@@ -159,26 +183,37 @@ export function useVisualizationActions(plan: VisualizationPlan | null) {
         setRegeneratingIds((prev) => ({ ...prev, [key]: false }));
       }
     },
-    [runId, runToken, runKey]
+    [runId, runToken, runKey, plan, canRegenerate, interactive, onSaved]
   );
 
   const makeRepairHandler = useCallback(
     (paperId: number, vizId: number | null) =>
-      async (code: string, errorMessage: string): Promise<string | null> => {
+      async (code: string, errorMessage: string, sourceCode?: string): Promise<string | null> => {
+        if (!canRepair || (interactive && !window.confirm(
+          'Mermaid 오류를 고치려면 승인한 한도에서 모델을 최대 1회 호출해요. 비용이 발생할 수 있어요. 계속할까요?',
+        ))) return null;
         try {
           const result = await repairMermaid(paperId, {
-            mermaid_code: code,
+            // Rust compares the source byte for byte before it spends a model call.
+            mermaid_code: interactive ? sourceCode ?? code : code,
             error_message: errorMessage,
             viz_id: vizId,
             run_id: runId,
             run_token: runToken,
           });
+          if (interactive && vizId != null && result.mermaid_code) {
+            const source = plan?.items.find((it) => it.id === vizId);
+            if (source) setItemOverrides((prev) => ({
+              ...prev, [`${runKey}:${vizId}`]: { ...source, mermaid_code: result.mermaid_code },
+            }));
+            void onSaved?.();
+          }
           return result.mermaid_code || null;
         } catch {
           return null;
         }
       },
-    [runId, runToken]
+    [runId, runToken, canRepair, interactive, runKey, plan, onSaved]
   );
 
   // The in-frame execution check is stored on the item (once per run, code and
@@ -186,7 +221,8 @@ export function useVisualizationActions(plan: VisualizationPlan | null) {
   const reportedChecks = useRef(new Set<string>());
   const handleHtmlCheck = useCallback(
     async (paperId: number, item: VisualizationItem, result: HtmlCheckResult) => {
-      if (runId == null || !item.html_code) return;
+      if (!item.html_code || mode === 'readonly') return;
+      if (mode === 'legacy' ? runId == null : !interactive || !plan?.can_edit_html) return;
       const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(item.html_code));
       const sha = Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
       const key = `${runKey}:${item.id}:${sha}:${result.status}`;
@@ -197,13 +233,15 @@ export function useVisualizationActions(plan: VisualizationPlan | null) {
           run_id: runId, run_token: runToken, status: result.status, issues: result.issues, html_sha256: sha,
         });
       } catch {
+        reportedChecks.current.delete(key);
         // Best effort: the status shown in the frame does not depend on this write.
       }
     },
-    [runId, runToken, runKey]
+    [runId, runToken, runKey, interactive, mode, plan?.can_edit_html]
   );
 
   return {
+    canRepair, canRegenerate,
     itemOverrides,
     regeneratingIds,
     regenerateErrors,
@@ -220,7 +258,9 @@ export function VisualizationGallery({
   visualizations,
   legacyMermaid,
   loading,
+  actions,
 }: {
+  actions: ReturnType<typeof useVisualizationActions>;
   visualizations: VisualizationPlan | null;
   legacyMermaid: MermaidDiagram | null;
   loading: boolean;
@@ -235,7 +275,7 @@ export function VisualizationGallery({
     handleRegenerate,
     handleHtmlCheck,
     makeRepairHandler,
-  } = useVisualizationActions(visualizations);
+  } = actions;
 
   // If we have the new visualization plan, use it
   if (visualizations && visualizations.items.length > 0) {
@@ -285,7 +325,7 @@ export function VisualizationGallery({
               }`}>
                 {item.tool === 'mermaid' ? 'Mermaid' : item.tool === 'html' ? 'HTML' : 'PaperBanana'}
               </span>
-              {(
+              {actions.canRegenerate(item) && (
                 <button
                   onClick={() => handleRegenerate(visualizations.paper_id, item.id)}
                   disabled={isRegenerating}
@@ -318,7 +358,7 @@ export function VisualizationGallery({
                   }}
                   loading={false}
                   title={item.title}
-                  onRepair={makeRepairHandler(visualizations.paper_id, item.id)}
+                  onRepair={actions.canRepair ? makeRepairHandler(visualizations.paper_id, item.id) : undefined}
                 />
               </Suspense>
             ) : item.tool === 'html' && item.html_code ? (
@@ -369,7 +409,7 @@ export function VisualizationGallery({
         diagram={legacyMermaid}
         loading={loading}
         onRepair={
-          legacyMermaid
+          legacyMermaid && actions.canRepair
             ? makeRepairHandler(legacyMermaid.paper_id, null)
             : undefined
         }

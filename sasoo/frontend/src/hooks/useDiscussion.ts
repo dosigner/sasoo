@@ -67,6 +67,8 @@ export function useDiscussion(paperId: string, open: boolean) {
   // Aborts the turn currently on the wire; queued turns have not started yet.
   const abortRef = useRef<AbortController | null>(null);
   const runningRef = useRef(false);
+  const mutatingRef = useRef(false);
+  const [mutating, setMutating] = useState(false);
   const generationRef = useRef(0);
   // 불러오기 도중 보내기, 초기화, 삭제, 논문 전환이 일어나면 늦게 온 기록을 버린다.
   const loadSeqRef = useRef(0);
@@ -81,6 +83,8 @@ export function useDiscussion(paperId: string, open: boolean) {
     abortRef.current = null;
     runningRef.current = false;
     busyRef.current = false;
+    mutatingRef.current = false;
+    setMutating(false);
     loadSeqRef.current += 1;
     setItems([]);
     setContext(null);
@@ -91,7 +95,7 @@ export function useDiscussion(paperId: string, open: boolean) {
   useEffect(() => () => { generationRef.current += 1; abortRef.current?.abort(); }, []);
 
   const refresh = useCallback(async () => {
-    if (busyRef.current) return;
+    if (busyRef.current || mutatingRef.current) return;
     const seq = (loadSeqRef.current += 1);
     try {
       const data = await getDiscussion(paperId);
@@ -202,6 +206,8 @@ export function useDiscussion(paperId: string, open: boolean) {
   }, [items, runTurn, paperId]);
 
   const send = useCallback((text: string, selection?: ChatSelection) => {
+    if (mutatingRef.current) return;
+    busyRef.current = true;
     loadSeqRef.current += 1;
     setItems((prev) => [...prev, { id: nextItemId(), kind: 'user', content: text, selection, paperId, status: 'pending' }]);
   }, [paperId]);
@@ -210,35 +216,39 @@ export function useDiscussion(paperId: string, open: boolean) {
     abortRef.current?.abort();
   }, []);
 
-  const reset = useCallback(async () => {
+  // Do not send a turn or refresh history until the server commits this change.
+  const mutate = useCallback(async (action: 'reset' | 'remove') => {
+    if (busyRef.current || mutatingRef.current) return;
+    mutatingRef.current = true;
+    setMutating(true);
     loadSeqRef.current += 1;
     const generation = generationRef.current;
     try {
-      const row = await resetDiscussion(paperId);
-      if (generation !== generationRef.current) return;
-      setItems((prev) => [...prev, itemFromRow(row)]);
+      if (action === 'reset') {
+        const row = await resetDiscussion(paperId);
+        if (generation !== generationRef.current) return;
+        setItems((prev) => [...prev, itemFromRow(row)]);
+      } else {
+        await deleteDiscussion(paperId);
+        if (generation !== generationRef.current) return;
+        setItems([]);
+      }
       setContext((prev) => (prev ? { ...prev, context_tokens: null } : prev));
       setError(null);
     } catch (err) {
       if (generation !== generationRef.current) return;
-      setError(err instanceof Error ? err.message : '맥락을 새로 시작하지 못했어요.');
+      const fallback = action === 'reset' ? '맥락을 새로 시작하지 못했어요.' : '토의를 삭제하지 못했어요.';
+      setError(err instanceof Error ? err.message : fallback);
+    } finally {
+      if (generation === generationRef.current) {
+        mutatingRef.current = false;
+        setMutating(false);
+      }
     }
   }, [paperId]);
 
-  const remove = useCallback(async () => {
-    loadSeqRef.current += 1;
-    const generation = generationRef.current;
-    try {
-      await deleteDiscussion(paperId);
-      if (generation !== generationRef.current) return;
-      setItems([]);
-      setContext((prev) => (prev ? { ...prev, context_tokens: null } : prev));
-      setError(null);
-    } catch (err) {
-      if (generation !== generationRef.current) return;
-      setError(err instanceof Error ? err.message : '토의를 삭제하지 못했어요.');
-    }
-  }, [paperId]);
+  const reset = useCallback(() => mutate('reset'), [mutate]);
+  const remove = useCallback(() => mutate('remove'), [mutate]);
 
-  return { items, context, loadState, error, busy, refresh, send, stop, reset, remove };
+  return { items, context, loadState, error, busy, mutating, refresh, send, stop, reset, remove };
 }

@@ -144,3 +144,31 @@ for (const action of ['reset', 'remove'] as const) {
     expect(hook.context?.context_tokens).toBe(25);
   });
 }
+
+it('serializes context changes before sending the next question', async () => {
+  let finish!: (value: DiscussionRow) => void;
+  api.resetDiscussion.mockReturnValue(new Promise<DiscussionRow>((resolve) => { finish = resolve; }));
+  let pending!: Promise<void>;
+  await act(async () => { pending = hook.reset(); });
+  expect(hook.mutating).toBe(true);
+  await act(async () => {
+    await hook.refresh();
+    await hook.remove();
+    await hook.reset();
+    hook.send('question during reset');
+  });
+  expect(api.getDiscussion).toHaveBeenCalledOnce();
+  expect(api.resetDiscussion).toHaveBeenCalledOnce();
+  expect(api.deleteDiscussion).not.toHaveBeenCalled();
+  expect(api.chatWithAgent).not.toHaveBeenCalled();
+  await act(async () => { finish(row(3, 'reset')); await pending; });
+  expect(hook.mutating).toBe(false);
+  expect(hook.context?.context_tokens).toBeNull();
+  expect(hook.items.map((item) => item.kind)).toEqual(['user', 'sasoo', 'reset']);
+  api.chatWithAgent.mockImplementationOnce(async (_id, _msg, _history, token, done) => {
+    token('새 답');
+    done({ context_tokens: 50 });
+  });
+  await act(async () => hook.send('새 질문'));
+  expect(hook.items.map((item) => item.kind)).toEqual(['user', 'sasoo', 'reset', 'user', 'sasoo']);
+});

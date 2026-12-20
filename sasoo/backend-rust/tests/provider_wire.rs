@@ -44,7 +44,10 @@ fn spec_of(spec: &Value) -> NewRequestSpec {
                 InputPart::Text(text.as_str().unwrap().into())
             } else if let Some(name) = p.get("pdf_inline") {
                 let path = fixture_dir().join(name.as_str().unwrap());
-                InputPart::Pdf(PdfPart::Inline { source_sha256: sha(&path), path })
+                InputPart::Pdf(PdfPart::Inline {
+                    source_sha256: sha(&path),
+                    path,
+                })
             } else {
                 InputPart::Pdf(PdfPart::File(ProviderFileRef {
                     provider: ProviderId::Gemini,
@@ -62,11 +65,17 @@ fn spec_of(spec: &Value) -> NewRequestSpec {
         input: ProviderInput { parts },
         instructions: s("instructions"),
         schema: spec.get("schema").cloned(),
-        strict_schema: spec.get("strict_schema").and_then(Value::as_bool).unwrap_or(false),
+        strict_schema: spec
+            .get("strict_schema")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         effort: s("effort"),
         previous_id: s("previous_id"),
         store: spec.get("store").and_then(Value::as_bool).unwrap_or(true),
-        max_output_tokens: spec.get("max_output_tokens").and_then(Value::as_u64).map(|v| v as u32),
+        max_output_tokens: spec
+            .get("max_output_tokens")
+            .and_then(Value::as_u64)
+            .map(|v| v as u32),
         service_tier: s("service_tier"),
         source_identity: None,
     }
@@ -77,7 +86,11 @@ fn redacted_headers(req: &HttpRequest) -> BTreeMap<String, String> {
         .iter()
         .map(|(k, v)| {
             let k = k.to_ascii_lowercase();
-            let v = if k == "authorization" || k == "x-goog-api-key" { "<redacted>".into() } else { v.clone() };
+            let v = if k == "authorization" || k == "x-goog-api-key" {
+                "<redacted>".into()
+            } else {
+                v.clone()
+            };
             (k, v)
         })
         .collect()
@@ -94,10 +107,26 @@ fn recorded_headers(rec: &Value) -> BTreeMap<String, String> {
 
 fn assert_request(name: &str, req: &HttpRequest, rec: &Value) {
     assert_eq!(req.method, rec["method"], "{name} method");
-    assert_eq!(req.url, rec["url"].as_str().unwrap(), "{name} url");
-    assert_eq!(redacted_headers(req), recorded_headers(rec), "{name} headers");
+    // The Python wire-v1 fixture recorded the beta endpoint. Rust now uses GA v1.
+    let recorded_url = rec["url"].as_str().unwrap();
+    let expected_url =
+        if recorded_url == "https://generativelanguage.googleapis.com/v1beta/interactions" {
+            gemini::INTERACTIONS_URL
+        } else {
+            recorded_url
+        };
+    assert_eq!(req.url, expected_url, "{name} url");
+    assert_eq!(
+        redacted_headers(req),
+        recorded_headers(rec),
+        "{name} headers"
+    );
     match rec.get("body_json") {
-        Some(body) => assert_eq!(&serde_json::from_slice::<Value>(&req.body).unwrap(), body, "{name} body"),
+        Some(body) => assert_eq!(
+            &serde_json::from_slice::<Value>(&req.body).unwrap(),
+            body,
+            "{name} body"
+        ),
         None => {
             use base64::Engine;
             let bytes = base64::engine::general_purpose::STANDARD
@@ -128,6 +157,29 @@ fn requests_match_python_wire_bytes() {
 }
 
 #[test]
+fn gemini_four_rejects_unsupported_thinking_levels() {
+    let doc = fixture();
+    let case = doc["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| case["spec"]["provider"] == "Gemini")
+        .unwrap();
+    let mut spec = spec_of(&case["spec"]);
+    for model in ["gemini-4-hydrogen", "gemini-4-neon"] {
+        spec.model = model.into();
+        for level in ["low", "medium", "high", "xhigh"] {
+            spec.effort = Some(level.into());
+            assert!(gemini::build_request(&spec, "fixture-key").is_ok());
+        }
+        for level in ["minimal", "HIGH", ""] {
+            spec.effort = Some(level.into());
+            assert!(gemini::build_request(&spec, "fixture-key").is_err());
+        }
+    }
+}
+
+#[test]
 fn responses_parse_to_the_python_result_dict() {
     let doc = fixture();
     for case in doc["cases"].as_array().unwrap() {
@@ -146,9 +198,17 @@ fn responses_parse_to_the_python_result_dict() {
         let last = parse(&served[attempts - 1]);
         if let Some(result) = case.get("result") {
             assert_eq!(last.content.as_ref().unwrap(), result, "{name} result dict");
-            assert_eq!(last.remote_id.as_deref(), result["interaction_id"].as_str(), "{name} remote id");
+            assert_eq!(
+                last.remote_id.as_deref(),
+                result["interaction_id"].as_str(),
+                "{name} remote id"
+            );
             let incomplete = result["incomplete"].as_bool().unwrap();
-            assert_eq!(last.terminal == RequestOutcome::Incomplete, incomplete, "{name} terminal");
+            assert_eq!(
+                last.terminal == RequestOutcome::Incomplete,
+                incomplete,
+                "{name} terminal"
+            );
             assert_eq!(
                 matches!(last.usage, UsageState::Known(_)),
                 result["usage_complete"].as_bool().unwrap(),
@@ -157,12 +217,19 @@ fn responses_parse_to_the_python_result_dict() {
             assert!(!is_retryable(&last), "{name} success must not retry");
             // Earlier attempts in the recording were retried by Python.
             for earlier in &served[..attempts - 1] {
-                assert!(is_retryable(&parse(earlier)), "{name} earlier attempt retries");
+                assert!(
+                    is_retryable(&parse(earlier)),
+                    "{name} earlier attempt retries"
+                );
             }
         } else {
             assert_eq!(last.terminal, RequestOutcome::Failed, "{name}");
             let error = case["error"].as_str().unwrap();
-            assert_eq!(is_retryable(&last), error.contains("after retries"), "{name} retry class");
+            assert_eq!(
+                is_retryable(&last),
+                error.contains("after retries"),
+                "{name} retry class"
+            );
         }
     }
 }
@@ -170,11 +237,30 @@ fn responses_parse_to_the_python_result_dict() {
 #[test]
 fn reported_zero_is_known_and_missing_is_unknown() {
     let doc = fixture();
-    let by_name = |n: &str| doc["cases"].as_array().unwrap().iter().find(|c| c["name"] == n).unwrap().clone();
+    let by_name = |n: &str| {
+        doc["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == n)
+            .unwrap()
+            .clone()
+    };
     let zero = by_name("gemini_reported_zero");
-    let outcome = gemini::parse_response("gemini-fixture", 200, zero["responses"][0]["body"].as_str().unwrap().as_bytes(), 0);
-    assert!(matches!(outcome.usage, UsageState::Known(ref k) if k.tokens_in == 0 && k.tokens_out == 0));
-    for name in ["gemini_usage_missing", "gemini_thought_missing", "openai_usage_missing"] {
+    let outcome = gemini::parse_response(
+        "gemini-fixture",
+        200,
+        zero["responses"][0]["body"].as_str().unwrap().as_bytes(),
+        0,
+    );
+    assert!(
+        matches!(outcome.usage, UsageState::Known(ref k) if k.tokens_in == 0 && k.tokens_out == 0)
+    );
+    for name in [
+        "gemini_usage_missing",
+        "gemini_thought_missing",
+        "openai_usage_missing",
+    ] {
         let case = by_name(name);
         let body = case["responses"][0]["body"].as_str().unwrap().as_bytes();
         let outcome = if name.starts_with("openai") {
@@ -182,7 +268,10 @@ fn reported_zero_is_known_and_missing_is_unknown() {
         } else {
             gemini::parse_response("gemini-fixture", 200, body, 0)
         };
-        assert!(matches!(outcome.usage, UsageState::Unknown { .. }), "{name}");
+        assert!(
+            matches!(outcome.usage, UsageState::Unknown { .. }),
+            "{name}"
+        );
     }
 }
 
@@ -192,7 +281,9 @@ fn invalid_requests_are_refused_before_dispatch() {
         provider: ProviderId::OpenAi,
         single_attempt: false,
         model: "m".into(),
-        input: ProviderInput { parts: vec![InputPart::Text("x".into())] },
+        input: ProviderInput {
+            parts: vec![InputPart::Text("x".into())],
+        },
         instructions: None,
         schema: None,
         strict_schema: false,
@@ -208,7 +299,10 @@ fn invalid_requests_are_refused_before_dispatch() {
     let path = fixture_dir().join("tiny.pdf");
     let mut wrong_hash = base.clone();
     wrong_hash.previous_id = None;
-    wrong_hash.input.parts = vec![InputPart::Pdf(PdfPart::Inline { source_sha256: [1; 32], path: path.clone() })];
+    wrong_hash.input.parts = vec![InputPart::Pdf(PdfPart::Inline {
+        source_sha256: [1; 32],
+        path: path.clone(),
+    })];
     assert!(openai::build_request(&wrong_hash, "k").is_err());
     assert!(gemini::build_request(&wrong_hash, "k").is_err());
 }
@@ -241,14 +335,19 @@ async fn gemini_upload_matches_the_sdk_and_keeps_korean_names_out_of_headers() {
             HttpResponse {
                 status: 200,
                 headers: vec![],
-                body: br#"{"file":{"name":"files/abc","uri":"https://generativelanguage.googleapis.com/v1beta/files/abc"}}"#.to_vec(),
+                body: br#"{"file":{"name":"files/abc","uri":"https://generativelanguage.googleapis.com/v1beta/files/abc","state":"ACTIVE"}}"#.to_vec(),
             },
         ]),
         seen: Mutex::new(vec![]),
     };
-    let file = gemini::upload_pdf(&path, &sha(&path), &transport, &SecretString::from("fixture-gemini-key"))
-        .await
-        .unwrap();
+    let file = gemini::upload_pdf(
+        &path,
+        &sha(&path),
+        &transport,
+        &SecretString::from("fixture-gemini-key"),
+    )
+    .await
+    .unwrap();
     assert_eq!(file.uri, upload["result"]["uri"].as_str().unwrap());
     assert_eq!(file.provider, ProviderId::Gemini);
     let seen = transport.seen.lock().unwrap();
@@ -265,7 +364,11 @@ async fn generate_maps_transport_errors_to_unknown_outcomes() {
     struct Down;
     impl Transport for Down {
         fn send(&self, _req: HttpRequest) -> BoxFuture<'_, Result<HttpResponse>> {
-            Box::pin(async { Err(sasoo_backend::error::SasooError::OutcomeUnknown("reset".into())) })
+            Box::pin(async {
+                Err(sasoo_backend::error::SasooError::OutcomeUnknown(
+                    "reset".into(),
+                ))
+            })
         }
         fn send_stream(&self, _req: HttpRequest) -> BoxFuture<'_, Result<(u16, ResponseStream)>> {
             unreachable!()
@@ -273,11 +376,123 @@ async fn generate_maps_transport_errors_to_unknown_outcomes() {
     }
     let spec = sasoo_backend::providers::types::RequestSpec {
         id: sasoo_backend::types::LocalRequestId(uuid::Uuid::new_v4()),
-        new: spec_of(&serde_json::json!({"provider": "OpenAi", "model": "m", "parts": [{"text": "x"}], "store": false})),
+        new: spec_of(
+            &serde_json::json!({"provider": "OpenAi", "model": "m", "parts": [{"text": "x"}], "store": false}),
+        ),
     };
-    let outcome = openai::generate(&spec, &Down, &SecretString::from("k")).await.unwrap();
+    let outcome = openai::generate(&spec, &Down, &SecretString::from("k"))
+        .await
+        .unwrap();
     assert_eq!(outcome.terminal, RequestOutcome::OutcomeUnknown);
     assert!(!is_retryable(&outcome));
     assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
     let _: Option<Json> = outcome.content;
+}
+
+#[test]
+fn hydrogen_effort_preserves_caps_and_uses_reported_cache() {
+    let mut spec = spec_of(&serde_json::json!({
+        "provider":"Gemini","model":"gemini-4-hydrogen","parts":[{"text":"test"}],
+        "max_output_tokens":1500
+    }));
+    for (given, expected) in [
+        (None, "medium"),
+        (Some("minimal"), "low"),
+        (Some("high"), "high"),
+        (Some("xhigh"), "xhigh"),
+    ] {
+        spec.effort = given.map(str::to_owned);
+        gemini::normalize_legacy_effort(&mut spec);
+        let request = sasoo_backend::providers::gemini::build_request(&spec, "synthetic").unwrap();
+        let body: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(body["generation_config"]["thinking_level"], expected);
+        assert_eq!(body["generation_config"]["max_output_tokens"], 1500);
+        assert!(
+            request
+                .headers
+                .iter()
+                .any(|(key, value)| key == "api-revision" && value == "2026-05-20")
+        );
+    }
+    let outcome = sasoo_backend::providers::gemini::parse_response(&spec.model, 200,
+        br#"{"status":"completed","usage":{"total_input_tokens":100,"total_output_tokens":40,"total_thought_tokens":10,"total_cached_tokens":20}}"#,0);
+    let usage = sasoo_backend::analysis::pricing::reported_usage(outcome.content.as_ref().unwrap())
+        .unwrap();
+    let rates =
+        sasoo_backend::analysis::pricing::legacy_rates(&spec.model, 0, usage.tokens_in).unwrap();
+    assert_eq!(
+        sasoo_backend::analysis::pricing::price(&usage, &rates, 0).unwrap(),
+        "0.00049650".parse::<rust_decimal::Decimal>().unwrap()
+    );
+}
+
+#[tokio::test]
+async fn gemini_never_forwards_pdf_to_a_sibling_upload_route() {
+    let path = fixture_dir().join("tiny.pdf");
+    for suffix in [
+        "/other",
+        "?upload_id=fixture#fragment",
+        "-other?upload_id=fixture",
+    ] {
+        let transport = Replay {
+            responses: Mutex::new(vec![HttpResponse {
+                status: 200,
+                headers: vec![(
+                    "x-goog-upload-url".into(),
+                    format!("{}{suffix}", gemini::UPLOAD_URL),
+                )],
+                body: vec![],
+            }]),
+            seen: Mutex::new(vec![]),
+        };
+        assert!(
+            gemini::upload_pdf(
+                &path,
+                &sha(&path),
+                &transport,
+                &SecretString::from("fixture")
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(transport.seen.lock().unwrap().len(), 1);
+    }
+}
+
+#[test]
+fn hydrogen_usage_cannot_wrap_to_a_lower_cost() {
+    let body = br#"{"status":"completed","usage":{"total_input_tokens":5,"total_output_tokens":18446744073709551615,"total_thought_tokens":1}}"#;
+    let outcome = gemini::parse_response(gemini::HYDROGEN, 200, body, 1);
+    assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
+}
+
+#[test]
+fn helium_pdf_thinking_and_metering() {
+    use sasoo_backend::analysis::stage::result_cost;
+    let mut spec = spec_of(&serde_json::json!({
+        "provider":"Gemini","model":"gemini-helium","parts":[{"pdf_uri":"files/fixture"},{"text":"Read"}],
+        "max_output_tokens":65536
+    }));
+    for effort in ["minimal", "low", "medium", "high", "xhigh"] {
+        spec.effort = Some(effort.into());
+        let req = gemini::build_stream_request(&spec, "fixture").unwrap();
+        let body: Value = serde_json::from_slice(&req.body).unwrap();
+        assert_eq!(req.url, gemini::INTERACTIONS_URL);
+        assert_eq!(body["generation_config"]["thinking_level"], effort);
+        assert_eq!(
+            body["input"][0]["processing"],
+            serde_json::json!({"type":"static","page_options":{"content_layers":["page_image","page_text"]}})
+        );
+        assert!(!req.headers.iter().any(|(name, _)| name == "api-revision"));
+    }
+    spec.effort = Some("invalid".into());
+    assert!(gemini::build_request(&spec, "fixture").is_err());
+    spec.effort = None;
+    spec.max_output_tokens = Some(65537);
+    assert!(gemini::build_request(&spec, "fixture").is_err());
+    let outcome=gemini::parse_response(&spec.model,200,br#"{"status":"completed","usage":{"total_input_tokens":10000,"total_cached_tokens":8000,"total_output_tokens":400,"total_thought_tokens":100}}"#,0);
+    assert_eq!(
+        result_cost(outcome.content.as_ref().unwrap(), 0).unwrap(),
+        0.00735
+    );
 }

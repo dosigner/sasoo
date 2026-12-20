@@ -1,5 +1,5 @@
 //! Candidate process boundary. Extraction identity is set by native_options().
-use super::{DocumentArtifact, PdfInput, PdfOptions, artifacts::*, extract_document};
+use super::{DocumentArtifact, PdfInput, PdfOptions, artifacts::*, enrichment::NativeDocument};
 use crate::error::{Result, SasooError};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -7,11 +7,17 @@ use std::{
     fs,
     io::{BufRead, Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+#[cfg(not(windows))]
+use std::process::{Child, Command, Stdio};
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::Child;
 
 const MAX_OUTPUT: u64 = 128 * 1024 * 1024;
 #[derive(Clone)]
@@ -64,6 +70,16 @@ pub fn extract(
     operation: Uuid,
     work_parent: &Path,
 ) -> Result<DocumentArtifact> {
+    extract_enriched(policy, input, options, cancel, operation, work_parent).map(|v| v.document)
+}
+pub(super) fn extract_enriched(
+    policy: &Policy,
+    input: &PdfInput,
+    options: &PdfOptions,
+    cancel: &CancellationToken,
+    operation: Uuid,
+    work_parent: &Path,
+) -> Result<NativeDocument> {
     if cancel.is_cancelled() {
         return Err(incomplete("PDF cancellation requested before child spawn"));
     }
@@ -90,16 +106,29 @@ pub fn extract(
         source_sha256: input.source_sha256,
         options: options.clone(),
     };
-    write_new(&work.join("intent.json"), &serde_json::to_vec(&json!({"operation":operation,"nonce":request.nonce,"executable_sha256":executable_hash,"timeout_ms":policy.timeout.as_millis(),"state":"spawn_intent","policy":"macos-seatbelt-v1","memory_hard_cap":false})) .map_err(|_| incomplete("Invalid PDF intent"))?)?;
-    let mut command = sandbox_command(&executable, &work)?;
-    command
-        .arg("--pdf-operation")
-        .current_dir(&work)
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = OwnedChild(command.spawn()?);
+    let policy_name = if cfg!(windows) {
+        "windows-appcontainer-v1"
+    } else {
+        "macos-seatbelt-v1"
+    };
+    write_new(&work.join("intent.json"), &serde_json::to_vec(&json!({"operation":operation,"nonce":request.nonce,"executable_sha256":executable_hash,"timeout_ms":policy.timeout.as_millis(),"state":"spawn_intent","policy":policy_name,"memory_hard_cap":false})) .map_err(|_| incomplete("Invalid PDF intent"))?)?;
+    #[cfg(windows)]
+    let mut child = OwnedChild(windows::spawn(&executable, &bytes, "--pdf-operation")?);
+    #[cfg(windows)]
+    let output = child.0.directory.clone();
+    #[cfg(not(windows))]
+    let output = &work;
+    #[cfg(not(windows))]
+    let mut child = OwnedChild(
+        sandbox_command(&executable, &work)?
+            .arg("--pdf-operation")
+            .current_dir(&work)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?,
+    );
     let pid = child.0.id();
     write_new(&work.join("child.json"), &serde_json::to_vec(&json!({"operation":operation,"nonce":request.nonce,"pid":pid,"executable_sha256":executable_hash})).unwrap())?;
     let mut stdin = child
@@ -133,7 +162,7 @@ pub fn extract(
         } else if started.elapsed() >= policy.timeout {
             Some("deadline_elapsed")
         } else if ["document.json", "complete.json"].iter().any(|name| {
-            fs::metadata(work.join(name)).is_ok_and(|m| {
+            fs::metadata(output.join(name)).is_ok_and(|m| {
                 m.len()
                     > if *name == "document.json" {
                         MAX_OUTPUT
@@ -153,27 +182,61 @@ pub fn extract(
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    write_new(&work.join("reaped.json"), &serde_json::to_vec(&json!({"operation":operation,"pid":pid,"exit_success":status.success(),"stop":stop,"elapsed_ms":started.elapsed().as_millis(),"state":"child_exited_and_reaped"})).unwrap())?;
+    write_new(&work.join("reaped.json"), &serde_json::to_vec(&json!({"operation":operation,"pid":pid,"exit_success":status.success(),"exit_code":status.code(),"stop":stop,"elapsed_ms":started.elapsed().as_millis(),"state":"child_exited_and_reaped"})).unwrap())?;
+    // macOS sandbox-exec returns EX_OSERR before the PDF reader can start.
+    // Keep the sandbox mandatory and distinguish host failures from bad input.
+    #[cfg(target_os = "macos")]
+    if status.code() == Some(71) && !cancel.is_cancelled() {
+        return Err(SasooError::StorageBusy(
+            "Could not start the isolated PDF reader. Check the macOS sandbox configuration."
+                .into(),
+        ));
+    }
+    if stop == Some("deadline_elapsed") {
+        return Err(SasooError::StorageBusy(
+            "The isolated PDF reader exceeded its time limit. Retry when the system is less busy."
+                .into(),
+        ));
+    }
     if stop.is_some() || cancel.is_cancelled() {
         return Err(incomplete(
             "PDF child stopped and reaped; publication rejected",
         ));
     }
     if !status.success() {
+        if let Ok(bytes) = read_bounded(&output.join("failure.json"), 1024)
+            && let Ok((op, nonce, child_pid, code)) =
+                serde_json::from_slice::<(Uuid, Uuid, u32, String)>(&bytes)
+            && (op, nonce, child_pid) == (operation, request.nonce, pid)
+        {
+            match code.as_str() {
+                "encrypted" => {
+                    return Err(SasooError::InvalidInput(
+                        "Encrypted PDF. Upload an unlocked copy.".into(),
+                    ));
+                }
+                "invalid" => {
+                    return Err(SasooError::InvalidInput(
+                        "Damaged or unsupported PDF. Export a valid PDF and retry.".into(),
+                    ));
+                }
+                _ => {}
+            }
+        }
         return Err(incomplete(
             "PDF child exited abnormally and was reaped; publication rejected",
         ));
     }
     let complete: Complete =
-        serde_json::from_slice(&read_bounded(&work.join("complete.json"), 4096)?)
+        serde_json::from_slice(&read_bounded(&output.join("complete.json"), 4096)?)
             .map_err(|_| incomplete("Invalid PDF child completion"))?;
     if complete.operation != operation || complete.nonce != request.nonce || complete.pid != pid {
         return Err(SasooError::Conflict(
             "PDF child identity differs; publication rejected".into(),
         ));
     }
-    let bytes = read_bounded(&work.join("document.json"), MAX_OUTPUT)?;
-    let document: DocumentArtifact =
+    let bytes = read_bounded(&output.join("document.json"), MAX_OUTPUT)?;
+    let document: NativeDocument =
         serde_json::from_slice(&bytes).map_err(|_| incomplete("Invalid PDF child document"))?;
     document.validate()?;
     if complete.operation != operation
@@ -220,7 +283,7 @@ fn sandbox_command(executable: &Path, work: &Path) -> Result<Command> {
     command.args(["-p", &profile]).arg(executable);
     Ok(command)
 }
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 fn sandbox_command(_: &Path, _: &Path) -> Result<Command> {
     Err(SasooError::Unsupported(
         "PDF child credential/filesystem sandbox is not implemented on this platform".into(),
@@ -243,14 +306,32 @@ pub fn child_main() -> Result<()> {
         std::process::exit(74);
     });
     let work = std::env::current_dir()?;
-    let document = extract_document(
+    let result = super::native::extract(
         &PdfInput {
             path: work.join("input.pdf"),
             source_sha256: request.source_sha256,
         },
         &request.options,
         &CancellationToken::new(),
-    )?;
+    );
+    let document = match result {
+        Ok(document) => document,
+        Err(error) => {
+            let code = match &error {
+                SasooError::Unsupported(message) if message.starts_with("Encrypted PDFs") => {
+                    "encrypted"
+                }
+                SasooError::InvalidInput(_) => "invalid",
+                _ => return Err(error),
+            };
+            write_new(
+                &work.join("failure.json"),
+                &serde_json::to_vec(&(request.operation, request.nonce, std::process::id(), code))
+                    .unwrap(),
+            )?;
+            return Err(error);
+        }
+    };
     let bytes =
         serde_json::to_vec(&document).map_err(|_| incomplete("Invalid PDF child document"))?;
     if bytes.len() as u64 > MAX_OUTPUT {

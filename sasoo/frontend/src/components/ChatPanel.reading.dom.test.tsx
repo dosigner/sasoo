@@ -70,3 +70,28 @@ it('keeps the discussion visible but disables new messages in synthetic Rust mod
   await act(async () => send?.click());
   expect(api.chatWithAgent).not.toHaveBeenCalled();
 });
+
+it('keeps the selected passage attached only to the explicit draft submission', async () => {
+  const selection = { text: 'First line\nSecond line', page: 2, end_page: 3 };
+  const saved = {
+    id: 1, kind: 'sasoo', status: 'complete', content: '이전 답변', created_at: '2026-12-09 08:30:00',
+  };
+  api.getDiscussion.mockResolvedValue({ messages: [saved], context: { budget: 260000, sources: [] } });
+  const onDraftChange = vi.fn();
+  const render = (enabled: boolean) => root.render(
+    <ChatPanel paperId="7" open ready generationSupported={enabled} readyMessage="" starters={[]}
+      draft="First line Second line 설명" selection={selection} onDraftChange={onDraftChange} onToggleOpen={() => {}} />,
+  );
+  await act(async () => render(false));
+  expect(container.textContent).toContain('이전 답변');
+  expect(container.textContent).not.toContain('요약해서 보기');
+  expect(container.querySelector('[aria-label="토의 메뉴"]')).toBeNull();
+  await act(async () => render(true));
+  expect(api.chatWithAgent).not.toHaveBeenCalled();
+  await act(async () => container.querySelector<HTMLButtonElement>('.chat-follow-chip')!.click());
+  expect(api.chatWithAgent.mock.calls[0][6].selection).toBeUndefined();
+  expect(onDraftChange).not.toHaveBeenCalled();
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="질문 보내기"]')!.click());
+  expect(api.chatWithAgent.mock.calls[1][6].selection).toEqual(selection);
+  expect(onDraftChange).toHaveBeenCalledWith('');
+});

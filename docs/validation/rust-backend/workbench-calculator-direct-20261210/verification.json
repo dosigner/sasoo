@@ -1,0 +1,314 @@
+{
+  "before": {
+    "electron_pid": 48118,
+    "rust_pid": 48121,
+    "upload_http": 200,
+    "run_http": 202,
+    "core_status": "completed",
+    "workbench_status": "completed",
+    "state": {
+      "paper_id": 1,
+      "execution_id": "2dbef75a-88d0-4bcd-8b0b-7b6cd5c9a568",
+      "extraction_version": "8d243ffd-a5f5-4780-a437-1c7c352f653b",
+      "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/fadb6203-0e56-4961-8ab6-a27a6dcb50a6.json",
+          "30aacf0102e404805eb481ac0d7ef4fab437c6158e0bb631d4a560e24d322af5"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/8f684ed1-dd5f-40af-8a5c-3b2fe4c2a024.json",
+          "b17e4b33f9d016b4bae33eaacff72b64bbd9501a4dcf2b931c31da1e3b165b8d"
+        ],
+        [
+          "analysis/recipe",
+          "results/79fea649-beeb-402c-ac35-6bfbfddc69ce.json",
+          "e9c5a79f8ff0ee839ff8fcdf40fab09dbc5b30eb888b289ed4620433aee6a037"
+        ],
+        [
+          "analysis/screening",
+          "results/8dafb61f-25ab-493a-9b75-65e9aeea5353.json",
+          "3f463db9364a6045b26d10db8a471427e628c24dbe35c66f104878d6c9457cdb"
+        ],
+        [
+          "analysis/synthesis",
+          "results/e9ba8cc6-f7e5-45b5-a2c4-ffde9f88a322.json",
+          "aea982534b443c15f9631fa9c67fb0c7f3a0349ed2d27252a1730718da5678c8"
+        ],
+        [
+          "analysis/visual",
+          "results/caa8da96-a6f6-4eca-8de9-6cf3e0525a03.json",
+          "2741895463db0e975c1d4e8cf6e05c8b654238be376706a0b8131ade8f63123b"
+        ],
+        [
+          "analysis/visualization",
+          "results/344ac244-f153-4ce8-9aea-060e431a4916.json",
+          "5bce0ea3655b016b86df7821ada23f42608db085ccc38a45d5ea17a9a71b1d40"
+        ]
+      ],
+      "ledger_rows": 7,
+      "image_requests": 1,
+      "calculator_requests": 1,
+      "live_evidence": {
+        "http_status": 200,
+        "provider_request_id": "req_8665de2ae3404792b3b2504b83c522a4",
+        "body_sha256": "35809f551d4f11fb6919ce0c8e54129c4eb8be94ff537adf104c773f15d1747a",
+        "pid": 48184,
+        "response_id": "resp_0605aeee956eca57016b1a6cf6a0dc87d0bcee8d40ee870e44",
+        "usage": {
+          "input_tokens": 111,
+          "input_tokens_details": {
+            "cache_write_tokens": 0,
+            "cache_write_tokens_details": {
+              "ttl_12h_tokens": 0,
+              "ttl_30m_tokens": 0
+            },
+            "cached_tokens": 0
+          },
+          "output_tokens": 70,
+          "output_tokens_details": {
+            "reasoning_tokens": 32
+          },
+          "total_tokens": 181
+        },
+        "reserve": "0.000878",
+        "request_sha256": "a9e3bcb2016f3603041aa8f3ab510929ae961730b022d20b6c3b68ccfbe15724",
+        "retries": 0
+      },
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "calculator_sha256": "5398cf34d988330b7c01fa86a25aca233b615db7223df6044ee35df9cadad8f7",
+      "executions": 1,
+      "manifest_sha256": "90ed8f5ad7c0fca260d3c824db22143d25494b4029acbb08ec3b33fd9f64b5fe",
+      "paper_status": "completed"
+    },
+    "diagram": {
+      "run_token": "2dbef75a-88d0-4bcd-8b0b-7b6cd5c9a568",
+      "calculator_sha256": "5398cf34d988330b7c01fa86a25aca233b615db7223df6044ee35df9cadad8f7",
+      "calculator_model": "gpt-6-luna",
+      "calculator_values": {
+        "verified_values": [
+          {
+            "input": 0,
+            "displayed": 1.0,
+            "expected": 1
+          },
+          {
+            "input": -10,
+            "displayed": -19.0,
+            "expected": -19
+          },
+          {
+            "input": 0.0,
+            "displayed": 1.0,
+            "expected": 1.0
+          },
+          {
+            "input": 10,
+            "displayed": 21.0,
+            "expected": 21
+          },
+          {
+            "input": 0.0,
+            "displayed": 1.0,
+            "expected": 1.0
+          }
+        ],
+        "invalid": [
+          "blank",
+          11,
+          -11
+        ]
+      },
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "html_final_step": "3 / 3",
+      "html_labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "html_probe": "passed",
+      "html_sandbox": "allow-scripts",
+      "code_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9",
+      "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+      "image_model": "gemini-nano-banana-3",
+      "image_width": 1024,
+      "image_height": 512,
+      "nodes": 3,
+      "edges": 2,
+      "labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "rendered_width": 145.03125,
+      "rendered_height": 240
+    },
+    "console_errors": [],
+    "blocked_hosts": []
+  },
+  "after": {
+    "electron_pid": 49784,
+    "rust_pid": 49788,
+    "state": {
+      "paper_id": 1,
+      "execution_id": "2dbef75a-88d0-4bcd-8b0b-7b6cd5c9a568",
+      "extraction_version": "8d243ffd-a5f5-4780-a437-1c7c352f653b",
+      "pdf_sha256": "df6c0d0bd05e9353418a503c3f8d3fc961f23b08c11a19105fbdebe7040f84e6",
+      "latest": [
+        [
+          "analysis/citation",
+          "results/fadb6203-0e56-4961-8ab6-a27a6dcb50a6.json",
+          "30aacf0102e404805eb481ac0d7ef4fab437c6158e0bb631d4a560e24d322af5"
+        ],
+        [
+          "analysis/deep_dive",
+          "results/8f684ed1-dd5f-40af-8a5c-3b2fe4c2a024.json",
+          "b17e4b33f9d016b4bae33eaacff72b64bbd9501a4dcf2b931c31da1e3b165b8d"
+        ],
+        [
+          "analysis/recipe",
+          "results/79fea649-beeb-402c-ac35-6bfbfddc69ce.json",
+          "e9c5a79f8ff0ee839ff8fcdf40fab09dbc5b30eb888b289ed4620433aee6a037"
+        ],
+        [
+          "analysis/screening",
+          "results/8dafb61f-25ab-493a-9b75-65e9aeea5353.json",
+          "3f463db9364a6045b26d10db8a471427e628c24dbe35c66f104878d6c9457cdb"
+        ],
+        [
+          "analysis/synthesis",
+          "results/e9ba8cc6-f7e5-45b5-a2c4-ffde9f88a322.json",
+          "aea982534b443c15f9631fa9c67fb0c7f3a0349ed2d27252a1730718da5678c8"
+        ],
+        [
+          "analysis/visual",
+          "results/caa8da96-a6f6-4eca-8de9-6cf3e0525a03.json",
+          "2741895463db0e975c1d4e8cf6e05c8b654238be376706a0b8131ade8f63123b"
+        ],
+        [
+          "analysis/visualization",
+          "results/344ac244-f153-4ce8-9aea-060e431a4916.json",
+          "5bce0ea3655b016b86df7821ada23f42608db085ccc38a45d5ea17a9a71b1d40"
+        ]
+      ],
+      "ledger_rows": 7,
+      "image_requests": 1,
+      "calculator_requests": 1,
+      "live_evidence": {
+        "http_status": 200,
+        "provider_request_id": "req_8665de2ae3404792b3b2504b83c522a4",
+        "body_sha256": "35809f551d4f11fb6919ce0c8e54129c4eb8be94ff537adf104c773f15d1747a",
+        "pid": 48184,
+        "response_id": "resp_0605aeee956eca57016b1a6cf6a0dc87d0bcee8d40ee870e44",
+        "usage": {
+          "input_tokens": 111,
+          "input_tokens_details": {
+            "cache_write_tokens": 0,
+            "cache_write_tokens_details": {
+              "ttl_12h_tokens": 0,
+              "ttl_30m_tokens": 0
+            },
+            "cached_tokens": 0
+          },
+          "output_tokens": 70,
+          "output_tokens_details": {
+            "reasoning_tokens": 32
+          },
+          "total_tokens": 181
+        },
+        "reserve": "0.000878",
+        "request_sha256": "a9e3bcb2016f3603041aa8f3ab510929ae961730b022d20b6c3b68ccfbe15724",
+        "retries": 0
+      },
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "calculator_sha256": "5398cf34d988330b7c01fa86a25aca233b615db7223df6044ee35df9cadad8f7",
+      "executions": 1,
+      "manifest_sha256": "90ed8f5ad7c0fca260d3c824db22143d25494b4029acbb08ec3b33fd9f64b5fe",
+      "paper_status": "completed"
+    },
+    "diagram": {
+      "run_token": "2dbef75a-88d0-4bcd-8b0b-7b6cd5c9a568",
+      "calculator_sha256": "5398cf34d988330b7c01fa86a25aca233b615db7223df6044ee35df9cadad8f7",
+      "calculator_model": "gpt-6-luna",
+      "calculator_values": {
+        "verified_values": [
+          {
+            "input": 0,
+            "displayed": 1.0,
+            "expected": 1
+          },
+          {
+            "input": -10,
+            "displayed": -19.0,
+            "expected": -19
+          },
+          {
+            "input": 0.0,
+            "displayed": 1.0,
+            "expected": 1.0
+          },
+          {
+            "input": 10,
+            "displayed": 21.0,
+            "expected": 21
+          },
+          {
+            "input": 0.0,
+            "displayed": 1.0,
+            "expected": 1.0
+          }
+        ],
+        "invalid": [
+          "blank",
+          11,
+          -11
+        ]
+      },
+      "html_sha256": "3f0ccfc3bbc91f3744e18a07d27f09b58971fef501ecfda433d2c3240be1d088",
+      "html_final_step": "3 / 3",
+      "html_labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "html_probe": "passed",
+      "html_sandbox": "allow-scripts",
+      "code_sha256": "3a077a2edce3244fa96b34afbab156ddb88acb825719e837d8b923d2ffef61e9",
+      "image_sha256": "be654e1251caed35a27e5110467d4a4aeeb852f4dbc93a42dfe451a036ce60e1",
+      "image_model": "gemini-nano-banana-3",
+      "image_width": 1024,
+      "image_height": 512,
+      "nodes": 3,
+      "edges": 2,
+      "labels": [
+        "광학 경로 정렬",
+        "기준 파장 설정",
+        "출력 확인"
+      ],
+      "rendered_width": 145.03125,
+      "rendered_height": 240.0001220703125
+    },
+    "console_errors": [],
+    "blocked_hosts": [],
+    "api_posts": 0,
+    "narrow_iframe": {
+      "width": 451,
+      "scroll": 451
+    }
+  },
+  "summary_sha256": "2b73f13709bb1d2edc44a178fc879df3b0f361abbda96af98e51ab53011e2da1",
+  "provider_mode": "Workbench Rust worker direct OpenAI request; six synthetic upstream responses",
+  "verification_build": {
+    "base_revision": "abe2c2e",
+    "binary_sha256": "cf2cbf2ce6f5868742409a605d39c7ed9e4198777094a32f5779f56656d5a5b0",
+    "source_patch_sha256": "0a0cec88651853a51c535e50388226d4b25462f1872c3702c6752e3ac85e6dc1",
+    "temporary_module_sha256": "f981a50df00e3b0280cd2cc7812210c05c4fa6c6008e3b6670d108c161a6599e",
+    "live_requests": 1,
+    "synthetic_requests": 6,
+    "configured_cap_usd": "0.001",
+    "estimated_standard_cost_usd": "0.0000461",
+    "sqlite_quick_check": "ok"
+  }
+}

@@ -46,3 +46,15 @@ it('escapes a report title and excludes executable raw markdown HTML', () => {
   expect(html).not.toContain('href="javascript:');
   expect(html).toContain('&lt;script&gt;');
 });
+
+it('keeps inline PNGs offline and leaves the normal Markdown URL policy in place', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR3sAAAAASUVORK5CYII=';
+  const html = buildReportHtml({
+    title: '그림 포함',
+    markdown: ['# 제목', '', '![Sasoo PNG](' + png + ')', '', '**설명**', '', '![Sasoo PNG](data:image/svg+xml;base64,PHN2Zy8+)'].join('\n'),
+  });
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  expect(doc.querySelector('img')?.getAttribute('src')).toBe(png);
+  expect(doc.querySelector('strong')?.textContent).toBe('설명');
+  expect(html).not.toContain('data:image/svg+xml');
+});
