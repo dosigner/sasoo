@@ -611,8 +611,11 @@ impl PhaseExecutor for CitationExecutor {
                     "paper_authors": self.paper_authors,
                 }))?
             } else {
-                let model = if choice.model == crate::providers::gemini::HYDROGEN {
-                    crate::providers::gemini::HYDROGEN
+                let model = if matches!(
+                    choice.model.as_str(),
+                    crate::providers::gemini::HYDROGEN | crate::providers::gemini::HELIUM
+                ) {
+                    choice.model.as_str()
                 } else {
                     MODEL_CITATION
                 };

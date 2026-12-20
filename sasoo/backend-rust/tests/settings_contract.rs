@@ -8,7 +8,7 @@ fn model_settings_have_defaults_and_reject_unsupported_values() {
     let dto =
         settings_from_rows(&Default::default(), "/library", SecretDisplay::default()).unwrap();
     assert_eq!(dto.openai_model, "gpt-6-luna");
-    assert_eq!(dto.gemini_model, "gemini-4-hydrogen");
+    assert_eq!(dto.gemini_model, "gemini-helium");
     for (key, value, valid) in [
         ("openai_model", "gpt-6.1-terra", true),
         ("gemini_model", "gemini-4-neon", true),

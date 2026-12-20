@@ -59,9 +59,9 @@ pub(super) fn development_model(
     match provider {
         ProviderId::OpenAi => ("gpt-6-luna", 1_050_000, 128_000, "0.20", "0.75"),
         ProviderId::Gemini => (
-            crate::providers::gemini::HYDROGEN,
-            1_048_576,
-            65_536,
+            crate::providers::gemini::HELIUM,
+            crate::providers::gemini::HELIUM_CONTEXT,
+            crate::providers::gemini::HELIUM_SYNC_OUTPUT,
             "1.5",
             "7.5",
         ),
@@ -268,7 +268,9 @@ pub fn load_validation_input(
             (ProviderId::OpenAi, "gpt-6-luna") => (1_050_000, 128_000, "0.20", "0.75"),
             (ProviderId::OpenAi, "gpt-6.1-terra") => (1_050_000, 128_000, "2.00", "7.50"),
             (ProviderId::Gemini, "gemini-3.8-flash") => (1_048_576, 65_536, "0.75", "3.75"),
-            (ProviderId::Gemini, "gemini-4-hydrogen") => (1_048_576, 65_536, "1.50", "7.50"),
+            (ProviderId::Gemini, crate::providers::gemini::HELIUM | "gemini-4-hydrogen") => {
+                (1_048_576, 65_536, "1.50", "7.50")
+            }
             (ProviderId::Gemini, "gemini-4-neon") => (1_048_576, 65_536, "3.00", "15.00"),
             _ => {
                 return Err(SasooError::Unsupported(

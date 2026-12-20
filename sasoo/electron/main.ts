@@ -7,6 +7,7 @@ import * as os from 'os';
 import { registerGracefulBackendQuit } from './app-quit-handler';
 import { installStdioEpipeGuard } from './stdio-epipe-guard';
 import { candidateEnabled, readNextBackend, saveNextBackend, internalBackend, internalRoot, preparePythonRollback, rustRecovery } from './internal-backend';
+import { developmentBackend, developmentRoot } from './development-backend';
 import { PythonManager } from './python-manager';
 import {
   BACKEND_FALLBACK_PORT_RANGE,
@@ -30,11 +31,21 @@ const candidate = candidateEnabled(metadata);
 let internalMode: 'rust' | 'python' | undefined;
 let internalData: string | undefined;
 let selectionError: string | undefined;
+let requestedBackend: string | undefined;
+let devRoot: string | undefined;
 try {
-  internalMode = internalBackend(process.env, isDev, internalBuild);
+  requestedBackend = developmentBackend(process.env, isDev);
+  if (requestedBackend === 'rust') {
+    devRoot = developmentRoot(app.getPath('appData'), process.env.SASOO_RUST_ISOLATED_ROOT);
+  } else {
+    internalMode = internalBackend(process.env, isDev, internalBuild);
+  }
   if (internalMode) {
     internalData = internalRoot(process.env.SASOO_RUST_ISOLATED_ROOT);
-    const profile = path.join(internalData, '.electron-profile');
+  }
+  const profileRoot = devRoot ?? internalData;
+  if (profileRoot) {
+    const profile = path.join(profileRoot, '.electron-profile');
     fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
     app.setPath('userData', profile);
     if (candidate && process.env.SASOO_BACKEND === undefined) {
@@ -46,31 +57,14 @@ try {
     ? error.message : 'SASOO_RUST_ISOLATED_ROOT 경로와 두 개발용 표시 파일을 확인해 주세요.';
   app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-invalid-selection-')));
 }
-const savedResultsDev = isDev && process.env.SASOO_DEV_BACKEND === 'rust-validation-results';
-const requestedBackend = process.env.SASOO_DEV_BACKEND;
+const savedResultsDev = requestedBackend === 'rust-validation-results';
 const uploadMode = isDev && (requestedBackend === 'rust-upload-once' || requestedBackend === 'rust-upload-preflight') ? requestedBackend : undefined;
-const normalRustDev = isDev && requestedBackend === 'rust';
-const rustDev = normalRustDev || !!uploadMode || savedResultsDev || (isDev && process.env.SASOO_DEV_BACKEND === 'rust-synthetic');
-let rustProfileReady = false;
+const normalRustDev = requestedBackend === 'rust';
+const rustDev = normalRustDev || !!uploadMode || savedResultsDev || requestedBackend === 'rust-synthetic';
 if (!selectionError && savedResultsDev) {
   app.setPath('userData', path.join(app.getPath('appData'), 'Sasoo-Rust-Results'));
-} else if (!selectionError && rustDev) {
-  const root = process.env.SASOO_RUST_ISOLATED_ROOT;
-  const marker = root && path.join(root, '.sasoo-rust-development');
-  let profile: string | undefined;
-  if (normalRustDev && root && path.isAbsolute(root) && marker) {
-    try {
-      if (!fs.lstatSync(marker).isSymbolicLink() && fs.readFileSync(marker, 'utf8') === 'isolated-replay-v1\n') {
-        const candidate = path.join(fs.realpathSync(root), '.electron-profile');
-        if (!fs.existsSync(candidate)) fs.mkdirSync(candidate, { mode: 0o700 });
-        if (fs.lstatSync(candidate).isDirectory() && !fs.lstatSync(candidate).isSymbolicLink()) profile = candidate;
-      }
-    } catch {
-      // The startup check reports an invalid runtime root.
-    }
-  }
-  rustProfileReady = profile !== undefined;
-  app.setPath('userData', profile ?? fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-rust-electron-')));
+} else if (!selectionError && rustDev && !devRoot) {
+  app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-rust-electron-')));
 }
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
@@ -146,7 +140,11 @@ async function createWindow(): Promise<void> {
     mainWindow?.webContents.send('window:maximizeChanged', false);
   });
 
-  if (isDev && !internalMode && !savedResultsDev && !uploadMode && !normalRustDev) {
+  if (isDev && normalRustDev && process.env.SASOO_VITE_PORT) {
+    const port = Number(process.env.SASOO_VITE_PORT);
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid Vite port');
+    await mainWindow.loadURL('http://127.0.0.1:' + port);
+  } else if (isDev && !internalMode && !savedResultsDev && !uploadMode && !normalRustDev) {
     await mainWindow.loadURL(FRONTEND_DEV_URL);
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   } else {
@@ -179,14 +177,16 @@ async function isPortAvailable(port: number): Promise<boolean> {
 }
 
 async function resolveBackendPort(): Promise<number> {
-  if (rustDev || (internalMode && process.env.SASOO_RUST_DEV_PORT !== undefined)) {
+  const requiresPort = rustDev && !normalRustDev;
+  const hasOverride = (normalRustDev || internalMode) && process.env.SASOO_RUST_DEV_PORT !== undefined;
+  if (requiresPort || hasOverride) {
     const port = Number(process.env.SASOO_RUST_DEV_PORT);
     if (!Number.isInteger(port) || port < 1024 || port > 65535 || !await isPortAvailable(port)) {
       throw new Error('Rust development requires an available SASOO_RUST_DEV_PORT (1024-65535)');
     }
     return port;
   }
-  if (isDev && !internalMode) {
+  if (isDev && !internalMode && !normalRustDev) {
     return BACKEND_PORT;
   }
 
@@ -338,10 +338,7 @@ async function initialize(): Promise<void> {
       );
       if (internalMode === 'python') await preparePythonRollback(rustBinary, rustRoot);
     } else if (rustDev) {
-      if (normalRustDev && !rustProfileReady) {
-        throw new Error('Rust development requires a persistent profile inside the isolated root');
-      }
-      const requestedRoot = process.env.SASOO_RUST_ISOLATED_ROOT;
+      const requestedRoot = devRoot ?? process.env.SASOO_RUST_ISOLATED_ROOT;
       if (!requestedRoot || !path.isAbsolute(requestedRoot)) {
         throw new Error('Rust development selection requires an absolute isolated root');
       }

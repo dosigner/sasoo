@@ -441,6 +441,7 @@ export interface SynthesisResult {
 export type AgentOverrides = Record<string, Partial<Record<'visual' | 'recipe' | 'deep_dive', string>>>;
 
 export interface Settings {
+  gemini_model?: string;
   settings_revision?: number;
   credential_epochs?: Record<'openai' | 'gemini', number>;
   agent_overrides?: AgentOverrides;

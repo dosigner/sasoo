@@ -35,6 +35,7 @@ pub(super) fn read(conn: &Connection, paper: PaperId, execution: &str) -> Result
           CASE WHEN json_valid(r.spec_json) THEN json_object(
             'model',json_extract(r.spec_json,'$.spec.model'),
             'operation',json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll'),
+            'cached_input_usd_per_million',json_extract(r.spec_json,'$.cached_input_usd_per_million'),
             'input_usd_per_million',json_extract(r.spec_json,'$.input_usd_per_million'),
             'output_usd_per_million',json_extract(r.spec_json,'$.output_usd_per_million')) END,
           CASE WHEN u.usage_state='reported' AND json_valid(u.payload_json)
@@ -130,6 +131,21 @@ mod tests {
             INSERT INTO runtime_permits VALUES('a','openai','live_validation','99','test','settled_known',0);
         "#).unwrap();
         db
+    }
+
+    #[test]
+    fn helium_cache_discount_uses_the_rate_saved_at_dispatch() {
+        let db = fixture();
+        db.execute_batch("UPDATE runtime_requests SET spec_json=json_set(spec_json,'$.spec.model','gemini-helium','$.cached_input_usd_per_million','0.075','$.input_usd_per_million','1.5','$.output_usd_per_million','7.5');
+        UPDATE runtime_usage_events SET payload_json=json_set(payload_json,'$.usage.tokens_cached',800)").unwrap();
+        let total = || {
+            read(&db, PaperId(1), "run")
+                .unwrap()
+                .reconcile(Some((1000, 200, 99.)))
+        };
+        assert_eq!(total(), Some((1000, 200, 0.00186)));
+        db.execute_batch("UPDATE runtime_requests SET spec_json=json_remove(spec_json,'$.cached_input_usd_per_million')").unwrap();
+        assert_eq!(total(), None);
     }
 
     #[test]

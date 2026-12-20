@@ -465,3 +465,34 @@ fn hydrogen_usage_cannot_wrap_to_a_lower_cost() {
     let outcome = gemini::parse_response(gemini::HYDROGEN, 200, body, 1);
     assert!(matches!(outcome.usage, UsageState::Unknown { .. }));
 }
+
+#[test]
+fn helium_pdf_thinking_and_metering() {
+    use sasoo_backend::analysis::stage::result_cost;
+    let mut spec = spec_of(&serde_json::json!({
+        "provider":"Gemini","model":"gemini-helium","parts":[{"pdf_uri":"files/fixture"},{"text":"Read"}],
+        "max_output_tokens":65536
+    }));
+    for effort in ["minimal", "low", "medium", "high", "xhigh"] {
+        spec.effort = Some(effort.into());
+        let req = gemini::build_stream_request(&spec, "fixture").unwrap();
+        let body: Value = serde_json::from_slice(&req.body).unwrap();
+        assert_eq!(req.url, gemini::INTERACTIONS_URL);
+        assert_eq!(body["generation_config"]["thinking_level"], effort);
+        assert_eq!(
+            body["input"][0]["processing"],
+            serde_json::json!({"type":"static","page_options":{"content_layers":["page_image","page_text"]}})
+        );
+        assert!(!req.headers.iter().any(|(name, _)| name == "api-revision"));
+    }
+    spec.effort = Some("invalid".into());
+    assert!(gemini::build_request(&spec, "fixture").is_err());
+    spec.effort = None;
+    spec.max_output_tokens = Some(65537);
+    assert!(gemini::build_request(&spec, "fixture").is_err());
+    let outcome=gemini::parse_response(&spec.model,200,br#"{"status":"completed","usage":{"total_input_tokens":10000,"total_cached_tokens":8000,"total_output_tokens":400,"total_thought_tokens":100}}"#,0);
+    assert_eq!(
+        result_cost(outcome.content.as_ref().unwrap(), 0).unwrap(),
+        0.00735
+    );
+}

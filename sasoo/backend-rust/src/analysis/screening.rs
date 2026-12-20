@@ -9,7 +9,7 @@ use crate::{
     },
     error::Result,
     providers::{
-        gemini::HYDROGEN,
+        gemini::{HELIUM, HYDROGEN},
         transport::BoxFuture,
         types::{InputPart, NewRequestSpec, ProviderInput},
     },
@@ -24,7 +24,7 @@ use stage::{
 
 pub const UNFINISHED: &str = "응답이 완료되지 않았습니다";
 pub const SALVAGED_NOTE: &str = "잘린 응답에서 복구한 일부 결과입니다.";
-const HYDROGEN_SCREENING_MAX_OUTPUT_TOKENS: u32 = 4_000;
+const GEMINI_SCREENING_MAX_OUTPUT_TOKENS: u32 = 4_000;
 
 pub fn screening_prompt(screening_input: &str) -> String {
     format!(
@@ -81,8 +81,8 @@ impl PhaseExecutor for ScreeningExecutor {
         Box::pin(async move {
             let mut choice = choice(ctx, "screening")?;
             let max_output_tokens = (choice.provider == ProviderId::Gemini
-                && choice.model == HYDROGEN)
-                .then_some(HYDROGEN_SCREENING_MAX_OUTPUT_TOKENS);
+                && matches!(choice.model.as_str(), HYDROGEN | HELIUM))
+            .then_some(GEMINI_SCREENING_MAX_OUTPUT_TOKENS);
             if max_output_tokens.is_some() {
                 choice.effort = Some("low".into());
             }
