@@ -1,6 +1,7 @@
 import type { AnalysisResults, AnalysisStatus, StageCompletion } from '@/lib/api';
 import { analysisNeedsReconciliation } from '@/lib/analysisRuntime';
 import { Markdown } from './Markdown';
+import { CopyButton } from '@/components/ui';
 
 const LABELS: Record<StageCompletion['stage'], string> = {
   screening: '스크리닝', citation: '인용 분석', visual: '시각 자료', recipe: '레시피',
@@ -33,7 +34,10 @@ export default function AnalysisRuntimeDetails({ status, results }: {
               const excerpt = ['summary', 'problem_sentence', 'method_sentence', 'problem_definition', 'title', 'objective', 'quality_summary', 'field_overview']
                 .map((key) => value?.[key]).filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
               return <li key={phase}>
-                <p className="font-medium text-fg">{LABELS[phase as StageCompletion['stage']] ?? phase}: Previous</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-medium text-fg">{LABELS[phase as StageCompletion['stage']] ?? phase}: Previous</p>
+                  {excerpt && <CopyButton text={excerpt} label="이전 결과 발췌 복사" size="xs" />}
+                </div>
                 {excerpt ? <Markdown>{excerpt}</Markdown> : <p className="text-fg-muted">이전 결과가 저장돼 있어요. 이 화면에서는 본문 발췌를 제공하지 않아요.</p>}
               </li>;
             })}

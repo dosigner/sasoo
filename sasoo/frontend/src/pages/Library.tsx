@@ -1,6 +1,6 @@
 // Lucian UX/UI Prompt #092 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#092
 
-import { useState, useCallback, useEffect, useId, useMemo, useRef, type KeyboardEvent } from 'react';
+import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import {
   ChevronLeft,
@@ -12,12 +12,15 @@ import {
 import { usePapers } from '@/hooks/usePapers';
 import { usePendingDelete } from '@/hooks/usePendingDelete';
 import { getSettings, type Paper, type PaperStatus } from '@/lib/api';
-import { getAllAgents } from '@/lib/agents';
+import { effectivePaperStatus } from '@/lib/analysisRuntime';
+import { getAllAgents, type AgentMeta } from '@/lib/agents';
 import { LEVEL_LABELS, type LevelKey } from '@/components/LevelSlider';
 import { S } from '@/lib/strings';
 import { DOMAIN_LABELS, paperFieldLabel } from '@/lib/workbenchSummaries';
 import { useToast } from '@/components/Toast';
-import { ContentState, Modal, Select } from '@/components/ui';
+import { ContentState, CopyButton, Modal, Select } from '@/components/ui';
+import { hasActiveTextSelection, shouldIgnoreCardClick } from '@/lib/clipboard';
+import { formatPaperCitation } from '@/lib/copyFormatters';
 import { AppIcon } from '@/components/icons';
 import SelectionIndicator from '@/components/ui/SelectionIndicator';
 
@@ -32,6 +35,10 @@ function formatDate(dateStr: string): string {
   });
 }
 
+function agentDomainLabel(agent: Pick<AgentMeta, 'domain' | 'domain_display' | 'domain_display_ko'>): string {
+  return agent.domain_display_ko || DOMAIN_LABELS[agent.domain] || agent.domain_display || agent.domain;
+}
+
 function statusLabel(status: PaperStatus): string {
   switch (status) {
     case 'completed':
@@ -43,11 +50,11 @@ function statusLabel(status: PaperStatus): string {
     case 'error':
       return S.status.error;
     case 'partial':
-      return 'Partial';
+      return '부분 완료';
     case 'unknown':
-      return 'Reconciliation required';
+      return '상태 확인 필요';
     case 'cancelled':
-      return 'Cancelled';
+      return '취소됨';
     default:
       return status;
   }
@@ -72,10 +79,18 @@ function statusTone(status: PaperStatus): {
         dot: 'bg-accent',
       };
     case 'error':
+    case 'unknown':
+    case 'cancelled':
       return {
         line: 'bg-danger',
         panel: 'bg-danger/5',
         dot: 'bg-danger',
+      };
+    case 'partial':
+      return {
+        line: 'bg-accent',
+        panel: 'bg-accent/5',
+        dot: 'bg-accent',
       };
     case 'pending':
     default:
@@ -84,17 +99,6 @@ function statusTone(status: PaperStatus): {
         panel: 'bg-warning/5',
         dot: 'bg-warning',
       };
-  }
-}
-
-function handleInteractiveKeyDown(
-  event: KeyboardEvent<HTMLElement>,
-  onActivate: () => void,
-): void {
-  if (event.target !== event.currentTarget) return;
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault();
-    onActivate();
   }
 }
 
@@ -152,21 +156,33 @@ interface PaperTableRowProps {
 }
 
 function PaperTableRow({ paper, onOpen, onDelete, canDelete }: PaperTableRowProps) {
-  const tone = statusTone(paper.status);
+  const displayStatus = effectivePaperStatus(paper);
+  const tone = statusTone(displayStatus);
 
   return (
     <tr
-      tabIndex={0}
-      role="button"
-      aria-label={`${paper.title} 워크벤치 열기`}
-      onClick={() => onOpen(String(paper.id))}
-      onKeyDown={(event) => handleInteractiveKeyDown(event, () => onOpen(String(paper.id)))}
+      className="group"
+      onClick={(event) => {
+        if (shouldIgnoreCardClick(event)) return;
+        onOpen(String(paper.id));
+      }}
     >
       <td>
         <div className="min-w-0 max-w-152">
-          <div className="line-clamp-2 font-medium leading-snug text-fg" title={paper.title}>
-            {paper.title}
-          </div>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (hasActiveTextSelection()) return;
+              onOpen(String(paper.id));
+            }}
+            aria-label={`${paper.title} 워크벤치 열기`}
+            className="block max-w-full cursor-pointer select-text text-left font-medium leading-snug text-fg transition-colors hover:text-accent focus-visible:text-accent focus-visible:underline focus-visible:outline-hidden"
+          >
+            <span className="line-clamp-2" title={paper.title}>
+              {paper.title}
+            </span>
+          </button>
           {paper.authors && (
             <div className="mt-0.5 truncate text-2xs text-fg-muted" title={paper.authors}>
               {paper.authors}
@@ -177,7 +193,7 @@ function PaperTableRow({ paper, onOpen, onDelete, canDelete }: PaperTableRowProp
       <td>
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-          {statusLabel(paper.status)}
+          {statusLabel(displayStatus)}
         </span>
       </td>
       <td className="whitespace-nowrap">{paperFieldLabel(paper)}</td>
@@ -185,33 +201,43 @@ function PaperTableRow({ paper, onOpen, onDelete, canDelete }: PaperTableRowProp
       <td className="library-cell-num">{paper.year || '—'}</td>
       <td className="library-cell-num">{activityLabel(paper)}</td>
       <td>
-        {canDelete && <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(String(paper.id), paper.title);
-          }}
-          className="library-row-action ml-auto"
-          title={S.library.delete}
-          aria-label={`${paper.title} ${S.library.delete}`}
-        >
-          <AppIcon name="delete" className="h-4 w-4" />
-        </button>}
+        <div className="flex items-center justify-end gap-1">
+          <CopyButton
+            text={() => formatPaperCitation(paper)}
+            label={`${paper.title} 정보 복사`}
+            revealOnHover
+          />
+          {canDelete && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(String(paper.id), paper.title);
+              }}
+              className="library-row-action"
+              title={S.library.delete}
+              aria-label={`${paper.title} ${S.library.delete}`}
+            >
+              <AppIcon name="delete" className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </td>
     </tr>
   );
 }
 
 function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowProps) {
-  const tone = statusTone(paper.status);
+  const displayStatus = effectivePaperStatus(paper);
+  const tone = statusTone(displayStatus);
 
   return (
     <article
-      role="button"
-      tabIndex={0}
-      aria-label={`${paper.title} 워크벤치 열기`}
       className="library-soft-card group"
-      onClick={() => onOpen(String(paper.id))}
-      onKeyDown={(event) => handleInteractiveKeyDown(event, () => onOpen(String(paper.id)))}
+      onClick={(event) => {
+        if (shouldIgnoreCardClick(event)) return;
+        onOpen(String(paper.id));
+      }}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="text-2xs text-fg-muted">
@@ -219,15 +245,25 @@ function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowP
         </div>
         <span className="library-soft-pill">
           <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
-          {statusLabel(paper.status)}
+          {statusLabel(displayStatus)}
         </span>
       </div>
 
-      <h3
-        className="mt-3 line-clamp-2 text-[0.95rem] font-semibold leading-snug tracking-apple-body text-fg"
-        title={paper.title}
-      >
-        {paper.title}
+      <h3 className="mt-3 text-[0.95rem] font-semibold leading-snug tracking-apple-body text-fg">
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            if (hasActiveTextSelection()) return;
+            onOpen(String(paper.id));
+          }}
+          aria-label={`${paper.title} 워크벤치 열기`}
+          className="block w-full cursor-pointer select-text text-left transition-colors hover:text-accent focus-visible:text-accent focus-visible:underline focus-visible:outline-hidden"
+        >
+          <span className="line-clamp-2" title={paper.title}>
+            {paper.title}
+          </span>
+        </button>
       </h3>
       {paper.authors && (
         <div className="mt-1.5 line-clamp-1 text-xs text-fg-muted" title={paper.authors}>
@@ -241,17 +277,27 @@ function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowP
           <span className="h-1 w-1 shrink-0 rounded-full bg-border" />
           <span className="library-cell-num truncate">{activityLabel(paper)}</span>
         </div>
-        {canDelete && <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(String(paper.id), paper.title);
-          }}
-          className="library-row-action shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-          title={S.library.delete}
-          aria-label={`${paper.title} ${S.library.delete}`}
-        >
-          <AppIcon name="delete" className="h-4 w-4" />
-        </button>}
+        <div className="flex shrink-0 items-center gap-1">
+          <CopyButton
+            text={() => formatPaperCitation(paper)}
+            label={`${paper.title} 정보 복사`}
+            revealOnHover
+          />
+          {canDelete && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(String(paper.id), paper.title);
+              }}
+              className="library-row-action shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+              title={S.library.delete}
+              aria-label={`${paper.title} ${S.library.delete}`}
+            >
+              <AppIcon name="delete" className="h-4 w-4" />
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
@@ -376,6 +422,7 @@ export default function Library() {
   const hasActiveFilters = Boolean(
     filters.search || filters.domain || filters.year || filters.status || (filters.tags && filters.tags.length > 0)
   );
+  const isZeroFilteredResults = !loading && !error && papers.length === 0 && hasActiveFilters;
   const activeSearchLabel = searchValue.trim() || (filters.search?.trim() ?? '');
 
   const activeFilterChips = useMemo(() => {
@@ -396,8 +443,9 @@ export default function Library() {
     }
 
     if (filters.domain) {
+      const matchedAgent = getAllAgents().find((agent) => agent.domain === filters.domain);
       const domainLabel =
-        getAllAgents().find((agent) => agent.domain === filters.domain)?.domain_display ??
+        (matchedAgent ? agentDomainLabel(matchedAgent) : undefined) ??
         DOMAIN_LABELS[filters.domain] ??
         filters.domain;
       chips.push({
@@ -541,7 +589,7 @@ export default function Library() {
             <button
               type="button"
               onClick={() => setShowFilters(!showFilters)}
-              className={`inline-flex items-center justify-center gap-2 rounded-full border px-4 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
                 showFilters || hasActiveFilters
                   ? 'border-accent/35 bg-accent/10 text-accent'
                   : 'border-border bg-surface text-fg-secondary hover:border-fg-muted hover:text-fg'
@@ -559,34 +607,36 @@ export default function Library() {
             </button>
 
             {viewMode === 'grid' && (
-              <Select
-                value={`${filters.sort_by}:${filters.sort_order}`}
-                onValueChange={(value) => {
-                  const [sort_by, sort_order] = value.split(':') as [
-                    'created_at' | 'title' | 'year' | 'analyzed_at',
-                    'asc' | 'desc',
-                  ];
-                  setFilters({ sort_by, sort_order });
-                }}
-                aria-label="정렬 기준"
-                className="rounded-full"
-                options={[
-                  { value: 'created_at:desc', label: S.library.newestFirst },
-                  { value: 'created_at:asc', label: S.library.oldestFirst },
-                  { value: 'title:asc', label: S.library.titleAZ },
-                  { value: 'title:desc', label: S.library.titleZA },
-                  { value: 'year:desc', label: S.library.yearNewest },
-                  { value: 'year:asc', label: S.library.yearOldest },
-                  { value: 'analyzed_at:desc', label: S.library.recentlyAnalyzed },
-                ]}
-              />
+              <div className="w-[10.5rem] shrink-0">
+                <Select
+                  value={`${filters.sort_by}:${filters.sort_order}`}
+                  onValueChange={(value) => {
+                    const [sort_by, sort_order] = value.split(':') as [
+                      'created_at' | 'title' | 'year' | 'analyzed_at',
+                      'asc' | 'desc',
+                    ];
+                    setFilters({ sort_by, sort_order });
+                  }}
+                  aria-label="정렬 기준"
+                  className="h-10 rounded-full px-3.5 py-0 text-[13px] whitespace-nowrap"
+                  options={[
+                    { value: 'created_at:desc', label: S.library.newestFirst },
+                    { value: 'created_at:asc', label: S.library.oldestFirst },
+                    { value: 'title:asc', label: S.library.titleAZ },
+                    { value: 'title:desc', label: S.library.titleZA },
+                    { value: 'year:desc', label: S.library.yearNewest },
+                    { value: 'year:asc', label: S.library.yearOldest },
+                    { value: 'analyzed_at:desc', label: S.library.recentlyAnalyzed },
+                  ]}
+                />
+              </div>
             )}
 
-            <div className="inline-flex items-center rounded-full border border-border bg-surface p-1">
+            <div className="inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-surface p-1">
               <button
                 type="button"
                 onClick={(event) => { setInstantView(event.detail === 0); setViewMode('list'); }}
-                className={`relative rounded-full px-3 py-1.5 text-[13px] transition-colors ${
+                className={`relative h-8 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors ${
                   viewMode === 'list'
                     ? 'font-medium text-accent'
                     : 'text-fg-muted hover:text-fg-secondary'
@@ -600,7 +650,7 @@ export default function Library() {
               <button
                 type="button"
                 onClick={(event) => { setInstantView(event.detail === 0); setViewMode('grid'); }}
-                className={`relative rounded-full px-3 py-1.5 text-[13px] transition-colors ${
+                className={`relative h-8 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors ${
                   viewMode === 'grid'
                     ? 'font-medium text-accent'
                     : 'text-fg-muted hover:text-fg-secondary'
@@ -642,14 +692,16 @@ export default function Library() {
                 </button>
               ))}
             </div>
-            <button
-              type="button"
-              data-clear-all-filters
-              onClick={handleClearAllFromBar}
-              className="library-clear-all-btn"
-            >
-              {S.library.clearAll}
-            </button>
+            {!isZeroFilteredResults && (
+              <button
+                type="button"
+                data-clear-all-filters
+                onClick={handleClearAllFromBar}
+                className="library-clear-all-btn"
+              >
+                {S.library.clearAll}
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -658,14 +710,6 @@ export default function Library() {
         <section className="library-filter-panel mb-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xs font-semibold text-fg-secondary">필터</h2>
-            {hasActiveFilters && (
-              <button
-                onClick={clearFilters}
-                className="rounded-full border border-border px-3 py-1.5 text-xs text-fg-secondary transition-colors hover:border-fg-muted hover:text-fg"
-              >
-                {S.library.clearAll}
-              </button>
-            )}
           </div>
 
           <div className="mb-4">
@@ -693,7 +737,7 @@ export default function Library() {
                       : 'border border-border text-fg-muted hover:border-fg-muted hover:text-fg'
                   }`}
                 >
-                  {agent.domain_display}
+                  {agentDomainLabel(agent)}
                 </button>
               ))}
             </div>
@@ -708,9 +752,9 @@ export default function Library() {
                   { value: 'pending', label: S.status.pending },
                   { value: 'analyzing', label: S.status.analyzing },
                   { value: 'completed', label: S.status.analyzed },
-                  { value: 'partial', label: 'Partial' },
-                  { value: 'unknown', label: 'Reconciliation required' },
-                  { value: 'cancelled', label: 'Cancelled' },
+                  { value: 'partial', label: '부분 완료' },
+                  { value: 'unknown', label: '상태 확인 필요' },
+                  { value: 'cancelled', label: '취소됨' },
                   { value: 'error', label: S.status.error },
                 ].map((option) => (
                   <button
@@ -746,7 +790,7 @@ export default function Library() {
                       year: e.target.value ? parseInt(e.target.value, 10) : undefined,
                     })
                   }
-                  className="w-full rounded-full border border-border bg-surface px-4 py-3 text-sm text-fg outline-hidden transition-colors placeholder:text-fg-muted focus:border-fg-muted"
+                  className="h-10 w-full rounded-full border border-border bg-surface px-4 py-0 text-sm text-fg outline-hidden transition-colors placeholder:text-fg-muted focus:border-accent focus-visible:ring-2 focus-visible:ring-accent"
                 />
               </div>
 
@@ -757,7 +801,7 @@ export default function Library() {
                 <Select
                   value={filters.tags?.[0] || 'all'}
                   onValueChange={(value) => setFilters({ tags: value === 'all' ? undefined : [value] })}
-                  className="w-full rounded-full"
+                  className="h-10 w-full rounded-full px-4 py-0"
                   aria-label={S.library.tags}
                   options={[
                     { value: 'all', label: S.library.allTags },
@@ -827,7 +871,7 @@ export default function Library() {
           <ContentState
             icon={(props) => <AppIcon name="library" {...props} />}
             title={S.library.noPapers}
-            description="Unsupported: 이 격리 실행 모드에서는 업로드할 수 없어요."
+            description="현재 읽기 전용 실행 환경에서는 새 논문을 업로드할 수 없어요."
             tone="muted"
             className="mb-5"
           />
@@ -863,7 +907,7 @@ export default function Library() {
                   order={filters.sort_order}
                   onSort={toggleSort}
                 />
-                <th scope="col" className="w-12">
+                <th scope="col" className="w-20">
                   <span className="sr-only">{S.library.more}</span>
                 </th>
               </tr>

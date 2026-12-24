@@ -231,4 +231,45 @@ describe('reading Markdown', () => {
     expect(container.querySelector('code')?.textContent).toBe('inline');
     expect(container.querySelector('button')).toBeNull();
   });
+
+  it('renders ==highlight== marks with inline citations and parentheticals while skipping code and math', () => {
+    const onCitation = vi.fn();
+    const source = '이 구조는 ==추론 비용을 줄이고(Fig. 2) 성능을 유지해==요. `==code==` $x == y$ ====';
+
+    const container = render(
+      <Markdown codeTools citations={{ onClick: onCitation }}>{source}</Markdown>,
+    );
+
+    const mark = container.querySelector('mark.reading-mark');
+    expect(mark?.textContent).toBe('추론 비용을 줄이고(Fig. 2) 성능을 유지해');
+    expect(mark?.querySelector('.reading-parenthetical')?.textContent).toBe('(Fig. 2)');
+    const chip = mark?.querySelector<HTMLButtonElement>('.citation-chip');
+    expect(chip?.textContent).toBe('Fig. 2');
+    act(() => chip?.click());
+    expect(onCitation).toHaveBeenCalledWith({ type: 'figure', n: 2 });
+    expect(container.querySelector('code')?.textContent).toBe('==code==');
+    expect(container.querySelector('code mark, .katex mark')).toBeNull();
+    expect(container.textContent).toContain('====');
+  });
+
+  it('renders ++underline++ conditions with inline citations and parentheticals while skipping C++ and code', () => {
+    const onCitation = vi.fn();
+    const source = '이 설계는 ++단방향 마스크(Fig. 3)++로 동작해. C++과 G++는 유지하고 `++code++`도 건드리지 않아요.';
+
+    const container = render(
+      <Markdown codeTools citations={{ onClick: onCitation }}>{source}</Markdown>,
+    );
+
+    const underline = container.querySelector('u.reading-underline');
+    expect(underline?.textContent).toBe('단방향 마스크(Fig. 3)');
+    expect(underline?.querySelector('.reading-parenthetical')?.textContent).toBe('(Fig. 3)');
+    const chip = underline?.querySelector<HTMLButtonElement>('.citation-chip');
+    expect(chip?.textContent).toBe('Fig. 3');
+    act(() => chip?.click());
+    expect(onCitation).toHaveBeenCalledWith({ type: 'figure', n: 3 });
+    expect(container.querySelectorAll('u.reading-underline').length).toBe(1);
+    expect(container.textContent).toContain('C++과 G++');
+    expect(container.querySelector('code')?.textContent).toBe('++code++');
+    expect(container.querySelector('code u')).toBeNull();
+  });
 });

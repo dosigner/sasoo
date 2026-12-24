@@ -4,6 +4,7 @@ import type { HtmlCheckResult, VisualizationItem } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { PaperBananaViewer } from '../VisualizationGallery';
 import { HtmlVisualization } from '../HtmlVisualization';
+import { CopyButton } from '@/components/ui';
 
 const MermaidRenderer = lazy(() => import('../MermaidRenderer'));
 const T = S.synthesis;
@@ -77,6 +78,13 @@ export function DiagramCard({
       <header className="flex items-center gap-2 px-4 pb-2 pt-3">
         <h4 className="min-w-0 flex-1 truncate text-xs font-medium text-fg-secondary">{item.title}</h4>
         <div className="flex items-center gap-1 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+          {(item.mermaid_code || item.html_code || item.description) && (
+            <CopyButton
+              text={item.mermaid_code || item.html_code || item.description || ''}
+              label={`${item.title} 복사`}
+              size="xs"
+            />
+          )}
           {onRegenerate && (
             <button
               className="btn-ghost text-2xs px-2 py-0.5"

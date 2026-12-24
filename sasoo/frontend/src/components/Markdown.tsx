@@ -9,6 +9,7 @@ import 'katex/dist/katex.min.css';
 
 import { normalizeMathDelimiters } from '@/lib/mathDelimiters';
 import { rehypeHeadingIds } from '@/lib/rehypeHeadingIds';
+import { rehypeHighlightMark } from '@/lib/rehypeHighlightMark';
 import { detectCitations, type CitationTarget } from '@/lib/citations';
 import { withRoJosa } from '@/lib/josa';
 import { ReadingCodeBlock } from './ReadingCodeBlock';
@@ -21,12 +22,12 @@ import Tooltip from './ui/Tooltip';
 // remark-cjk-friendly: 닫는 ** 안쪽이 괄호·문장부호이고 바깥이 한글이면 CommonMark가 강조를
 // 인식하지 않아 모델 답변의 "**Flow Matching(FM)**이라는"이 별표째 노출된다.
 const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkCjkFriendly];
-const REHYPE_PLUGINS = [rehypeKatex];
+const REHYPE_PLUGINS = [rehypeKatex, rehypeHighlightMark];
 
 // id는 katex가 헤딩 안 수식을 span 더미로 바꾸기 전에 붙여야 한다. 순서를 뒤집으면
 // rehypeHeadingIds가 katex 렌더 결과(mathml 텍스트 등)를 읽어 extractOutline의 slug와
 // 어긋난다(ToC 클릭이 조용히 무반응이 됨).
-const REHYPE_PLUGINS_WITH_IDS = [rehypeHeadingIds, rehypeKatex];
+const REHYPE_PLUGINS_WITH_IDS = [rehypeHeadingIds, rehypeKatex, rehypeHighlightMark];
 const READING_HIGHLIGHT = [rehypeHighlight, { detect: false }] satisfies [typeof rehypeHighlight, { detect: boolean }];
 const READING_REHYPE_PLUGINS = [...REHYPE_PLUGINS, READING_HIGHLIGHT];
 const READING_REHYPE_PLUGINS_WITH_IDS = [...REHYPE_PLUGINS_WITH_IDS, READING_HIGHLIGHT];
@@ -45,7 +46,7 @@ export interface MarkdownCitationOptions {
 // 같은 방식(텍스트 자식만 치환)을 쓰지만, 이 헬퍼는 ChatPanel 소스를 끌어올린 것이 아니라
 // Markdown.tsx 전용으로 새로 둔 것이다 — Markdown이 ChatPanel을 import하면 순환 참조가
 // 생기고, ChatPanel은 이 작업 범위에서 수정 대상이 아니다. 두 구현이 당분간 중복된다.
-type CitationTag = 'p' | 'li' | 'td' | 'th' | 'strong' | 'em' | 'blockquote' | 'h1' | 'h2' | 'h3' | 'h4';
+type CitationTag = 'p' | 'li' | 'td' | 'th' | 'strong' | 'em' | 'mark' | 'u' | 'blockquote' | 'h1' | 'h2' | 'h3' | 'h4';
 
 function tokenizeCitationText(text: string, opts: MarkdownCitationOptions): ReactNode {
   const matches = detectCitations(text).filter(
@@ -156,6 +157,8 @@ export const Markdown = memo(function Markdown({
       th: wrap('th'),
       strong: wrap('strong'),
       em: wrap('em'),
+      mark: wrap('mark'),
+      u: wrap('u'),
       blockquote: wrap('blockquote'),
       h1: wrap('h1'),
       h2: wrap('h2'),

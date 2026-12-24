@@ -10,6 +10,30 @@ const ELECTRON_NETWORK_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000];
 // Types
 // ---------------------------------------------------------------------------
 
+export interface AnalysisFocus {
+  chips: string[];
+  note: string;
+}
+
+export function parseAnalysisFocus(raw: Paper['analysis_focus']): AnalysisFocus {
+  if (!raw) return { chips: [], note: '' };
+  let value: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw);
+    } catch {
+      return { chips: [], note: '' };
+    }
+  }
+  if (!value || typeof value !== 'object') return { chips: [], note: '' };
+  const record = value as Record<string, unknown>;
+  const chips = Array.isArray(record.chips)
+    ? record.chips.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    : [];
+  const note = typeof record.note === 'string' ? record.note : '';
+  return { chips, note };
+}
+
 export interface Paper {
   id: number;
   title: string;
@@ -20,9 +44,11 @@ export interface Paper {
   domain: string;
   agent_used: string;
   explanation_level?: string | null;
+  analysis_focus?: string | AnalysisFocus | null;
   folder_name: string;
   tags: string | null;
   status: PaperStatus;
+  runtime_state?: string;
   analyzed_at: string | null;
   notes: string | null;
   created_at: string | null;
@@ -73,7 +99,7 @@ export interface PaperUpdateData {
   domain?: string;
   notes?: string;
   explanation_level?: string;
-  analysis_focus?: { chips: string[]; note: string };
+  analysis_focus?: AnalysisFocus;
 }
 
 interface PaginatedResponse {

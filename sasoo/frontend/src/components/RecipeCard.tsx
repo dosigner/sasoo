@@ -4,7 +4,8 @@ import { S } from '@/lib/strings';
 import { downloadBlob } from '@/lib/download';
 import { AppIcon } from '@/components/icons';
 import CascadeIn from '@/components/amicro/CascadeIn';
-import { Badge, Tooltip } from '@/components/ui';
+import { Badge, CopyButton, Tooltip } from '@/components/ui';
+import { formatRecipeParametersMarkdown, formatRecipeText } from '@/lib/copyFormatters';
 import {
   attachEvidence,
   evidenceBadge,
@@ -135,23 +136,30 @@ export default function RecipeCard({
           <AppIcon name="recipe" className="w-4 h-4 text-accent" />
           {title}
         </h3>
-        <button
-          onClick={exportCsv}
-          className="btn-ghost text-2xs px-2 py-1"
-          title={S.recipe.exportCsv}
-        >
-          {exported ? (
-            <>
-              <AppIcon name="success" className="w-3 h-3 text-success" />
-              {S.recipe.exported}
-            </>
-          ) : (
-            <>
-              <AppIcon name="download" className="w-3 h-3" />
-              {S.recipe.exportCsv}
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1">
+          <CopyButton
+            text={() => formatRecipeText(recipe)}
+            label="레시피 전체 복사"
+            textLabel="복사"
+          />
+          <button
+            onClick={exportCsv}
+            className="btn-ghost text-2xs px-2 py-1"
+            title={S.recipe.exportCsv}
+          >
+            {exported ? (
+              <>
+                <AppIcon name="success" className="w-3 h-3 text-success" />
+                {S.recipe.exported}
+              </>
+            ) : (
+              <>
+                <AppIcon name="download" className="w-3 h-3" />
+                {S.recipe.exportCsv}
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       {/* Scores */}
@@ -175,11 +183,12 @@ export default function RecipeCard({
       {/* Objective */}
       {objective && (
         <CascadeIn index={1}>
-        <div className="card p-3 mb-3">
-          <p className="text-xs text-fg-secondary leading-relaxed">
+        <div className="card p-3 mb-3 flex items-start justify-between gap-2">
+          <p className="min-w-0 flex-1 text-xs text-fg-secondary leading-relaxed">
             <span className="font-semibold text-fg">{S.recipe.objective} </span>
             {objective}
           </p>
+          <CopyButton text={objective} label="목표 복사" size="xs" />
         </div>
         </CascadeIn>
       )}
@@ -199,7 +208,10 @@ export default function RecipeCard({
       {materials.length > 0 && (
         <CascadeIn index={2}>
         <div className="card p-3 mb-3">
-          <h4 className="mb-2 text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.materials}</h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.materials}</h4>
+            <CopyButton text={materials.map((m) => `- ${m}`).join('\n')} label="재료 복사" size="xs" />
+          </div>
           <ul className="space-y-1">
             {materials.map((m, i) => (
               <li key={i} className="text-xs text-fg-muted flex items-start gap-1.5">
@@ -220,11 +232,18 @@ export default function RecipeCard({
             <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">
               {S.recipe.parameters} ({parameters.length})
             </h4>
-            {evidenceSummary && (
-              <Badge variant={evidenceSummaryTone(evidenceCounts.verified, evidenceCounts.total)}>
-                {S.recipe.evidence.summaryBadge(evidenceCounts.verified, evidenceCounts.total)}
-              </Badge>
-            )}
+            <div className="flex items-center gap-1.5">
+              {evidenceSummary && (
+                <Badge variant={evidenceSummaryTone(evidenceCounts.verified, evidenceCounts.total)}>
+                  {S.recipe.evidence.summaryBadge(evidenceCounts.verified, evidenceCounts.total)}
+                </Badge>
+              )}
+              <CopyButton
+                text={() => formatRecipeParametersMarkdown(parameters)}
+                label="파라미터 표 복사"
+                size="xs"
+              />
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-xs">
@@ -308,7 +327,14 @@ export default function RecipeCard({
       {steps.length > 0 && (
         <CascadeIn index={4}>
         <div className="card p-3 mb-3">
-          <h4 className="mb-2 text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.steps}</h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.steps}</h4>
+            <CopyButton
+              text={steps.map((step, i) => `${i + 1}. ${stripRecipeStepNumber(step)}`).join('\n')}
+              label="절차 복사"
+              size="xs"
+            />
+          </div>
           <ol className="space-y-1.5">
             {steps.map((step, i) => (
               <li key={i} className="text-xs text-fg-muted leading-relaxed">
@@ -325,7 +351,14 @@ export default function RecipeCard({
       {criticalNotes.length > 0 && (
         <CascadeIn index={5}>
         <div className="mb-3">
-          <h4 className="mb-2 text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.criticalNotes}</h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.criticalNotes}</h4>
+            <CopyButton
+              text={criticalNotes.map((note) => `- ${note}`).join('\n')}
+              label="주의사항 복사"
+              size="xs"
+            />
+          </div>
           <div className="space-y-1.5">
             {criticalNotes.map((note, index) => (
               <div
@@ -347,7 +380,14 @@ export default function RecipeCard({
       {missingInfo.length > 0 && (
         <CascadeIn index={6}>
         <div className="card p-3 mb-3 border-danger/20 bg-danger/5">
-          <h4 className="mb-1.5 text-2xs font-medium uppercase tracking-wide text-danger-fg">{S.recipe.missingInfo}</h4>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <h4 className="text-2xs font-medium uppercase tracking-wide text-danger-fg">{S.recipe.missingInfo}</h4>
+            <CopyButton
+              text={missingInfo.map((info) => `- ${info}`).join('\n')}
+              label="누락 정보 복사"
+              size="xs"
+            />
+          </div>
           <p className="mb-2 text-xs text-danger-fg">분석이 확인하지 못한 항목입니다. 저자가 보고하지 않았다는 판단은 검증되지 않았습니다.</p>
           <ul className="space-y-1">
             {missingInfo.map((info, index) => (

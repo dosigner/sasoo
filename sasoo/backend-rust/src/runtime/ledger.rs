@@ -48,9 +48,51 @@ pub struct LiveBudget {
     pub one_shot_epoch: Option<crate::types::KeyEpoch>,
 }
 
+#[derive(Clone, Copy)]
+enum LiveAdmissionKind {
+    Inference,
+    GeminiFiles,
+}
+
 impl LiveBudget {
     pub(crate) fn check_reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
         self.reservation(spec)
+    }
+
+    fn policy_is_valid(&self) -> bool {
+        self.max_requests > 0
+            && self.max_input_tokens > 0
+            && self.max_output_tokens > 0
+            && self.policy_version.len() == 64
+            && self
+                .policy_version
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            && self.input_usd_per_million >= Decimal::ZERO
+            && self.output_usd_per_million >= Decimal::ZERO
+            && self.max_usd > Decimal::ZERO
+    }
+
+    fn files_reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
+        if !spec.single_attempt
+            || spec.provider != crate::types::ProviderId::Gemini
+            || self.provider != crate::types::ProviderId::Gemini
+            || spec.model != self.model
+            || spec.service_tier.is_some()
+            || spec.max_output_tokens != Some(1)
+            || spec.schema.is_some()
+            || spec.effort.is_some()
+            || !matches!(
+                spec.instructions.as_deref(),
+                Some("gemini_files_upload" | "gemini_files_poll")
+            )
+            || !self.policy_is_valid()
+        {
+            return Err(SasooError::BudgetBlocked(
+                "Gemini Files request is outside the frozen budget policy".into(),
+            ));
+        }
+        Ok(Decimal::ZERO)
     }
 
     fn reservation(&self, spec: &NewRequestSpec) -> Result<Decimal> {
@@ -61,17 +103,7 @@ impl LiveBudget {
             || spec
                 .max_output_tokens
                 .is_none_or(|n| n == 0 || n > self.max_output_tokens)
-            || self.max_requests == 0
-            || self.max_input_tokens == 0
-            || self.max_output_tokens == 0
-            || self.policy_version.len() != 64
-            || !self
-                .policy_version
-                .bytes()
-                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-            || self.input_usd_per_million < Decimal::ZERO
-            || self.output_usd_per_million < Decimal::ZERO
-            || self.max_usd <= Decimal::ZERO
+            || !self.policy_is_valid()
         {
             return Err(SasooError::BudgetBlocked(
                 "Live request is outside the frozen budget policy".into(),
@@ -177,7 +209,9 @@ impl Ledger {
     }
 
     /// Insert, reserve, validate ownership, and dispatch in one SQLite transaction.
-    /// Reservations remain charged after settlement; unknown usage is never released.
+    /// Settled known inference requests reconcile to their verified actual cost;
+    /// unknown, failed, or in-flight reservations are never released.
+    /// Gemini Files upload/poll operations reserve $0 while remaining bounded by request limits.
     pub fn prepare_admit_live(
         &self,
         scope: &crate::types::CommitScope,
@@ -187,7 +221,52 @@ impl Ledger {
         budget: &LiveBudget,
         wire_sha256: [u8; 32],
     ) -> Result<PreparedRequest> {
-        let reserve = budget.reservation(&spec)?;
+        self.prepare_admit_live_inner(
+            scope,
+            owner,
+            worker_instance,
+            spec,
+            budget,
+            wire_sha256,
+            LiveAdmissionKind::Inference,
+        )
+    }
+
+    pub(crate) fn prepare_admit_live_files(
+        &self,
+        scope: &crate::types::CommitScope,
+        owner: &str,
+        worker_instance: Uuid,
+        spec: NewRequestSpec,
+        budget: &LiveBudget,
+        wire_sha256: [u8; 32],
+    ) -> Result<PreparedRequest> {
+        self.prepare_admit_live_inner(
+            scope,
+            owner,
+            worker_instance,
+            spec,
+            budget,
+            wire_sha256,
+            LiveAdmissionKind::GeminiFiles,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_admit_live_inner(
+        &self,
+        scope: &crate::types::CommitScope,
+        owner: &str,
+        worker_instance: Uuid,
+        spec: NewRequestSpec,
+        budget: &LiveBudget,
+        wire_sha256: [u8; 32],
+        kind: LiveAdmissionKind,
+    ) -> Result<PreparedRequest> {
+        let reserve = match kind {
+            LiveAdmissionKind::Inference => budget.reservation(&spec)?,
+            LiveAdmissionKind::GeminiFiles => budget.files_reservation(&spec)?,
+        };
         let id = LocalRequestId(Uuid::new_v4());
         let request = id.0.to_string();
         let scope_json = PublicationScope::Analysis(scope.clone());
@@ -250,17 +329,66 @@ impl Ledger {
             if blocked {
                 return Err(SasooError::BudgetBlocked("A prior live request blocked this execution".into()));
             }
-            let mut stmt = tx.prepare("SELECT p.reservation_decimal,p.policy_version FROM runtime_permits p JOIN runtime_requests r ON r.request_id=p.request_id WHERE r.execution_id=?1").map_err(db_sql_error)?;
-            let existing = stmt.query_map([&execution], |r| Ok((r.get::<_, Option<String>>(0)?,r.get::<_,String>(1)?))).map_err(db_sql_error)?
+            let mut stmt = tx.prepare(
+                "SELECT p.request_id,p.reservation_decimal,p.policy_version,p.state,r.state,r.terminal,
+                        CASE WHEN p.state='settled_known' AND r.state='settled' AND r.terminal='complete' THEN r.spec_json END
+                 FROM runtime_permits p
+                 JOIN runtime_requests r ON r.request_id=p.request_id
+                 WHERE r.execution_id=?1"
+            ).map_err(db_sql_error)?;
+            let existing = stmt.query_map([&execution], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, Option<String>>(6)?,
+                ))
+            }).map_err(db_sql_error)?
                 .collect::<rusqlite::Result<Vec<_>>>().map_err(db_sql_error)?;
             drop(stmt);
             if existing.len() >= policy.max_requests as usize { return Err(SasooError::BudgetBlocked("Live request count limit reached".into())); }
             let mut spent = Decimal::ZERO;
-            for (amount, version) in existing {
+            for (req_id, amount, version, permit_state, req_state, terminal, req_spec_json) in existing {
                 if version != policy.policy_version { return Err(SasooError::BudgetBlocked("Live budget policy changed during this execution".into())); }
-                let amount = amount.ok_or_else(|| SasooError::BudgetBlocked("Existing live reservation is unknown".into()))?
+                let reserved = amount.ok_or_else(|| SasooError::BudgetBlocked("Existing live reservation is unknown".into()))?
                     .parse::<Decimal>().map_err(|_| SasooError::BudgetBlocked("Existing live reservation is invalid".into()))?;
-                spent = spent.checked_add(amount).ok_or_else(|| SasooError::BudgetBlocked("Live budget sum overflows".into()))?;
+                if reserved < Decimal::ZERO {
+                    return Err(SasooError::BudgetBlocked("Existing live reservation is invalid".into()));
+                }
+                let charged = if permit_state == "settled_known"
+                    && req_state == "settled"
+                    && terminal.as_deref() == Some("complete")
+                {
+                    let event_count: i64 = tx.query_row(
+                        "SELECT COUNT(*) FROM runtime_usage_events WHERE request_id=?1",
+                        [&req_id],
+                        |r| r.get(0),
+                    ).map_err(db_sql_error)?;
+                    let event = if event_count == 1 {
+                        tx.query_row(
+                            "SELECT usage_state,payload_json FROM runtime_usage_events WHERE request_id=?1",
+                            [&req_id],
+                            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
+                        ).optional().map_err(db_sql_error)?
+                    } else {
+                        None
+                    };
+                    match (req_spec_json.as_deref(), event) {
+                        (Some(spec_text), Some((Some(usage_state), Some(payload_text))))
+                            if usage_state == "reported" =>
+                        {
+                            settled_known_actual_cost(&req_id, spec_text, &payload_text, reserved)
+                                .unwrap_or(reserved)
+                        }
+                        _ => reserved,
+                    }
+                } else {
+                    reserved
+                };
+                spent = spent.checked_add(charged).ok_or_else(|| SasooError::BudgetBlocked("Live budget sum overflows".into()))?;
             }
             if spent.checked_add(reserve).is_none_or(|total| total > policy.max_usd) {
                 return Err(SasooError::BudgetBlocked("Next live request exceeds the approved USD ceiling".into()));
@@ -596,6 +724,92 @@ impl Ledger {
         crate::storage::durability::sync_directory(&self.spool_root)?;
         Ok(target)
     }
+}
+
+fn settled_known_actual_cost(
+    request_id: &str,
+    spec_json: &str,
+    payload_json: &str,
+    reserved: Decimal,
+) -> Option<Decimal> {
+    let spec: Json = serde_json::from_str(spec_json).ok()?;
+    let payload: Json = serde_json::from_str(payload_json).ok()?;
+    if payload.get("request_id").and_then(Json::as_str) != Some(request_id)
+        || payload.get("terminal").and_then(Json::as_str) != Some("complete")
+    {
+        return None;
+    }
+    let model = spec
+        .get("spec")
+        .and_then(|s| s.get("model"))
+        .and_then(Json::as_str)?;
+    let usage_value = payload.get("usage")?;
+    if usage_value.get("state").and_then(Json::as_str) != Some("reported") {
+        return None;
+    }
+    let usage = reported_usage(usage_value).ok()?;
+    let parse_rate = |name: &str| -> Option<Decimal> {
+        let rate = match spec.get(name)? {
+            Json::String(s) => Decimal::from_str_exact(s).ok()?,
+            Json::Number(n) => Decimal::from_str_exact(&n.to_string()).ok()?,
+            _ => return None,
+        };
+        (rate >= Decimal::ZERO).then_some(rate)
+    };
+    let input_rate = parse_rate("input_usd_per_million")?;
+    let output_rate = parse_rate("output_usd_per_million")?;
+    let cached = if model == crate::providers::gemini::HELIUM {
+        usage.tokens_cached.unwrap_or(0)
+    } else {
+        0
+    };
+    let ordinary_in = usage.tokens_in.checked_sub(cached)?;
+    let mut input_cost = Decimal::from(ordinary_in).checked_mul(input_rate)?;
+    if cached > 0 {
+        let cached_rate = parse_rate("cached_input_usd_per_million")?;
+        input_cost = input_cost.checked_add(Decimal::from(cached).checked_mul(cached_rate)?)?;
+    }
+    let parsed_modalities = match usage_value.get("output_modalities") {
+        None | Some(Json::Null) => None,
+        Some(value) => {
+            let obj = value.as_object()?;
+            let total_output_tokens = obj.get("total_output_tokens")?.as_u64()?;
+            let thought_tokens = obj.get("thought_tokens")?.as_u64()?;
+            let text_tokens = obj.get("text_tokens")?.as_u64()?;
+            let image_tokens = obj.get("image_tokens")?.as_u64()?;
+            if text_tokens.checked_add(image_tokens)? != total_output_tokens
+                || total_output_tokens.checked_add(thought_tokens)? != usage.tokens_out
+            {
+                return None;
+            }
+            Some((text_tokens, thought_tokens, image_tokens))
+        }
+    };
+    let modalities = match (&usage.output_modalities, parsed_modalities) {
+        (Some(a), Some((text, thought, image))) => {
+            if a.text_tokens != text || a.thought_tokens != thought || a.image_tokens != image {
+                return None;
+            }
+            Some((text, thought, image))
+        }
+        (Some(a), None) => Some((a.text_tokens, a.thought_tokens, a.image_tokens)),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
+    let output_cost = match modalities {
+        Some((text_tokens, thought_tokens, image_tokens)) if image_tokens > 0 => {
+            let image_rate = output_rate.max(Decimal::from(30));
+            let text_thought = text_tokens.checked_add(thought_tokens)?;
+            Decimal::from(text_thought)
+                .checked_mul(output_rate)?
+                .checked_add(Decimal::from(image_tokens).checked_mul(image_rate)?)?
+        }
+        _ => Decimal::from(usage.tokens_out).checked_mul(output_rate)?,
+    };
+    let actual = input_cost
+        .checked_add(output_cost)?
+        .checked_div(Decimal::from(1_000_000))?;
+    (actual >= Decimal::ZERO && actual <= reserved).then_some(actual)
 }
 
 fn request_state(conn: &rusqlite::Connection, request: &str) -> Result<String> {

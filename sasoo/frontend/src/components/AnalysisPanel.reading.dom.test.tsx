@@ -126,8 +126,8 @@ describe('AnalysisPanel summary reading', () => {
       ],
     } });
     expect(container.textContent).not.toContain('스크리닝만 다시 시도');
-    expect(container.textContent).toContain('1/3');
-    expect(container.textContent).toContain('2/3');
+    expect(container.textContent).toContain('1/3, 건너뜀 1');
+    expect(container.textContent).toContain('단계별 산출물 확인 (완료 1 · 건너뜀 1 / 3)');
     await act(async () => button(container, '레시피만 다시 시도').click());
     expect(onRetryStage).not.toHaveBeenCalled();
     await act(async () => button(document.body, '다시 시도').click());
@@ -346,6 +346,34 @@ describe('AnalysisPanel summary reading', () => {
     expect(container.textContent).toContain('부분 완료');
   });
 
+  it('collapses runtime details by default behind the 1-line status bar and expands on toggle', async () => {
+    const partialRuntime: AnalysisStatus = {
+      ...status,
+      runtime_state: 'completed',
+      overall_status: 'error',
+      analysis_core_status: 'completed',
+      usage_unknown: false,
+      total_cost_usd: 0.8868,
+      total_tokens_in: 1000,
+      total_tokens_out: 200,
+      completion_checks: [
+        { stage: 'screening', label: '스크리닝', status: 'completed', reason: '확인됨', required: [], result_id: 1 },
+        { stage: 'visualization', label: '시각화', status: 'unsupported', reason: '미지원', required: [], result_id: null },
+      ],
+    };
+    const container = await render(data, { status: partialRuntime });
+    const panel = container.querySelector<HTMLElement>('[data-status-details-panel]');
+    const toggle = container.querySelector<HTMLButtonElement>('[data-status-details-toggle]');
+    expect(panel?.hidden).toBe(true);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.analysis-status-bar')?.textContent).toContain('$0.8868');
+
+    act(() => toggle?.click());
+    expect(panel?.hidden).toBe(false);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    expect(panel?.textContent).toContain('핵심 분석은 완료됐어요');
+  });
+
   it('shows pending status cleanly without step toggle and resets expanded steps on paper switch', async () => {
     const pending: AnalysisStatus = {
       ...status,
@@ -408,6 +436,7 @@ describe('AnalysisPanel summary reading', () => {
     scroller.scrollTop = 420;
     act(() => scroller.dispatchEvent(new Event('scroll')));
     act(() => button(container, '그림').click());
+    expect(scroller.scrollTop).toBe(0);
     scroller.scrollTop = 25;
     act(() => button(container, '요약').click());
     await flushFrames();

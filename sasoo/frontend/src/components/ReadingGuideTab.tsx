@@ -3,7 +3,13 @@ import { ChevronDown } from 'lucide-react';
 
 import { Markdown } from '@/components/Markdown';
 import { AppIcon } from '@/components/icons';
-import { ContentState, Modal } from '@/components/ui';
+import { ContentState, CopyButton, Modal } from '@/components/ui';
+import {
+  formatGlossaryText,
+  formatGuideSectionText,
+  formatPrerequisiteText,
+  formatReadingGuideText,
+} from '@/lib/copyFormatters';
 import { useSharedReadingGuide } from '@/lib/readingGuideContext';
 import { S } from '@/lib/strings';
 import { findSectionAnswerIndex, type SectionAnswer } from '@/lib/summaryContent';
@@ -40,11 +46,12 @@ function levelLabelOf(level: string | null | undefined): string | null {
   return levels[level]?.label ?? null;
 }
 
-function SectionTitle({ title, hint }: { title: string; hint?: string }) {
+function SectionTitle({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="mb-2 flex flex-wrap items-baseline gap-2">
       <h3 className="font-[650] text-fg">{title}</h3>
       {hint && <span className="text-sm font-normal text-fg-muted">{hint}</span>}
+      {action && <div className="ml-auto self-center">{action}</div>}
     </div>
   );
 }
@@ -71,7 +78,13 @@ function GlossaryList({
 
   return (
     <section>
-      <SectionTitle title={S.readingGuide.glossaryTitle} hint={S.readingGuide.glossaryHint} />
+      <SectionTitle
+        title={S.readingGuide.glossaryTitle}
+        hint={S.readingGuide.glossaryHint}
+        action={visible.length > 0 ? (
+          <CopyButton text={() => formatGlossaryText(visible)} label="표기 사전 복사" size="xs" />
+        ) : undefined}
+      />
       <input
         type="search"
         value={filter}
@@ -88,7 +101,7 @@ function GlossaryList({
             const term = glossarySearchTerm(entry.symbol);
             const canJump = term !== null || entry.page !== null;
             return (
-              <li key={`${entry.symbol}-${index}`}>
+              <li key={`${entry.symbol}-${index}`} className="group flex items-start gap-1">
                 <button
                   type="button"
                   disabled={!canJump}
@@ -96,7 +109,7 @@ function GlossaryList({
                     if (term) onSearchInPdf?.(term, entry.page);
                     else if (entry.page !== null) onJumpToPage?.(entry.page);
                   }}
-                  className="flex min-h-8 w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-2 py-1.5 text-left transition-colors duration-150 hover:bg-surface-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:hover:bg-transparent"
+                  className="flex min-h-8 min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 px-2 py-1.5 text-left transition-colors duration-150 hover:bg-surface-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:hover:bg-transparent"
                   style={{ borderRadius: 'var(--radius-control)' }}
                 >
                   <span className="max-w-full font-mono text-sm font-[650] text-fg">
@@ -111,6 +124,13 @@ function GlossaryList({
                     </span>
                   )}
                 </button>
+                <CopyButton
+                  text={`${entry.symbol}: ${entry.meaning}`}
+                  label={`${entry.symbol} 복사`}
+                  size="xs"
+                  revealOnHover
+                  className="mt-1"
+                />
               </li>
             );
           })}
@@ -131,7 +151,10 @@ function PrerequisiteCards({ entries }: { entries: PrerequisiteEntry[] }) {
             className="border border-border/45 bg-surface/40 px-3.5 py-3"
             style={{ borderRadius: 'var(--radius-surface)' }}
           >
-            <h4 className="font-[650] text-fg">{entry.name}</h4>
+            <div className="flex items-start justify-between gap-2">
+              <h4 className="min-w-0 flex-1 font-[650] text-fg">{entry.name}</h4>
+              <CopyButton text={() => formatPrerequisiteText(entry)} label={`${entry.name} 복사`} size="xs" />
+            </div>
             {entry.primer && (
               <p className="mt-1.5 font-normal text-fg">
                 {entry.primer}
@@ -178,6 +201,12 @@ function SectionAccordion({
               <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 py-2.5 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0 font-[650] text-fg">{section.title}</span>
                 <span className="flex shrink-0 items-center gap-1.5">
+                  <CopyButton
+                    text={() => formatGuideSectionText(section)}
+                    label={`${section.title} 복사`}
+                    size="xs"
+                    preventDefault
+                  />
                   {page !== null && (
                     <button
                       type="button"
@@ -327,7 +356,7 @@ export default function ReadingGuideTab({
         <div className="workbench-empty-state mt-4 gap-2">
           <AppIcon name="library" className="h-7 w-7 text-accent" />
           <p className="text-sm font-medium text-fg">{S.readingGuide.emptyTitle}</p>
-          <p className="max-w-sm text-xs text-fg-muted">{generationSupported ? S.readingGuide.costNotice : 'Unsupported: 이 실행 모드에서는 새 읽기 안내를 만들 수 없어요.'}</p>
+          <p className="max-w-sm text-xs text-fg-muted">{generationSupported ? S.readingGuide.costNotice : '현재 실행 환경에서는 새 읽기 안내를 만들 수 없어요.'}</p>
         </div>
       </>
     );
@@ -364,14 +393,21 @@ export default function ReadingGuideTab({
             <p className="text-2xs text-fg-muted">{S.readingGuide.rawFallback}</p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setConfirmOpen(true)}
-          disabled={!generationSupported}
-          className="btn-ghost shrink-0 px-2.5 py-1 text-2xs"
-        >
-          {S.readingGuide.regenerate}
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          <CopyButton
+            text={() => formatReadingGuideText(guide)}
+            label="읽기 안내 전체 복사"
+            textLabel="복사"
+          />
+          <button
+            type="button"
+            onClick={() => setConfirmOpen(true)}
+            disabled={!generationSupported}
+            className="btn-ghost shrink-0 px-2.5 py-1 text-2xs"
+          >
+            {S.readingGuide.regenerate}
+          </button>
+        </div>
       </div>
 
       {!guide.parsed ? (

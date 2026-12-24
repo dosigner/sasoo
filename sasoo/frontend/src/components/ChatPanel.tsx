@@ -18,6 +18,9 @@ import {
 } from 'lucide-react';
 import { type Components } from 'react-markdown';
 import { Markdown } from '@/components/Markdown';
+import { CopyButton } from '@/components/ui';
+import { copyTextToClipboard } from '@/lib/clipboard';
+import { formatChatTranscriptText } from '@/lib/copyFormatters';
 import type { DiscussionResetReason } from '@/lib/api';
 import {
   hasActiveContext,
@@ -378,9 +381,9 @@ export default function ChatPanel({
               onToggleOpen();
             }}
             data-expanded={showLauncherIntro || undefined}
-            className={`chat-launcher ${ready && generationSupported ? 'chat-launcher-ready' : 'chat-launcher-pending'}`}
+            className={`chat-launcher liquid-glass-pill liquid-glass-spring ${ready && generationSupported ? 'chat-launcher-ready' : 'chat-launcher-pending'}`}
             aria-label={
-              !generationSupported ? '저장된 토의 열기. 새 질문은 Unsupported' : ready
+              !generationSupported ? '저장된 토의 열기. 현재 실행 환경에서는 새 질문을 보낼 수 없어요' : ready
                 ? `${S.chat.launcherOpen}, ${S.chat.statusReady}, ${readyHint}`
                 : `${S.chat.statusPending}. ${readyMessage}`
             }
@@ -397,7 +400,7 @@ export default function ChatPanel({
                 {S.workbench.assistant}
               </span>
               <span className="mt-0.5 flex items-center gap-2 text-2xs text-fg-muted">
-                <span className={generationSupported ? 'chip-tint chip-tint-success' : 'chip-tint'}>{generationSupported ? S.chat.statusReady : 'Unsupported'}</span>
+                <span className={generationSupported ? 'chip-tint chip-tint-success' : 'chip-tint'}>{generationSupported ? S.chat.statusReady : '읽기 전용'}</span>
                 <span className="truncate">{generationSupported ? readyHint : '저장된 토의 보기'}</span>
               </span>
             </span>
@@ -409,7 +412,7 @@ export default function ChatPanel({
             data-state=closed: 닫힘 애니메이션이 끝날 때까지 마운트를 유지한다. */}
         {cardVisible && (
           <div
-            className="chat-floating-card relative"
+            className="chat-floating-card liquid-glass-card relative"
             data-expanded={hasMessages || undefined}
             data-state={open ? 'open' : 'closed'}
             data-instant={instantTransition || undefined}
@@ -455,6 +458,17 @@ export default function ChatPanel({
                     </button>
                     {menuOpen && (
                       <div role="menu" className="absolute right-0 top-9 z-10 w-40 rounded-surface border border-border bg-surface p-1.5 shadow-lg">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void copyTextToClipboard(formatChatTranscriptText(items));
+                          }}
+                          className="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-xs text-fg-secondary hover:bg-surface-hover hover:text-fg"
+                        >
+                          대화 전체 복사
+                        </button>
                         <button
                           type="button"
                           role="menuitem"
@@ -571,9 +585,9 @@ export default function ChatPanel({
                               className={`chat-message flex ${isUser ? 'justify-end' : 'chat-message-agent justify-start'}`}
                             >
                               {/* chat-message의 fadeIn(fill both)이 opacity를 붙잡으므로 흐림은 안쪽에 건다. */}
-                              <div className={`chat-bubble-wrap ${isUser ? 'items-end' : 'chat-bubble-wrap-agent items-start'} ${dim ? 'opacity-40' : ''}`}>
+                              <div className={`group chat-bubble-wrap ${isUser ? 'items-end' : 'chat-bubble-wrap-agent items-start'} ${dim ? 'opacity-40' : ''}`}>
                                 {showBubble && (
-                                  <div className={`chat-bubble ${isUser ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
+                                  <div className={`chat-bubble select-text ${isUser ? 'chat-bubble-user' : 'chat-bubble-agent'}`}>
                                     {isUser ? (
                                       <span className="whitespace-pre-wrap">{item.content}</span>
                                     ) : item.content ? (
@@ -588,6 +602,16 @@ export default function ChatPanel({
                                     {item.error && (
                                       <p className="text-2xs text-danger">{item.error}</p>
                                     )}
+                                  </div>
+                                )}
+                                {showBubble && Boolean(item.content) && item.status !== 'streaming' && (
+                                  <div className={`mt-0.5 flex ${isUser ? 'justify-end' : 'justify-start'}`}>
+                                    <CopyButton
+                                      text={item.content}
+                                      label={isUser ? '질문 복사' : '답변 복사'}
+                                      size="xs"
+                                      revealOnHover
+                                    />
                                   </div>
                                 )}
                                 {item.status === 'pending' && (
@@ -729,7 +753,7 @@ export default function ChatPanel({
                           disabled={!ready || !generationSupported}
                           aria-label="질문 입력"
                           aria-busy={busy || undefined}
-                          placeholder={!generationSupported ? 'Unsupported: 새 질문 생성은 이 실행 모드에서 지원하지 않아요.' : busy ? '답변 중에도 이어서 질문할 수 있어요' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
+                          placeholder={!generationSupported ? '현재 실행 환경에서는 새 질문을 보낼 수 없어요.' : busy ? '답변 중에도 이어서 질문할 수 있어요' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
                           className="chat-composer-input"
                         />
                         <div className="chat-composer-actions">

@@ -156,7 +156,7 @@ export function DiagramLightbox({
         aria-label={item.title}
         className="relative z-10 flex h-full flex-col animate-modal-in"
       >
-        <div className="flex h-12 items-center gap-3 border-b border-border/60 bg-surface/95 px-4 backdrop-blur-sm">
+        <div className="liquid-glass-dock mx-3 mt-3 flex h-12 items-center gap-3 rounded-full px-4">
           <span className="min-w-0 truncate text-sm font-semibold text-fg">{item.title}</span>
           <span className="shrink-0 text-2xs text-fg-muted tabular-nums">
             {target.blockLabel} {index + 1}/{count}

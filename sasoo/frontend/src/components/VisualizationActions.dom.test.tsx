@@ -152,3 +152,54 @@ it('offers PaperBanana only to an approved image role and refreshes after one co
   expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ run_token: 'run', language: 'ko' });
   expect(refresh).toHaveBeenCalledTimes(1);
 });
+
+it('omits the 결과 section when there are no matched result figures or result diagrams, and shows it when matched', async () => {
+  const { SynthesisView } = await import('./synthesis/SynthesisView');
+  const container = document.createElement('div');
+  root = createRoot(container);
+  const synthesis = {
+    paper_id: 7,
+    problem_sentence: '문제 문장',
+    method_sentence: '방법 문장',
+    key_metrics: [],
+    equations: [],
+    result_figures: [],
+    key_parameters: [],
+    equation_count: 0,
+    dropped: {},
+    model_used: null,
+    cost_usd: null,
+    created_at: null,
+  };
+  await act(async () => root!.render(
+    <SynthesisView
+      paperId={7}
+      synthesis={synthesis}
+      visualizations={{ ...plan(1, 'A', 'run'), items: [] }}
+      legacyMermaid={null}
+      deepDive={null}
+      figures={[]}
+      recipe={null}
+      analysisRunning={false}
+      onOpenFigure={vi.fn()}
+      onOpenRecipe={vi.fn()}
+    />,
+  ));
+  expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).not.toContain('결과');
+
+  await act(async () => root!.render(
+    <SynthesisView
+      paperId={7}
+      synthesis={{ ...synthesis, result_figures: [{ figure_num: 'Fig. 1', interpretation: '핵심 결과' }] }}
+      visualizations={{ ...plan(1, 'A', 'run'), items: [] }}
+      legacyMermaid={null}
+      deepDive={null}
+      figures={[{ id: 1, paper_id: 7, figure_num: 'Fig. 1', caption: 'Cap', file_path: 'figures/fig1.png', page_number: 1, quality: 'high', ai_analysis: null, detailed_explanation: null }]}
+      recipe={null}
+      analysisRunning={false}
+      onOpenFigure={vi.fn()}
+      onOpenRecipe={vi.fn()}
+    />,
+  ));
+  expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toContain('결과');
+});

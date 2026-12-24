@@ -5,6 +5,8 @@ import { S } from '@/lib/strings';
 import { resolveArtifactPlaceholder } from '@/lib/artifactState';
 import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
 import { AppIcon } from '@/components/icons';
+import { CopyButton } from '@/components/ui';
+import { formatTableCardText } from '@/lib/copyFormatters';
 
 interface TableGalleryProps {
   tables: Table[];
@@ -189,6 +191,12 @@ export default function TableGallery({
                       title={statusDot.label}
                       aria-label={statusDot.label}
                     />
+                    <CopyButton
+                      text={() => formatTableCardText(table)}
+                      label={`${table.table_num || `Table ${index + 1}`} 복사`}
+                      size="xs"
+                      className="ml-auto"
+                    />
                   </div>
                   {table.caption && (
                     <p className="mt-2 text-sm leading-6 text-fg-secondary">
@@ -264,6 +272,13 @@ export default function TableGallery({
                   <div className="mb-2 flex items-center gap-2 text-2xs font-medium uppercase tracking-[0.14em] text-fg-muted">
                     <AppIcon name="tables" className="h-3.5 w-3.5 text-accent" />
                     {S.tables.markdownPreview}
+                    <CopyButton
+                      text={table.markdown_text}
+                      label="표 Markdown 복사"
+                      textLabel="Markdown 복사"
+                      size="xs"
+                      className="ml-auto normal-case tracking-normal"
+                    />
                   </div>
                   <div className="analysis-content line-clamp-6 text-sm leading-6 text-fg-secondary">
                     <Markdown>{table.markdown_text}</Markdown>

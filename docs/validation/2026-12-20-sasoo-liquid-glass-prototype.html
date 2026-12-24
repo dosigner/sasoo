@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sasoo × Liquid Glass 통합 UI 시안</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Segoe UI", system-ui, sans-serif;
+    background: var(--background, #f7f7f8);
+    color: var(--foreground, #17171a);
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+    padding: 20px;
+  }
+  #protoRoot { max-width: 1180px; margin: 0 auto; }
+
+  /* Scoped Sasoo design tokens (never override Orca's :root tokens) */
+  .sasoo-proto {
+    --sasoo-bg: #f7f7f8;
+    --sasoo-surface: #ffffff;
+    --sasoo-surface-2: #f1f2f5;
+    --sasoo-fg: #18181b;
+    --sasoo-fg-2: #52525b;
+    --sasoo-fg-muted: #71717a;
+    --sasoo-border: rgba(24, 24, 27, 0.10);
+    --sasoo-accent: #683dcc;
+    --sasoo-accent-soft: rgba(104, 61, 204, 0.11);
+    --sasoo-accent-fg: #ffffff;
+    --sasoo-success: #16a34a;
+    --sasoo-warn: #d97706;
+    --sasoo-paper: #ffffff;
+    --sasoo-paper-ink: #1f2328;
+    --sasoo-glass-bg: rgba(255, 255, 255, 0.62);
+    --sasoo-glass-card-bg: rgba(255, 255, 255, 0.86);
+    --sasoo-glass-rim-top: rgba(255, 255, 255, 0.92);
+    --sasoo-glass-rim-bot: rgba(24, 24, 27, 0.14);
+    --sasoo-glass-shadow: 0 10px 30px rgba(24, 24, 27, 0.12), 0 2px 6px rgba(24, 24, 27, 0.06);
+    --sasoo-lens-bg: rgba(255, 255, 255, 0.82);
+    --sasoo-lens-shadow: 0 3px 10px rgba(24, 24, 27, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    --sasoo-chrome-filter: url(#sasoo-lg-pill) blur(0.6px) saturate(165%) brightness(1.04);
+    --sasoo-card-filter: blur(22px) saturate(165%);
+    --sasoo-radius: 14px;
+    color: var(--sasoo-fg);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .sasoo-proto[data-theme="dark"] {
+    --sasoo-bg: #131316;
+    --sasoo-surface: #1b1b20;
+    --sasoo-surface-2: #24242b;
+    --sasoo-fg: #f4f4f6;
+    --sasoo-fg-2: #c4c4ce;
+    --sasoo-fg-muted: #9393a0;
+    --sasoo-border: rgba(255, 255, 255, 0.11);
+    --sasoo-accent: #9e82fa;
+    --sasoo-accent-soft: rgba(158, 130, 250, 0.16);
+    --sasoo-accent-fg: #131316;
+    --sasoo-success: #4ade80;
+    --sasoo-warn: #fbbf24;
+    --sasoo-paper: #1e1f24;
+    --sasoo-paper-ink: #e4e4ea;
+    --sasoo-glass-bg: rgba(34, 34, 42, 0.62);
+    --sasoo-glass-card-bg: rgba(28, 28, 35, 0.88);
+    --sasoo-glass-rim-top: rgba(255, 255, 255, 0.28);
+    --sasoo-glass-rim-bot: rgba(0, 0, 0, 0.45);
+    --sasoo-glass-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.32);
+    --sasoo-lens-bg: rgba(255, 255, 255, 0.14);
+    --sasoo-lens-shadow: 0 4px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    --sasoo-chrome-filter: url(#sasoo-lg-pill) blur(0.6px) saturate(180%) brightness(1.08);
+    --sasoo-card-filter: blur(24px) saturate(175%);
+  }
+
+  /* Baseline comparison mode (no Liquid Glass refraction) */
+  .sasoo-proto[data-glass-mode="baseline"] {
+    --sasoo-glass-bg: var(--sasoo-surface);
+    --sasoo-glass-card-bg: var(--sasoo-surface);
+    --sasoo-glass-rim-top: var(--sasoo-border);
+    --sasoo-glass-rim-bot: var(--sasoo-border);
+    --sasoo-chrome-filter: none;
+    --sasoo-card-filter: none;
+    --sasoo-lens-bg: var(--sasoo-surface);
+  }
+
+  /* Accessibility: Reduced transparency solid fallback */
+  .sasoo-proto[data-glass-mode="solid"] {
+    --sasoo-glass-bg: var(--sasoo-surface);
+    --sasoo-glass-card-bg: var(--sasoo-surface);
+    --sasoo-glass-rim-top: var(--sasoo-accent);
+    --sasoo-glass-rim-bot: var(--sasoo-border);
+    --sasoo-chrome-filter: none;
+    --sasoo-card-filter: none;
+    --sasoo-lens-bg: var(--sasoo-surface);
+  }
+
+  /* Top toolbar (Orca-native look) */
+  .ctrl-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius, 12px);
+    background: var(--card, #ffffff);
+    border: 1px solid var(--border, rgba(0,0,0,0.1));
+    color: var(--card-foreground, #17171a);
+  }
+
+  .ctrl-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted-foreground, #71717a);
+    margin-right: 4px;
+  }
+
+  .seg-btn {
+    appearance: none;
+    border: 1px solid var(--border, rgba(0,0,0,0.12));
+    background: transparent;
+    color: var(--foreground, #18181b);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  }
+  .seg-btn:hover {
+    background: var(--accent, rgba(104, 61, 204, 0.1));
+    color: var(--accent-foreground, #18181b);
+  }
+  .seg-btn[aria-pressed="true"] {
+    background: var(--primary, #683dcc);
+    color: var(--primary-foreground, #ffffff);
+    border-color: transparent;
+  }
+  .seg-btn:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--ring, #683dcc);
+    outline-offset: 2px;
+  }
+
+  /* Liquid Glass primitive classes */
+  .lg-pill {
+    position: relative;
+    background: var(--sasoo-glass-bg);
+    -webkit-backdrop-filter: var(--sasoo-chrome-filter);
+    backdrop-filter: var(--sasoo-chrome-filter);
+    box-shadow:
+      var(--sasoo-glass-shadow),
+      inset 0 1px 0 var(--sasoo-glass-rim-top),
+      inset 0 -1px 0 var(--sasoo-glass-rim-bot);
+    border: 1px solid var(--sasoo-border);
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, background 180ms ease;
+  }
+
+  .sasoo-proto[data-glass-mode="hybrid"] .lg-pill::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      140deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.04) 38%,
+      rgba(104, 61, 204, 0.06) 72%,
+      rgba(56, 189, 248, 0.10) 100%
+    );
+    mix-blend-mode: overlay;
+  }
+
+  .sasoo-proto[data-glass-mode="solid"] .lg-pill {
+    border: 1.5px solid var(--sasoo-accent);
+  }
+
+  .lg-card {
+    position: relative;
+    background: var(--sasoo-glass-card-bg);
+    -webkit-backdrop-filter: var(--sasoo-card-filter);
+    backdrop-filter: var(--sasoo-card-filter);
+    border: 1px solid var(--sasoo-border);
+    box-shadow:
+      var(--sasoo-glass-shadow),
+      inset 0 1px 0 var(--sasoo-glass-rim-top);
+  }
+
+  .lg-spring-btn {
+    transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, filter 160ms ease;
+  }
+  .sasoo-proto[data-glass-mode="hybrid"] .lg-spring-btn:hover {
+    transform: scale(1.035);
+  }
+  .sasoo-proto[data-glass-mode="hybrid"] .lg-spring-btn:active {
+    transform: scale(0.965);
+  }
+
+  /* View panel container */
+  .view-panel { display: none; }
+  .view-panel[data-active="true"] { display: block; }
+
+  /* ── VIEW 1: WORKBENCH MOCKUP ── */
+  .app-frame {
+    background: var(--sasoo-bg);
+    border-radius: var(--radius, 14px);
+    border: 1px solid var(--sasoo-border);
+    overflow: hidden;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.10);
+  }
+
+  .wb-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--sasoo-surface);
+    border-bottom: 1px solid var(--sasoo-border);
+  }
+
+  .wb-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+
+  .traffic-dots {
+    display: inline-flex;
+    gap: 6px;
+    margin-right: 4px;
+  }
+  .traffic-dots span {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .wb-paper-title {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .badge-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--sasoo-accent-soft);
+    color: var(--sasoo-accent);
+    white-space: nowrap;
+  }
+
+  /* Lens-travel segmented control (inspired by bilalgursen/liquid-glass) */
+  .lens-seg {
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--sasoo-surface-2);
+    border: 1px solid var(--sasoo-border);
+  }
+  .lens-seg-indicator {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    border-radius: 999px;
+    background: var(--sasoo-lens-bg);
+    box-shadow: var(--sasoo-lens-shadow);
+    border: 1px solid var(--sasoo-glass-rim-top);
+    transition: transform 280ms cubic-bezier(0.22, 1.25, 0.36, 1), width 260ms ease;
+    pointer-events: none;
+  }
+  .lens-seg button {
+    position: relative;
+    z-index: 1;
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sasoo-fg-2);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .lens-seg button[aria-pressed="true"] {
+    color: var(--sasoo-fg);
+  }
+
+  .wb-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.98fr);
+    min-height: 520px;
+    position: relative;
+  }
+
+  @media (max-width: 780px) {
+    .wb-grid { grid-template-columns: 1fr; }
+  }
+
+  /* Left pane: Solid PDF reading surface (NO glass on reading plane!) */
+  .pdf-pane {
+    position: relative;
+    background: var(--sasoo-surface-2);
+    border-right: 1px solid var(--sasoo-border);
+    padding: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pdf-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--sasoo-fg-muted);
+  }
+
+  .pdf-sheet {
+    position: relative;
+    background: var(--sasoo-paper);
+    color: var(--sasoo-paper-ink);
+    border: 1px solid var(--sasoo-border);
+    border-radius: 8px;
+    padding: 18px 20px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 12.5px;
+    line-height: 1.62;
+    height: 440px;
+    overflow-y: auto;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+  }
+
+  .pdf-sheet h4 {
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px;
+    line-height: 1.35;
+    margin: 0 0 6px;
+    color: var(--sasoo-paper-ink);
+  }
+  .pdf-authors {
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 11px;
+    color: var(--sasoo-fg-muted);
+    margin: 0 0 12px;
+  }
+  .pdf-highlight {
+    background: rgba(104, 61, 204, 0.18);
+    border-bottom: 1.5px solid var(--sasoo-accent);
+    padding: 1px 2px;
+    border-radius: 3px;
+  }
+
+  .pdf-eq-box {
+    margin: 10px 0;
+    padding: 10px 12px;
+    border-radius: 6px;
+    background: var(--sasoo-surface-2);
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-size: 11.5px;
+    text-align: center;
+    color: var(--sasoo-fg);
+  }
+
+  /* Floating Selection Explain Popover (Liquid Glass Pill over scrolling PDF!) */
+  .sel-popover {
+    position: sticky;
+    top: 10px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 7px;
+    border-radius: 999px;
+    margin: 0 0 8px auto;
+    float: right;
+  }
+
+  .sel-popover button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--sasoo-fg);
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sel-popover button.primary-pill {
+    background: var(--sasoo-accent);
+    color: var(--sasoo-accent-fg);
+  }
+  .sel-popover button:not(.primary-pill):hover {
+    background: var(--sasoo-accent-soft);
+  }
+
+  .zone-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 6px;
+    border: 1px dashed var(--sasoo-border);
+    color: var(--sasoo-fg-muted);
+    background: var(--sasoo-surface);
+  }
+  .zone-tag.glass-zone {
+    border-color: var(--sasoo-accent);
+    color: var(--sasoo-accent);
+    background: var(--sasoo-accent-soft);
+  }
+
+  /* Right pane: Solid Analysis Panel + P0 1-line tabs + Floating Chat */
+  .analysis-pane {
+    position: relative;
+    background: var(--sasoo-bg);
+    padding: 14px 16px 76px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+  }
+
+  .status-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: var(--sasoo-surface);
+    border: 1px solid var(--sasoo-border);
+    font-size: 12px;
+  }
+
+  .dot-live {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--sasoo-success);
+    display: inline-block;
+  }
+
+  /* P0 Lucian #048 single-line underline tabs (kept crisp & solid!) */
+  .analysis-tabs {
+    display: flex;
+    gap: 2px;
+    border-bottom: 1px solid var(--sasoo-border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .analysis-tabs::-webkit-scrollbar { display: none; }
+  .analysis-tabs button {
+    flex: none;
+    white-space: nowrap;
+    appearance: none;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--sasoo-fg-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 11px;
+    cursor: pointer;
+    margin-bottom: -1px;
+  }
+  .analysis-tabs button[aria-pressed="true"] {
+    color: var(--sasoo-fg);
+    border-bottom-color: var(--sasoo-accent);
+  }
+
+  .reading-card {
+    background: var(--sasoo-surface);
+    border: 1px solid var(--sasoo-border);
+    border-radius: 11px;
+    padding: 14px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--sasoo-fg);
+  }
+  .reading-card h5 {
+    margin: 0 0 6px;
+    font-size: 13.5px;
+    font-weight: 650;
+  }
+  .cite-chip {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--sasoo-accent-soft);
+    color: var(--sasoo-accent);
+    margin: 0 2px;
+  }
+
+  /* Floating Discussion Launcher & Card */
+  .chat-dock-wrap {
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    max-width: calc(100% - 28px);
+  }
+
+  .chat-launcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 14px 6px 6px;
+    border-radius: 999px;
+    cursor: pointer;
+    color: var(--sasoo-fg);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .siri-orb {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 30% 30%, #f472d0, transparent 58%),
+      radial-gradient(circle at 75% 35%, #38bdf8, transparent 60%),
+      radial-gradient(circle at 55% 80%, #6d5cff, transparent 65%),
+      #ede9fe;
+    box-shadow: inset 0 1px 3px rgba(255,255,255,0.85), 0 2px 8px rgba(104, 61, 204, 0.32);
+    flex-shrink: 0;
+  }
+
+  .chat-card {
+    width: 320px;
+    max-width: 100%;
+    border-radius: 16px;
+    overflow: hidden;
+    display: none;
+  }
+  .chat-card[data-open="true"] { display: block; }
+
+  .chat-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--sasoo-border);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .chat-card-body {
+    padding: 10px 12px;
+    font-size: 12px;
+    line-height: 1.55;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .bubble-user {
+    align-self: flex-end;
+    background: var(--sasoo-accent);
+    color: var(--sasoo-accent-fg);
+    padding: 7px 10px;
+    border-radius: 12px 12px 4px 12px;
+    max-width: 85%;
+  }
+  .bubble-ai {
+    align-self: flex-start;
+    background: var(--sasoo-surface-2);
+    color: var(--sasoo-fg);
+    padding: 8px 10px;
+    border-radius: 12px 12px 12px 4px;
+    border: 1px solid var(--sasoo-border);
+  }
+
+  /* BorderBeam P2 bottom line simulation */
+  .beam-composer {
+    position: relative;
+    margin: 0 10px 10px;
+    border-radius: 11px;
+    background: var(--sasoo-surface);
+    border: 1px solid var(--sasoo-border);
+    padding: 8px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--sasoo-fg-muted);
+    overflow: hidden;
+  }
+  .beam-composer[data-beam="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2.5px;
+    background: linear-gradient(90deg, transparent, #38bdf8, #683dcc, #38bdf8, transparent);
+    background-size: 200% 100%;
+    animation: beamSlide 2s linear infinite;
+  }
+  @keyframes beamSlide {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .beam-composer[data-beam="true"]::after { animation: none; }
+    .lens-seg-indicator, .lg-pill, .lg-spring-btn { transition: none !important; }
+  }
+
+  /* ── VIEW 2: 6-COMPONENT SHOWCASE ── */
+  .showcase-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  @media (max-width: 740px) {
+    .showcase-grid { grid-template-columns: 1fr; }
+  }
+
+  .demo-card {
+    background: var(--sasoo-surface);
+    border: 1px solid var(--sasoo-border);
+    border-radius: 14px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .demo-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .demo-card h4 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 650;
+  }
+  .demo-source {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--sasoo-accent-soft);
+    color: var(--sasoo-accent);
+    white-space: nowrap;
+  }
+  .demo-desc {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--sasoo-fg-2);
+  }
+
+  .demo-stage {
+    position: relative;
+    border-radius: 11px;
+    padding: 18px 14px;
+    min-height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border: 1px solid var(--sasoo-border);
+    background:
+      radial-gradient(circle at 18% 25%, rgba(104, 61, 204, 0.14), transparent 45%),
+      radial-gradient(circle at 82% 75%, rgba(56, 189, 248, 0.14), transparent 48%),
+      repeating-linear-gradient(0deg, transparent, transparent 19px, rgba(128,128,140,0.08) 19px, rgba(128,128,140,0.08) 20px),
+      var(--sasoo-bg);
+  }
+
+  .demo-stage-dark {
+    background:
+      radial-gradient(circle at 25% 30%, rgba(158, 130, 250, 0.28), transparent 50%),
+      radial-gradient(circle at 80% 70%, rgba(56, 189, 248, 0.22), transparent 50%),
+      #111218;
+    color: #f4f4f6;
+  }
+
+  .demo-bg-text {
+    position: absolute;
+    inset: 10px 14px;
+    font-family: Georgia, serif;
+    font-size: 11px;
+    line-height: 1.55;
+    color: var(--sasoo-fg-muted);
+    opacity: 0.58;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /* Liquid Slider Thumb demo */
+  .liquid-slider-wrap {
+    width: 100%;
+    max-width: 280px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .liquid-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sasoo-surface-2);
+    border: 1px solid var(--sasoo-border);
+    outline: none;
+    cursor: pointer;
+  }
+  .liquid-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--sasoo-glass-bg);
+    border: 1.5px solid var(--sasoo-glass-rim-top);
+    box-shadow: 0 4px 12px rgba(104, 61, 204, 0.28), inset 0 1px 2px rgba(255,255,255,0.9);
+    transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), width 180ms ease;
+  }
+  .liquid-range:active::-webkit-slider-thumb {
+    transform: scale(1.28, 0.92);
+  }
+
+  /* SaveBar pill */
+  .savebar-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+  }
+
+  /* ── VIEW 3: MATRIX & 2-LAYER ARCHITECTURE ── */
+  .matrix-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .arch-card {
+    background: var(--sasoo-surface);
+    border: 1px solid var(--sasoo-border);
+    border-radius: 14px;
+    padding: 16px;
+  }
+  .arch-card h4 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .layer-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 700px) { .layer-grid { grid-template-columns: 1fr; } }
+
+  .layer-box {
+    border-radius: 11px;
+    padding: 12px 14px;
+    border: 1px solid var(--sasoo-border);
+    background: var(--sasoo-bg);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .layer-box.do { border-left: 3px solid var(--sasoo-accent); }
+  .layer-box.dont { border-left: 3px solid #dc2626; }
+  .layer-box ul { margin: 6px 0 0; padding-left: 16px; }
+  .layer-box li { margin-bottom: 4px; }
+
+  .compare-table-wrap {
+    overflow-x: auto;
+    border-radius: 12px;
+    border: 1px solid var(--sasoo-border);
+    background: var(--sasoo-surface);
+  }
+  table.compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+  table.compare-table th, table.compare-table td {
+    text-align: left;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--sasoo-border);
+    vertical-align: top;
+  }
+  table.compare-table th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--sasoo-fg-muted);
+    background: var(--sasoo-surface-2);
+  }
+  table.compare-table tr:last-child td { border-bottom: 0; }
+  .rank-tag {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .rank-1 { background: rgba(22, 163, 74, 0.14); color: #15803d; }
+  .rank-2 { background: rgba(104, 61, 204, 0.14); color: #683dcc; }
+  .rank-3 { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+  .rank-no { background: rgba(220, 38, 38, 0.12); color: #b91c1c; }
+  .sasoo-proto[data-theme="dark"] .rank-1 { color: #4ade80; }
+  .sasoo-proto[data-theme="dark"] .rank-2 { color: #c4b5fd; }
+  .sasoo-proto[data-theme="dark"] .rank-3 { color: #fbbf24; }
+  .sasoo-proto[data-theme="dark"] .rank-no { color: #fca5a5; }
+</style>
+</head>
+<body>
+
+<!-- Chromium real-time SVG bevel refraction filter (populated with smooth convex displacement map via canvas) -->
+<svg width="0" height="0" style="position:absolute;pointer-events:none" aria-hidden="true">
+  <defs>
+    <filter id="sasoo-lg-pill" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feImage id="sasoo-lg-map" result="dispMap" preserveAspectRatio="none" />
+      <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="11" xChannelSelector="R" yChannelSelector="G" result="refracted" />
+      <feGaussianBlur in="refracted" stdDeviation="2.4" result="frosted" />
+      <feComponentTransfer in="frosted">
+        <feFuncA type="linear" slope="1" />
+      </feComponentTransfer>
+    </filter>
+  </defs>
+</svg>
+
+<div id="protoRoot" class="sasoo-proto" data-theme="light" data-glass-mode="hybrid">
+  <!-- Interactive Prototype Controls -->
+  <div class="ctrl-bar" role="toolbar" aria-label="시안 보기 제어">
+    <div class="ctrl-group" role="group" aria-label="화면 전환">
+      <span class="ctrl-label">View</span>
+      <button type="button" class="seg-btn" data-view="workbench" aria-pressed="true">1. Workbench 통합 시안</button>
+      <button type="button" class="seg-btn" data-view="components" aria-pressed="false">2. 이식 컴포넌트 6종</button>
+      <button type="button" class="seg-btn" data-view="matrix" aria-pressed="false">3. 스킬·레이어 가이드</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="재질 비교">
+      <span class="ctrl-label">Material</span>
+      <button type="button" class="seg-btn" data-glass="baseline" aria-pressed="false">기존 Sasoo</button>
+      <button type="button" class="seg-btn" data-glass="hybrid" aria-pressed="true">Liquid Glass 통합</button>
+      <button type="button" class="seg-btn" data-glass="solid" aria-pressed="false">투명도 감소 폴백</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="테마">
+      <button type="button" class="seg-btn" id="themeToggle" aria-pressed="false">다크 모드</button>
+    </div>
+  </div>
+
+  <!-- ═══ VIEW 1: WORKBENCH HYBRID MOCKUP ═══ -->
+  <section class="view-panel" data-panel="workbench" data-active="true" aria-label="Workbench 통합 시안">
+    <div class="app-frame">
+      <header class="wb-header">
+        <div class="wb-title-row">
+          <span class="traffic-dots" aria-hidden="true">
+            <span style="background:#ff5f57"></span>
+            <span style="background:#febc2e"></span>
+            <span style="background:#28c840"></span>
+          </span>
+          <span class="wb-paper-title">Scaling Vision-Language-Action Policies via Tactile Grounding</span>
+          <span class="badge-pill">Robotics 사수 · Rust</span>
+        </div>
+
+        <!-- Lens-travel split preset control -->
+        <div class="lens-seg" id="splitSeg" role="group" aria-label="패널 분할 비율">
+          <div class="lens-seg-indicator" id="splitIndicator"></div>
+          <button type="button" data-split="0" aria-pressed="false">35:65</button>
+          <button type="button" data-split="1" aria-pressed="true">50:50</button>
+          <button type="button" data-split="2" aria-pressed="false">65:35</button>
+        </div>
+      </header>
+
+      <div class="wb-grid" id="wbGrid">
+        <!-- LEFT: Solid PDF Plane + Floating Liquid Glass Selection Popover -->
+        <div class="pdf-pane">
+          <div class="pdf-toolbar">
+            <span>EmbedPDF · p.4 / 12 · 115%</span>
+            <span class="zone-tag">읽기 평면 = 불투명 유지</span>
+          </div>
+
+          <div class="pdf-sheet" tabindex="0" aria-label="스크롤 가능한 논문 원문">
+            <!-- Sticky Liquid Glass Selection Popover — scroll the text behind it to see refraction! -->
+            <div class="sel-popover lg-pill" role="toolbar" aria-label="선택 텍스트 설명 팝오버">
+              <button type="button" class="primary-pill lg-spring-btn" id="explainBtn">✦ 사수에게 설명</button>
+              <button type="button" id="searchBtn">PDF 검색</button>
+              <button type="button" id="copyBtn">복사</button>
+            </div>
+
+            <h4>3.2 Closed-Loop Tactile-Visual Conditioning</h4>
+            <p class="pdf-authors">↓ 이 원문을 위아래로 스크롤하면 우측 상단 Liquid Glass 팝오버 아래에서 글자가 굴절됩니다.</p>
+            <p>
+              To bridge the sim-to-real contact gap, we fuse dense wrist RGB observations with
+              <span class="pdf-highlight">high-frequency 120 Hz normal-shear force tokens projected into the shared visual latent space</span>
+              prior to cross-attention decoding. Unlike prior action chunking methods that average contact impulses across a 16-step horizon, our residual gate preserves slip onset within 8.3 ms.
+            </p>
+            <div class="pdf-eq-box">
+              L_contact = || f_pred(t) - f_obs(t) ||_2^2 + λ · D_KL( q(z_t | o_t, τ_t) || p(z_t | o_t) )
+            </div>
+            <p>
+              <strong>Table 2.</strong> Across 140 zero-shot tabletop manipulation rollouts under T3 friction perturbations (±35% μ), tactile-grounded policies achieve <strong>89.3%</strong> grasp retention versus 61.4% for RGB-only baselines, while cutting peak gripper overload events by 4.2×.
+            </p>
+            <p>
+              <strong>Implementation Note:</strong> When force feedback drops out during sensor occlusion, the gating scalar α(t) smoothly decays toward the vision-only prior without discontinuous torque spikes. All experiments were replicated across two physical 6-DoF arms with identical controller gains and 20 Hz inference cadence.
+            </p>
+          </div>
+        </div>
+
+        <!-- RIGHT: Solid Analysis Plane + Floating Liquid Glass Discussion Card -->
+        <div class="analysis-pane">
+          <div class="status-strip">
+            <span style="display:inline-flex;align-items:center;gap:7px;font-weight:600">
+              <span class="dot-live"></span>
+              분석 완료 · 5/5 (Gemini 4 Helium)
+            </span>
+            <span class="zone-tag glass-zone">플로팅 조작부 = Liquid Glass</span>
+          </div>
+
+          <!-- Lucian #048 P0 single-line underline tabs -->
+          <div class="analysis-tabs" id="analysisTabs" role="tablist" aria-label="분석 탭">
+            <button type="button" data-tab="summary" aria-pressed="true">요약</button>
+            <button type="button" data-tab="recipe" aria-pressed="false">레시피</button>
+            <button type="button" data-tab="diagram" aria-pressed="false">방법 도해</button>
+            <button type="button" data-tab="terms" aria-pressed="false">용어 사전</button>
+            <button type="button" data-tab="figures" aria-pressed="false">그림</button>
+            <button type="button" data-tab="tables" aria-pressed="false">표</button>
+          </div>
+
+          <div class="reading-card" id="analysisBody">
+            <h5>핵심 기여 · 촉각 토큰의 실시간 잠재 공간 정렬</h5>
+            <p style="margin:0 0 8px">
+              기존 16-step action chunking이 접촉 순간의 미끄러짐(slip)을 평균 내어 뭉개던 한계를,
+              <strong>120 Hz 법선·전단력 토큰</strong>을 cross-attention 직전에 투영해 <strong>8.3 ms</strong> 내 감지하도록 개선했습니다.
+              <span class="cite-chip">p.4 §3.2</span>
+              <span class="cite-chip">Table 2</span>
+            </p>
+            <p style="margin:0;color:var(--sasoo-fg-2)">
+              마찰 섭동 T3(±35%) 조건 140회 롤아웃에서 파지 유지율 <strong>61.4% → 89.3%</strong> (+27.9%p), 과부하 이벤트 4.2배 감소.
+              읽기 본문은 불투명 표면을 유지해 수식·수치 대비(12.4:1)를 해치지 않습니다.
+            </p>
+          </div>
+
+          <!-- Floating Liquid Glass Discussion Card + Launcher -->
+          <div class="chat-dock-wrap">
+            <div class="chat-card lg-card" id="chatCard" data-open="true" role="dialog" aria-label="사수 플로팅 토의 카드">
+              <div class="chat-card-head">
+                <span style="display:inline-flex;align-items:center;gap:7px">
+                  <span class="siri-orb" style="width:18px;height:18px"></span>
+                  사수 토의 · Liquid Glass Card (0.86 tint)
+                </span>
+                <button type="button" id="closeChat" style="border:0;background:transparent;color:var(--sasoo-fg-muted);cursor:pointer;font-size:13px" aria-label="토의 닫기">✕</button>
+              </div>
+              <div class="chat-card-body">
+                <div class="bubble-user">120 Hz 촉각 토큰이 20 Hz 추론 주기와 어떻게 동기화돼?</div>
+                <div class="bubble-ai">
+                  매 추론 스텝(50 ms)마다 최근 6프레임 촉각 시퀀스를 1D conv로 압축해 단일 잠재 토큰으로 투영합니다.
+                  <span class="cite-chip">p.4 §3.2</span>
+                </div>
+              </div>
+              <div class="beam-composer" id="beamBox" data-beam="true">
+                <span id="beamStatus">긴 응답 대기(>3초) · BorderBeam 활성</span>
+                <button type="button" id="toggleBeam" class="seg-btn" style="padding:3px 8px;font-size:11px">Beam 토글</button>
+              </div>
+            </div>
+
+            <button type="button" class="chat-launcher lg-pill lg-spring-btn" id="chatLauncher" aria-expanded="true">
+              <span class="siri-orb" aria-hidden="true"></span>
+              <span>사수에게 질문</span>
+              <span class="badge-pill" style="font-size:10px">Glass</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══ VIEW 2: 6 COMPONENTS SHOWCASE ═══ -->
+  <section class="view-panel" data-panel="components" data-active="false" aria-label="이식 컴포넌트 6종">
+    <div class="showcase-grid">
+      <!-- 1 -->
+      <article class="demo-card">
+        <div class="demo-card-head">
+          <h4>① PDF 선택 설명 팝오버 (Floating Glass Pill)</h4>
+          <span class="demo-source">build-liquid-glass</span>
+        </div>
+        <p class="demo-desc"><code>SelectionExplainPopover.tsx</code> — Chromium 실시간 SVG <code>backdrop-filter: url()</code>로 PDF 원문 위 글자를 1-pass 굴절.</p>
+        <div class="demo-stage">
+          <div class="demo-bg-text">To bridge the sim-to-real contact gap, we fuse dense wrist RGB observations with high-frequency 120 Hz normal-shear force tokens projected into the shared visual latent space prior to cross-attention decoding.</div>
+          <div class="sel-popover lg-pill" style="position:relative;float:none;margin:0;top:0">
+            <button type="button" class="primary-pill lg-spring-btn">✦ 사수에게 설명</button>
+            <button type="button">PDF 검색</button>
+            <button type="button">인용 복사</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 2 -->
+      <article class="demo-card">
+        <div class="demo-card-head">
+          <h4>② 분할 프리셋 · 렌즈 이동 탭 (Lens-Travel Pill)</h4>
+          <span class="demo-source">bilalgursen/liquid-glass</span>
+        </div>
+        <p class="demo-desc"><code>WorkbenchHeader.tsx</code> · <code>SelectionIndicator.tsx</code> — 선택 시 유리 렌즈 캡슐이 스프링 물리처럼 부드럽게 이동.</p>
+        <div class="demo-stage">
+          <div class="lens-seg" id="demoSeg" role="group" aria-label="도해 보기 모드">
+            <div class="lens-seg-indicator" id="demoIndicator"></div>
+            <button type="button" data-dseg="0" aria-pressed="true">Editorial SVG</button>
+            <button type="button" data-dseg="1" aria-pressed="false">Sasoo 스킨</button>
+            <button type="button" data-dseg="2" aria-pressed="false">원본 코드</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 3 -->
+      <article class="demo-card">
+        <div class="demo-card-head">
+          <h4>③ 설정 플로팅 SaveBar + Spring-Swell CTA</h4>
+          <span class="demo-source">build-liquid-glass + bilalgursen</span>
+        </div>
+        <p class="demo-desc"><code>Settings.tsx</code> (<code>.settings-savebar</code>) — 스크롤 폼 위 떠 있는 캡슐 바 + 호버/클릭 시 살짝 부푸는 CTA 버튼.</p>
+        <div class="demo-stage">
+          <div class="demo-bg-text">AI 공급사: Google Gemini 4 Helium · 기본 백엔드: Rust (Isolated) · 도해 품질: 높음 · 자동 분석: 활성화</div>
+          <div class="savebar-pill lg-pill">
+            <span style="font-weight:600;color:var(--sasoo-fg)">변경 2개</span>
+            <button type="button" class="seg-btn" style="border-radius:999px">되돌리기</button>
+            <button type="button" class="seg-btn lg-spring-btn" style="border-radius:999px;background:var(--sasoo-accent);color:var(--sasoo-accent-fg);border:0">변경 저장</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 4 -->
+      <article class="demo-card">
+        <div class="demo-card-head">
+          <h4>④ 플로팅 Toast 알림 (Floating Glass Toast)</h4>
+          <span class="demo-source">build-liquid-glass</span>
+        </div>
+        <p class="demo-desc"><code>Toast.tsx</code> (<code>.toast-surface</code>) — 화면 우하단에 잠시 떴다 사라지는 알림 카드에 1-pass 굴절과 림라이트 적용. <code>LevelSlider</code> 같은 폼 입력은 제외.</p>
+        <div class="demo-stage">
+          <div class="demo-bg-text">To bridge the sim-to-real contact gap, we fuse dense wrist RGB observations with high-frequency 120 Hz normal-shear force tokens...</div>
+          <div class="savebar-pill lg-pill" style="border-radius:14px;padding:10px 14px">
+            <span class="dot-live" style="width:8px;height:8px"></span>
+            <div>
+              <div style="font-size:12px;font-weight:650;color:var(--sasoo-fg)">논문 분석을 저장했어요</div>
+              <div style="font-size:11px;color:var(--sasoo-fg-muted)">5/5 단계 완료 · Gemini 4 Helium</div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5 -->
+      <article class="demo-card">
+        <div class="demo-card-head">
+          <h4>⑤ 도해 라이트박스 플로팅 툴바 (Dark Glass Dock)</h4>
+          <span class="demo-source">build-liquid-glass</span>
+        </div>
+        <p class="demo-desc"><code>DiagramLightbox.tsx</code> · <code>FigureGallery.tsx</code> — 어두운 도해/그림 뷰어 하단에 떠 있는 고대비 다크 유리 도크.</p>
+        <div class="demo-stage demo-stage-dark">
+          <div class="lg-pill" style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:rgba(28,28,36,0.68);border-color:rgba(255,255,255,0.20);color:#f4f4f6">
+            <button type="button" class="lg-spring-btn" style="border:0;background:rgba(255,255,255,0.12);color:#fff;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:600;cursor:pointer">− 100% +</button>
+            <button type="button" class="lg-spring-btn" style="border:0;background:transparent;color:#e4e4ea;padding:4px 9px;border-radius:999px;font-size:11.5px;cursor:pointer">SVG 저장</button>
+            <button type="button" class="lg-spring-btn" style="border:0;background:transparent;color:#e4e4ea;padding:4px 9px;border-radius:999px;font-size:11.5px;cursor:pointer">PNG 복사</button>
+          </div>
+        </div>
+      </article>
+
+      <!-- 6 -->
+      <article class="demo-card">
+        <div class="demo-card-head">
+          <h4>⑥ 플로팅 토의 런처 (SiriOrb × Liquid Glass)</h4>
+          <span class="demo-source">기존 SmoothUI + Glass Rim</span>
+        </div>
+        <p class="demo-desc"><code>ChatPanel.tsx</code> (<code>.chat-launcher</code>) — 기존 <code>SiriOrb</code>를 유리 캡슐 림라이트 안에 안착, 3초 초과 대기는 <code>BorderBeam</code> 담당.</p>
+        <div class="demo-stage">
+          <div class="demo-bg-text">Figure 4. Ablation across friction perturbation tiers T0–T4 with paired Common Random Numbers...</div>
+          <button type="button" class="chat-launcher lg-pill lg-spring-btn">
+            <span class="siri-orb" aria-hidden="true"></span>
+            <span>사수에게 질문</span>
+            <span class="badge-pill" style="font-size:10px">준비됨</span>
+          </button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ═══ VIEW 3: SKILLS MATRIX & 2-LAYER ARCHITECTURE ═══ -->
+  <section class="view-panel" data-panel="matrix" data-active="false" aria-label="스킬 및 레이어 가이드">
+    <div class="matrix-wrap">
+      <div class="arch-card">
+        <h4>Sasoo × Liquid Glass 2-레이어 통합 원칙 (기존 UI와 충돌 없이 합치는 법)</h4>
+        <div class="layer-grid">
+          <div class="layer-box do">
+            <strong>✅ Layer 2: Floating Chrome (Liquid Glass 적용)</strong>
+            <ul>
+              <li><code>SelectionExplainPopover</code> (PDF 위 선택 액션바)</li>
+              <li><code>ChatPanel</code> 플로팅 런처 &amp; 카드 헤더/테두리</li>
+              <li><code>Settings</code> 하단 <code>SaveBar</code> &amp; <code>Toast</code></li>
+              <li><code>DiagramLightbox</code> / <code>FigureGallery</code> 하단 툴바</li>
+              <li><code>WorkbenchHeader</code> 분할 프리셋 렌즈 캡슐</li>
+            </ul>
+          </div>
+          <div class="layer-box dont">
+            <strong>⛔ Layer 1: Content, Form Inputs &amp; Native Vibrancy (절대 금지)</strong>
+            <ul>
+              <li><code>PdfViewer</code> 원문 · <code>AnalysisPanel</code> 본문/수식/표</li>
+              <li><code>LevelSlider</code> · 입력창 · 체크박스 등 폼 내부 컨트롤</li>
+              <li><code>AnalysisTabs</code> (P0 단일 밑줄 탭 — 평면 유지가 최적)</li>
+              <li><code>EditorialDiagram</code> SVG 내부 노드</li>
+              <li><code>.app-sidebar</code> (macOS <code>vibrancy: under-window</code>와 이중 블러 충돌)</li>
+              <li><code>prefers-reduced-transparency: reduce</code> → 100% 불투명 폴백</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="compare-table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>순위</th>
+              <th>프로젝트 / 스킬</th>
+              <th>방식</th>
+              <th>Sasoo(Electron 43 · React 19 · TW4) 적합성</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="rank-tag rank-1">1순위 스킬</span></td>
+              <td><strong>leefanv/build-liquid-glass</strong><br><code>npx skills add leefanv/build-liquid-glass</code></td>
+              <td>CSS + SVG 굴절 + 3단계 폴백</td>
+              <td>Electron은 Chromium 단일 엔진이라 <strong>실시간 SVG <code>backdrop-filter: url()</code></strong>이 PDF 스크롤 위에서도 스냅샷 지연 없이 동작. 메모리·배터리 최적.</td>
+            </tr>
+            <tr>
+              <td><span class="rank-tag rank-2">2순위 컴포넌트</span></td>
+              <td><strong>bilalgursen/liquid-glass</strong> (7.1k★)<br><code>npx skills add bilalgursen/liquid-glass</code></td>
+              <td>WebGL2 · React 19 · TW4 · <code>@/</code></td>
+              <td>Sasoo 프론트엔드 스택과 <strong>100% 일치</strong>. 소스 복사 방식이라 <strong>Lens Tabs, Spring Button, Slider</strong> 2~3개만 발췌 이식하기 최적.</td>
+            </tr>
+            <tr>
+              <td><span class="rank-tag rank-3">참고용</span></td>
+              <td><strong>0kzh/glisse</strong> (2.5k★)<br><code>npx skills add 0kzh/glisse</code></td>
+              <td>SVG 필터 + iOS 컨트롤</td>
+              <td>스위치·슬라이더·메뉴 구조 참고에 유용. 다만 Sasoo에 이미 Lucian 탭/시트가 있어 전체 도입은 과함.</td>
+            </tr>
+            <tr>
+              <td><span class="rank-tag rank-3">실험 보류</span></td>
+              <td><strong>Meridius-Labs/electron-liquid-glass</strong></td>
+              <td>macOS 26 <code>NSGlassEffectView</code></td>
+              <td>Windows 미지원 + <code>unstable_</code> private API 경고. 이미 Sasoo는 <code>vibrancy: 'under-window'</code> 안정화 완료.</td>
+            </tr>
+            <tr>
+              <td><span class="rank-tag rank-no">제외</span></td>
+              <td><code>LiquidGlassReference</code>, <code>liquid-dom</code>, <code>ybouane</code></td>
+              <td>SwiftUI / Chrome flag / 무라이선스</td>
+              <td>플랫폼 불일치, 실험 플래그 필수, 또는 GitHub LICENSE 파일 부재로 제외.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(() => {
+  // 1. Generate a smooth convex-bevel RGBA displacement map for Chromium SVG backdrop-filter refraction
+  const mapEl = document.getElementById('sasoo-lg-map');
+  if (mapEl) {
+    const w = 128, h = 64;
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const img = ctx.createImageData(w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        const ny = (y / (h - 1)) * 2 - 1;
+        for (let x = 0; x < w; x++) {
+          const nx = (x / (w - 1)) * 2 - 1;
+          // Edge-weighted bevel curve: flat center for readable text, smooth refractive rim
+          const edgeX = Math.sign(nx) * Math.pow(Math.abs(nx), 2.8);
+          const edgeY = Math.sign(ny) * Math.pow(Math.abs(ny), 2.4);
+          const idx = (y * w + x) * 4;
+          d[idx]     = Math.round(128 + edgeX * 110); // R -> X displacement
+          d[idx + 1] = Math.round(128 + edgeY * 110); // G -> Y displacement
+          d[idx + 2] = 128;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      mapEl.setAttribute('href', c.toDataURL('image/png'));
+    }
+  }
+
+  const root = document.getElementById('protoRoot');
+
+  // 2. View tabs
+  document.querySelectorAll('[data-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.getAttribute('data-view');
+      document.querySelectorAll('[data-view]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn))
+      );
+      document.querySelectorAll('[data-panel]').forEach((p) =>
+        p.setAttribute('data-active', String(p.getAttribute('data-panel') === target))
+      );
+      requestAnimationFrame(() => {
+        positionLens('splitSeg', 'splitIndicator');
+        positionLens('demoSeg', 'demoIndicator');
+      });
+    });
+  });
+
+  // 3. Glass mode comparison toggle
+  document.querySelectorAll('[data-glass]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mode = btn.getAttribute('data-glass');
+      root.setAttribute('data-glass-mode', mode);
+      document.querySelectorAll('[data-glass]').forEach((b) =>
+        b.setAttribute('aria-pressed', String(b === btn))
+      );
+    });
+  });
+
+  // 4. Light / Dark theme toggle
+  const themeToggle = document.getElementById('themeToggle');
+  themeToggle.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    themeToggle.setAttribute('aria-pressed', String(next === 'dark'));
+    themeToggle.textContent = next === 'dark' ? '라이트 모드' : '다크 모드';
+  });
+
+  // 5. Lens-travel segmented controls
+  function positionLens(groupId, indId) {
+    const group = document.getElementById(groupId);
+    const ind = document.getElementById(indId);
+    if (!group || !ind) return;
+    const active = group.querySelector('button[aria-pressed="true"]');
+    if (!active) return;
+    ind.style.width = active.offsetWidth + 'px';
+    ind.style.transform = `translateX(${active.offsetLeft - 3}px)`;
+  }
+
+  const wbGrid = document.getElementById('wbGrid');
+  const splitCols = ['minmax(0,0.72fr) minmax(0,1.28fr)', 'minmax(0,1.02fr) minmax(0,0.98fr)', 'minmax(0,1.32fr) minmax(0,0.68fr)'];
+  document.querySelectorAll('#splitSeg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#splitSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      positionLens('splitSeg', 'splitIndicator');
+      if (window.innerWidth > 780) {
+        wbGrid.style.gridTemplateColumns = splitCols[Number(btn.getAttribute('data-split'))];
+      }
+    });
+  });
+
+  document.querySelectorAll('#demoSeg button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#demoSeg button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      positionLens('demoSeg', 'demoIndicator');
+    });
+  });
+
+  // 6. Analysis P0 tabs switching
+  const tabContent = {
+    summary: `<h5>핵심 기여 · 촉각 토큰의 실시간 잠재 공간 정렬</h5><p style="margin:0 0 8px">기존 16-step action chunking이 접촉 순간의 미끄러짐(slip)을 평균 내어 뭉개던 한계를, <strong>120 Hz 법선·전단력 토큰</strong>을 cross-attention 직전에 투영해 <strong>8.3 ms</strong> 내 감지하도록 개선했습니다. <span class="cite-chip">p.4 §3.2</span> <span class="cite-chip">Table 2</span></p><p style="margin:0;color:var(--sasoo-fg-2)">읽기 본문은 불투명 표면을 유지해 수식·수치 대비를 해치지 않습니다.</p>`,
+    recipe: `<h5>재현 레시피 · 검증된 파라미터</h5><p style="margin:0;color:var(--sasoo-fg-2)">• Tactile sampling: <strong>120 Hz</strong> <span class="cite-chip">p.4</span><br>• Policy inference cadence: <strong>20 Hz</strong> (6-frame 1D conv)<br>• Perturbation benchmark: <strong>T3 (±35% μ, 140 rollouts)</strong></p>`,
+    diagram: `<h5>Editorial Diagram · 방법 흐름도</h5><p style="margin:0;color:var(--sasoo-fg-2)">Wrist RGB + 120Hz Force → Shared Latent Projection → Residual Slip Gate → 20Hz Action Chunk. 확대 시 어두운 라이트박스 하단에 Liquid Glass 도크가 표시됩니다.</p>`,
+    terms: `<h5>용어 사전</h5><p style="margin:0;color:var(--sasoo-fg-2)"><strong>Residual Slip Gate</strong>: 센서 가림(occlusion) 시 토크 튐 없이 비전 사전분포로 부드럽게 감쇠하는 게이트 스칼라 α(t).</p>`,
+    figures: `<h5>추출 그림 (4개)</h5><p style="margin:0;color:var(--sasoo-fg-2)">Figure 1–4 추출 완료. 라이트박스 확대 뷰에서 하단 플로팅 Liquid Glass 툴바로 줌/내보내기 조작.</p>`,
+    tables: `<h5>추출 표 (Table 2)</h5><p style="margin:0;color:var(--sasoo-fg-2)">RGB-only 61.4% vs Tactile-Grounded <strong>89.3%</strong> (+27.9%p, 과부하 4.2× 감소).</p>`,
+  };
+  const analysisBody = document.getElementById('analysisBody');
+  document.querySelectorAll('#analysisTabs button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#analysisTabs button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+      analysisBody.innerHTML = tabContent[btn.getAttribute('data-tab')] || tabContent.summary;
+    });
+  });
+
+  // 7. Chat card & BorderBeam & Selection Popover interaction
+  const chatCard = document.getElementById('chatCard');
+  const chatLauncher = document.getElementById('chatLauncher');
+  const closeChat = document.getElementById('closeChat');
+  const setChatOpen = (open) => {
+    chatCard.setAttribute('data-open', String(open));
+    chatLauncher.setAttribute('aria-expanded', String(open));
+  };
+  chatLauncher.addEventListener('click', () => setChatOpen(chatCard.getAttribute('data-open') !== 'true'));
+  closeChat.addEventListener('click', () => setChatOpen(false));
+  document.getElementById('explainBtn').addEventListener('click', () => setChatOpen(true));
+
+  const beamBox = document.getElementById('beamBox');
+  const beamStatus = document.getElementById('beamStatus');
+  document.getElementById('toggleBeam').addEventListener('click', () => {
+    const next = beamBox.getAttribute('data-beam') !== 'true';
+    beamBox.setAttribute('data-beam', String(next));
+    beamStatus.textContent = next ? '긴 응답 대기(>3초) · BorderBeam 활성' : '대기 없음 · 질문을 입력하세요';
+  });
+
+  window.addEventListener('resize', () => {
+    positionLens('splitSeg', 'splitIndicator');
+    positionLens('demoSeg', 'demoIndicator');
+  });
+  requestAnimationFrame(() => {
+    positionLens('splitSeg', 'splitIndicator');
+    positionLens('demoSeg', 'demoIndicator');
+  });
+})();
+</script>
+</body>
+</html>
