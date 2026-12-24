@@ -121,6 +121,56 @@ export function findSectionAnswerIndex(title: string, answers: readonly SectionA
   return matches.length === 1 ? matches[0] : null;
 }
 
+export function formatReadableProseParagraphs(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return trimmed;
+  if (/\n\s*\n/.test(trimmed) || /^\s*(?:[-*+]|\d+\.|#|```|>|\|)/m.test(trimmed)) {
+    return trimmed;
+  }
+  const sentences: string[] = [];
+  let start = 0;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '(') parenDepth += 1;
+    else if (ch === ')') parenDepth = Math.max(0, parenDepth - 1);
+    else if (ch === '[') bracketDepth += 1;
+    else if (ch === ']') bracketDepth = Math.max(0, bracketDepth - 1);
+    else if (
+      (ch === '.' || ch === '!' || ch === '?')
+      && parenDepth === 0
+      && bracketDepth === 0
+      && i > 0
+      && /[가-힣)]/.test(trimmed[i - 1])
+      && i + 1 < trimmed.length
+      && /\s/.test(trimmed[i + 1])
+    ) {
+      const sentence = trimmed.slice(start, i + 1).trim();
+      if (sentence) sentences.push(sentence);
+      while (i + 1 < trimmed.length && /\s/.test(trimmed[i + 1])) i += 1;
+      start = i + 1;
+    }
+  }
+  const tail = trimmed.slice(start).trim();
+  if (tail) sentences.push(tail);
+  if (sentences.length < 3 || (sentences.length === 3 && trimmed.length < 260)) {
+    return trimmed;
+  }
+  const paragraphs: string[][] = [];
+  for (let i = 0; i < sentences.length; i += 2) {
+    paragraphs.push(sentences.slice(i, i + 2));
+  }
+  if (paragraphs.length > 1) {
+    const last = paragraphs[paragraphs.length - 1];
+    if (last.length === 1 && last[0].length < 90) {
+      paragraphs[paragraphs.length - 2].push(last[0]);
+      paragraphs.pop();
+    }
+  }
+  return paragraphs.map((group) => group.join(' ')).join('\n\n');
+}
+
 export function buildDeepDiveNarrative(data: Record<string, unknown>): { main: string; additional: string } {
   if (data.skipped === true && isText(data.message)) return { main: data.message, additional: '' };
   const main: string[] = [];
@@ -128,7 +178,7 @@ export function buildDeepDiveNarrative(data: Record<string, unknown>): { main: s
   const mainFields = ['problem_definition', 'as_is', 'to_be', 'solution', 'method_summary', 'key_results'] as const;
   for (const key of mainFields) {
     const value = data[key];
-    if (isText(value)) main.push(`### ${S.deepDive.headings[key]}\n\n${value.trim()}`);
+    if (isText(value)) main.push(`### ${S.deepDive.headings[key]}\n\n${formatReadableProseParagraphs(value)}`);
   }
   if (isText(data.detailed_analysis)) main.push(data.detailed_analysis.trim());
   if (Array.isArray(data.weaknesses) && data.weaknesses.length > 0) {
@@ -140,7 +190,8 @@ export function buildDeepDiveNarrative(data: Record<string, unknown>): { main: s
     ['novelty_assessment', md.novelty], ['comparison_to_prior_work', md.comparisonToPrior],
   ] as const;
   for (const [key, label] of proseFields) {
-    if (isText(data[key])) additional.push(`### ${label}\n\n${data[key]}`);
+    const value = data[key];
+    if (isText(value)) additional.push(`### ${label}\n\n${formatReadableProseParagraphs(value)}`);
   }
   if (data.comparison_scope === 'in_paper_only') additional.push(md.comparisonScopeNote);
   const listFields = [

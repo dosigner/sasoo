@@ -5,10 +5,12 @@ import {
   getPaper,
   getPdfUrl,
   getSettings,
+  parseAnalysisFocus,
   updatePaper,
   type CostSummary,
   type EvidenceAnchor,
   type Paper,
+  type PaperUpdateData,
   type PdfNavigationRequest,
   type Settings,
 } from '@/lib/api';
@@ -24,6 +26,7 @@ import {
   paperFieldLabel,
 } from '@/lib/workbenchSummaries';
 import WorkbenchHeader from '@/components/workbench/WorkbenchHeader';
+import AnalysisFocusOptions from '@/components/workbench/AnalysisFocusOptions';
 import type { CitationFocus } from '@/components/AnalysisPanel';
 import type { CitationTarget } from '@/components/ChatPanel';
 import type { PdfSearchRequest, PdfTextSelection } from '@/components/PdfViewer';
@@ -32,7 +35,6 @@ import { buildExplainPrompt, isSelectionTooLong, type ChatSelection } from '@/li
 import { ContentState, Modal } from '@/components/ui';
 import { useWorkbenchLayout } from '@/hooks/useWorkbenchLayout';
 import { useWorkbenchAnalysisControls } from '@/hooks/useWorkbenchAnalysisControls';
-import { getAgentMeta, getAllAgents, type AgentMeta } from '@/lib/agents';
 import { AppIcon } from '@/components/icons';
 import ReadingGuideProvider from '@/components/ReadingGuideProvider';
 
@@ -66,13 +68,17 @@ export default function Workbench() {
   const [searchRequest, setSearchRequest] = useState<PdfSearchRequest | null>(null);
   const [citationFocus, setCitationFocus] = useState<CitationFocus | null>(null);
   const [selection, setSelection] = useState<PdfTextSelection | null>(null);
+  const [animatePdfToggle, setAnimatePdfToggle] = useState(false);
   const pdfAreaRef = useRef<HTMLDivElement>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatDraft, setChatDraft] = useState('');
   const [chatSelection, setChatSelection] = useState<ChatSelection | undefined>();
-  const [agentChanging, setAgentChanging] = useState(false);
   const [confirmSettings, setConfirmSettings] = useState<Settings | null>(null);
   const [confirmCostSummary, setConfirmCostSummary] = useState<CostSummary | null>(null);
+  const [focusChips, setFocusChips] = useState<string[]>([]);
+  const [focusNote, setFocusNote] = useState('');
+  const [levelOverride, setLevelOverride] = useState<string | null>(null);
+  const [savingFocus, setSavingFocus] = useState(false);
 
   const {
     status,
@@ -87,6 +93,8 @@ export default function Workbench() {
     refresh,
     isRunning,
     error: analysisError,
+    statusLoadFailed,
+    getLastStartError,
     startAnalysis,
     retryStage,
   } = useAnalysis(id);
@@ -104,6 +112,12 @@ export default function Workbench() {
     togglePdf,
     setSplitPreset,
   } = useWorkbenchLayout();
+
+  useEffect(() => {
+    if (!animatePdfToggle) return;
+    const timer = window.setTimeout(() => setAnimatePdfToggle(false), 200);
+    return () => window.clearTimeout(timer);
+  }, [animatePdfToggle, pdfCollapsed]);
 
   const {
     showAnalysisConfirm,
@@ -177,12 +191,16 @@ export default function Workbench() {
   useEffect(() => {
     if (!showAnalysisConfirm) return;
     let cancelled = false;
+    const saved = parseAnalysisFocus(paper?.analysis_focus);
+    setFocusChips(saved.chips);
+    setFocusNote(saved.note);
+    setLevelOverride(null);
     getSettings().then((s) => { if (!cancelled) setConfirmSettings(s); }).catch(() => {});
     getCostSummary().then((c) => { if (!cancelled) setConfirmCostSummary(c); }).catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [showAnalysisConfirm]);
+  }, [showAnalysisConfirm, paper]);
 
   useEffect(() => {
     if (status?.overall_status === 'completed' || status?.overall_status === 'error') {
@@ -268,27 +286,56 @@ export default function Workbench() {
   }, [figures, tables]);
 
   const onConfirmAnalysis = useCallback(async () => {
+    if (savingFocus) return;
+    const canEditOptions =
+      paper !== null &&
+      paper.backend_mode !== 'rust-synthetic' &&
+      paper.mutation_supported !== false;
+    if (canEditOptions && paper) {
+      const savedFocus = parseAnalysisFocus(paper.analysis_focus);
+      const trimmedNote = focusNote.trim();
+      const baseLevel =
+        paper.explanation_level ?? confirmSettings?.default_explanation_level ?? 'masters';
+      const updates: PaperUpdateData = {};
+      if (
+        JSON.stringify(focusChips) !== JSON.stringify(savedFocus.chips) ||
+        trimmedNote !== savedFocus.note.trim()
+      ) {
+        updates.analysis_focus = { chips: focusChips, note: trimmedNote };
+      }
+      if (levelOverride !== null && levelOverride !== baseLevel) {
+        updates.explanation_level = levelOverride;
+      }
+      if (Object.keys(updates).length > 0) {
+        setSavingFocus(true);
+        try {
+          const updated = await updatePaper(paper.id, updates);
+          setPaper(updated);
+        } catch {
+          toast.error(S.toast.settingsFailed);
+          return;
+        } finally {
+          setSavingFocus(false);
+        }
+      }
+    }
     const started = await handleStartAnalysis();
     if (started) {
       toast.success(S.toast.analysisStarted);
     } else {
-      toast.error(S.error.startAnalysisFailed);
+      toast.error(getLastStartError?.() ?? S.error.startAnalysisFailed);
     }
-  }, [handleStartAnalysis, toast]);
-
-  const onSelectAgent = useCallback(async (agent: AgentMeta) => {
-    if (!paper || paper.mutation_supported === false || agent.domain === paper.domain) return;
-    setAgentChanging(true);
-    try {
-      const updated = await updatePaper(paper.id, { domain: agent.domain });
-      setPaper(updated);
-      toast.success(S.toast.agentChanged);
-    } catch {
-      toast.error(S.toast.agentChangeFailed);
-    } finally {
-      setAgentChanging(false);
-    }
-  }, [paper, toast]);
+  }, [
+    confirmSettings?.default_explanation_level,
+    focusChips,
+    focusNote,
+    getLastStartError,
+    handleStartAnalysis,
+    levelOverride,
+    paper,
+    savingFocus,
+    toast,
+  ]);
 
   const onCancelCurrentAnalysis = useCallback(async () => {
     try {
@@ -334,7 +381,7 @@ export default function Workbench() {
     visual_state: paper.visual_state,
   };
   // Legacy Python responses predate capability flags. Rust must explicitly opt in.
-  const interactiveCapability = paper.read_only || paper.generation_supported === false
+  const interactiveCapability = paper.generation_supported === false
     ? false : paper.interactive_supported ?? (paper.backend_mode ? false : undefined);
   const interactiveSupported = interactiveCapability !== false;
   const chatStarters = buildChatStarterPrompts({
@@ -351,8 +398,14 @@ export default function Workbench() {
     visualizations,
     terminalState,
   });
-  const agentMeta = getAgentMeta(paper.agent_used);
-  const isReanalyze = paper.status === 'completed';
+  const isReanalyze = Boolean(
+    paper.status === 'completed'
+    || status?.analysis_core_status === 'completed'
+    || status?.runtime_state === 'completed'
+    || status?.phases.some((phase) => phase.status === 'completed')
+    || results?.screening
+    || results?.deep_dive,
+  );
   const primaryActionLabel = isReanalyze ? '재분석' : '분석 시작';
   const analysisConfirmCopy = buildAnalysisConfirmCopy({
     isReanalyze,
@@ -360,10 +413,20 @@ export default function Workbench() {
     costSummary: confirmCostSummary,
   });
 
+  const savedPaperFocus = parseAnalysisFocus(paper.analysis_focus);
+  const canEditAnalysisOptions =
+    paper.backend_mode !== 'rust-synthetic' && paper.mutation_supported !== false;
+  const statusUnavailable = Boolean(analysisError && !status && statusLoadFailed !== false);
+
   return (
     <ReadingGuideProvider key={paperId} paperId={paperId} level={paper.explanation_level} field={paper.openalex_field}>
     <div className="flex h-full flex-col">
-      <Modal open={showAnalysisConfirm} onClose={() => setShowAnalysisConfirm(false)} title={paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}>
+      <Modal
+        open={showAnalysisConfirm}
+        onClose={() => setShowAnalysisConfirm(false)}
+        title={paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}
+        maxWidth={canEditAnalysisOptions ? 'max-w-lg' : 'max-w-md'}
+      >
         <h3 className="mb-2 text-lg font-semibold text-fg">{paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}</h3>
         <div className="mb-4 space-y-1 text-sm text-fg-muted">
           {paper.backend_mode === 'rust-synthetic' ? <p>Rust synthetic execution입니다. 실제 공급사 호출과 비용 청구는 없어요.</p>
@@ -373,16 +436,32 @@ export default function Workbench() {
             <p className="font-medium text-accent">{analysisConfirmCopy.costLine}</p>
           )}
         </div>
+        {canEditAnalysisOptions && (
+          <div className="mb-4">
+            <AnalysisFocusOptions
+              chips={focusChips}
+              note={focusNote}
+              level={levelOverride ?? paper.explanation_level ?? confirmSettings?.default_explanation_level ?? 'masters'}
+              onChipsChange={setFocusChips}
+              onNoteChange={setFocusNote}
+              onLevelChange={setLevelOverride}
+              defaultOpen={savedPaperFocus.chips.length > 0 || savedPaperFocus.note.trim().length > 0}
+              disabled={savingFocus}
+            />
+          </div>
+        )}
         <div className="flex gap-2">
           <button
             onClick={() => void onConfirmAnalysis()}
-            className="btn-primary flex-1 py-2 text-sm"
+            disabled={savingFocus}
+            className="btn-primary flex-1 py-2 text-sm disabled:opacity-60"
           >
             <AppIcon name="play" className="mr-1 h-4 w-4" />
             {analysisConfirmCopy.confirmLabel}
           </button>
           <button
             onClick={() => setShowAnalysisConfirm(false)}
+            disabled={savingFocus}
             className="btn-ghost flex-1 py-2 text-sm"
           >
             닫기
@@ -393,35 +472,30 @@ export default function Workbench() {
       <WorkbenchHeader
         title={paper.title}
         domain={paperFieldLabel(paper)}
-        agentLabel={agentMeta?.name || paper.agent_used}
-        agentColor={agentMeta?.color}
-        agents={paper.mutation_supported === false ? [] : getAllAgents()}
-        currentAgentKey={paper.agent_used}
-        agentChanging={agentChanging}
-        onSelectAgent={(agent) => void onSelectAgent(agent)}
         pdfCollapsed={pdfCollapsed}
         activeSplitPreset={activePreset}
-        statusLabel={cancelPending ? 'Cancelling' : analysisError && !status ? '상태 확인 실패' : statusSummary.displayStatusLabel}
-        statusTone={analysisError && !status ? 'danger' : statusSummary.statusTone}
+        statusLabel={cancelPending ? '취소 중' : statusUnavailable ? '상태 확인 실패' : statusSummary.displayStatusLabel}
+        statusTone={statusUnavailable ? 'danger' : statusSummary.statusTone}
         analysisError={analysisError}
-        canStartAnalysis={canStartAnalysis && !(analysisError && !status)}
+        canStartAnalysis={canStartAnalysis && !statusUnavailable}
         isRunning={isRunning && terminalState !== 'cancelled'}
         canCancelAnalysis={!cancelPending}
         primaryActionLabel={primaryActionLabel}
         staleModel={statusSummary.staleModel}
         onBack={() => navigate('/library')}
-        onTogglePdf={togglePdf}
-        onSplitPresetChange={setSplitPreset}
+        onTogglePdf={(event) => { setAnimatePdfToggle(event.detail !== 0); togglePdf(); }}
+        onSplitPresetChange={(preset) => { setAnimatePdfToggle(false); setSplitPreset(preset); }}
         onStartAnalysis={openAnalysisConfirm}
         onCancelAnalysis={() => void onCancelCurrentAnalysis()}
       />
 
       <div ref={containerRef} className="flex flex-1 min-h-0">
-        {!pdfCollapsed && (
           <div
             ref={pdfAreaRef}
-            className="relative h-full overflow-hidden"
-            style={{ width: `${splitPosition}%` }}
+            className={`relative h-full overflow-hidden ${animatePdfToggle && !isResizing && !isSnapping ? 'workbench-pane-transition' : ''}`}
+            style={{ width: pdfCollapsed ? '0%' : `${splitPosition}%` }}
+            aria-hidden={pdfCollapsed}
+            inert={pdfCollapsed}
           >
             <Suspense
               fallback={
@@ -444,13 +518,14 @@ export default function Workbench() {
               selection={selection}
               containerRef={pdfAreaRef}
               onExplain={handleExplainSelection}
+              onSearch={handleGuideSearch}
+              onDismiss={() => setSelection(null)}
               tooLong={selection !== null && isSelectionTooLong(selection.text)}
             />}
             {isResizing && (
               <div className="absolute inset-0 z-10" />
             )}
           </div>
-        )}
 
         {!pdfCollapsed && (
           <div
@@ -460,21 +535,21 @@ export default function Workbench() {
             aria-valuemin={20}
             aria-valuemax={80}
             aria-label={S.workbench.panelResize}
-            onMouseDown={handleMouseDown}
-            onDoubleClick={handleDoubleClick}
-            onKeyDown={handleKeyDown}
+            onMouseDown={(event) => { setAnimatePdfToggle(false); handleMouseDown(event); }}
+            onDoubleClick={() => { setAnimatePdfToggle(false); handleDoubleClick(); }}
+            onKeyDown={(event) => { setAnimatePdfToggle(false); handleKeyDown(event); }}
             className={`resize-handle ${isResizing ? 'active' : ''} ${isSnapping ? 'snapping' : ''}`}
           />
         )}
 
         <div
-          className="flex h-full overflow-hidden bg-bg"
+          className={`flex h-full overflow-hidden bg-bg ${animatePdfToggle && !isResizing && !isSnapping ? 'workbench-pane-transition' : ''}`}
           style={{ width: pdfCollapsed ? '100%' : `${100 - splitPosition}%` }}
         >
           <div className="min-w-0 flex-1">
-            {analysisError && !status ? (
+            {statusUnavailable ? (
               <div className="flex h-full items-center justify-center p-6">
-                <ContentState icon={(props) => <AppIcon name="error" {...props} />} title={analysisError}
+                <ContentState icon={(props) => <AppIcon name="error" {...props} />} title={analysisError ?? S.error.getStatusFailed}
                   description="분석 상태를 확인하지 못했어요. PDF는 계속 읽을 수 있어요."
                   actionLabel="다시 시도" onAction={() => void refresh()} tone="error" />
               </div>
@@ -559,7 +634,7 @@ export default function Workbench() {
           fieldLabel={paper.agent_used === 'general' ? paper.openalex_field ?? undefined : undefined}
           open={chatOpen}
           ready={paper.text_ready}
-          readyMessage={!interactiveSupported ? 'Unsupported: 이 실행 모드에서는 새 질문을 보낼 수 없어요.' : S.workbench.assistantWaiting}
+          readyMessage={!interactiveSupported ? '현재 실행 환경에서는 새 질문을 보낼 수 없어요.' : S.workbench.assistantWaiting}
           generationSupported={interactiveSupported}
           chatModel={paper.chat_model}
           draft={chatDraft}

@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Copy,
   Download,
   Eye,
   EyeOff,
@@ -94,6 +95,7 @@ export type AppIconName =
   | 'arrow-right'
   | 'chat'
   | 'download'
+  | 'copy'
   | 'minimize'
   | 'plus'
   | 'maximize'
@@ -151,6 +153,7 @@ const ICON_MAP = {
   'arrow-right': ArrowRight,
   chat: MessageSquareText,
   download: Download,
+  copy: Copy,
   minimize: Minus,
   plus: Plus,
   maximize: Maximize2,

@@ -8,3 +8,5 @@ export { default as Tooltip, TooltipProvider } from './Tooltip';
 export type { TooltipProps } from './Tooltip';
 export { default as Badge } from './Badge';
 export type { BadgeProps } from './Badge';
+export { default as CopyButton } from './CopyButton';
+export type { CopyButtonProps } from './CopyButton';

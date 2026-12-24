@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalysisStatus } from './api';
-import { analysisIsActive, analysisNeedsReconciliation, runtimeStatusCopy } from './analysisRuntime';
+import { analysisIsActive, analysisNeedsReconciliation, effectivePaperStatus, runtimeStatusCopy } from './analysisRuntime';
 import { buildWorkbenchStatusSummary } from './workbenchSummaries';
 
 const status = (state: string, overall = 'unknown'): AnalysisStatus => ({
@@ -11,10 +11,10 @@ const status = (state: string, overall = 'unknown'): AnalysisStatus => ({
 
 describe('Rust execution state', () => {
   it.each([
-    ['partial', 'partial', 'Partial'], ['failed', 'error', 'Failed'],
-    ['cancelled', 'cancelled', 'Cancelled'], ['recovery_pending', 'unknown', 'Recovery pending'],
-    ['needs_reconciliation', 'unknown', 'Reconciliation required'],
-    ['future-state', 'unknown', 'Unknown'], ['completed', 'partial', 'Partial'],
+    ['partial', 'partial', '부분 완료'], ['failed', 'error', '분석 실패'],
+    ['cancelled', 'cancelled', '취소됨'], ['recovery_pending', 'unknown', '복구 필요'],
+    ['needs_reconciliation', 'unknown', '상태 확인 필요'],
+    ['future-state', 'unknown', '상태 미확인'], ['completed', 'partial', '부분 완료'],
   ])('keeps %s distinct from success', (state, overall, label) => {
     const s = status(state, overall);
     expect(runtimeStatusCopy(s)?.label).toBe(label);
@@ -36,13 +36,20 @@ describe('Rust execution state', () => {
   it('distinguishes a completed single stage from a completed analysis', () => {
     const scoped: AnalysisStatus = { ...status('partial', 'partial'), retry_stage: 'synthesis',
       completion_checks: [{ stage: 'synthesis', status: 'completed', label: '종합', reason: '', required: [], result_id: null }] };
-    expect(runtimeStatusCopy(scoped)?.label).toBe('Stage completed');
-    expect(runtimeStatusCopy({ ...scoped, runtime_state: 'failed' })?.label).toBe('Failed');
+    expect(runtimeStatusCopy(scoped)?.label).toBe('단계 완료');
+    expect(runtimeStatusCopy({ ...scoped, runtime_state: 'failed' })?.label).toBe('분석 실패');
   });
 
   it('preserves legacy running behavior', () => {
     const { runtime_state: _, ...legacy } = status('running', 'running');
     expect(analysisIsActive(legacy)).toBe(true);
     expect(runtimeStatusCopy(legacy)).toBeNull();
+  });
+
+  it('maps completed runtime executions with non-completed paper status to partial', () => {
+    expect(effectivePaperStatus({ status: 'error', runtime_state: 'completed' })).toBe('partial');
+    expect(effectivePaperStatus({ status: 'error', runtime_state: 'failed' })).toBe('error');
+    expect(effectivePaperStatus({ status: 'completed', runtime_state: 'completed' })).toBe('completed');
+    expect(effectivePaperStatus({ status: 'error' })).toBe('error');
   });
 });

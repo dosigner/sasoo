@@ -55,23 +55,10 @@ interface UsePapersReturn {
 }
 
 // ---------------------------------------------------------------------------
-// Debounce helper
-// ---------------------------------------------------------------------------
-
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = useState(value);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setDebouncedValue(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-
-  return debouncedValue;
-}
-
-// ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
+
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function usePapers(initialFilters?: PaperFilters): UsePapersReturn {
   const [papers, setPapers] = useState<Paper[]>([]);
@@ -87,30 +74,26 @@ export function usePapers(initialFilters?: PaperFilters): UsePapersReturn {
     sort_order: 'desc',
     ...initialFilters,
   });
-  const [searchInput, setSearchInput] = useState(
-    initialFilters?.search || ''
-  );
 
   const mountedRef = useRef(true);
   const requestRef = useRef(0);
-  const debouncedSearch = useDebounce(searchInput, 300);
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearSearchTimer = useCallback(() => {
+    if (searchTimerRef.current !== null) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       requestRef.current += 1;
+      clearSearchTimer();
     };
-  }, []);
-
-  // Update filters when debounced search changes
-  useEffect(() => {
-    setFiltersState((prev) =>
-      (prev.search || undefined) === (debouncedSearch || undefined)
-        ? prev
-        : { ...prev, search: debouncedSearch || undefined, page: 1 }
-    );
-  }, [debouncedSearch]);
+  }, [clearSearchTimer]);
 
   // -----------------------------------------------------------------------
   // Fetch papers
@@ -150,18 +133,42 @@ export function usePapers(initialFilters?: PaperFilters): UsePapersReturn {
   // Public methods
   // -----------------------------------------------------------------------
 
-  const setFilters = useCallback((partial: Partial<PaperFilters>) => {
-    setFiltersState((prev) => ({
-      ...prev,
-      ...partial,
-      // Reset page to 1 when filters change (unless page is explicitly set)
-      page: partial.page ?? 1,
-    }));
-  }, []);
+  const setFilters = useCallback(
+    (partial: Partial<PaperFilters>) => {
+      if ('search' in partial) {
+        clearSearchTimer();
+      }
+      setFiltersState((prev) => ({
+        ...prev,
+        ...partial,
+        // Reset page to 1 when filters change (unless page is explicitly set)
+        page: partial.page ?? 1,
+      }));
+    },
+    [clearSearchTimer]
+  );
 
-  const setSearch = useCallback((query: string) => {
-    setSearchInput(query);
-  }, []);
+  const setSearch = useCallback(
+    (query: string) => {
+      clearSearchTimer();
+      const trimmed = query.trim();
+      if (!trimmed) {
+        setFiltersState((prev) =>
+          prev.search === undefined ? prev : { ...prev, search: undefined, page: 1 }
+        );
+        return;
+      }
+      searchTimerRef.current = setTimeout(() => {
+        searchTimerRef.current = null;
+        setFiltersState((prev) =>
+          (prev.search || undefined) === query
+            ? prev
+            : { ...prev, search: query, page: 1 }
+        );
+      }, SEARCH_DEBOUNCE_MS);
+    },
+    [clearSearchTimer]
+  );
 
   const goToPage = useCallback((page: number) => {
     setFiltersState((prev) => ({ ...prev, page }));

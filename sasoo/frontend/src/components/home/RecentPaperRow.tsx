@@ -1,8 +1,11 @@
 import type { Paper } from '@/lib/api';
-import { getAgentMeta } from '@/lib/agents';
+import { effectivePaperStatus } from '@/lib/analysisRuntime';
 import { S } from '@/lib/strings';
 import { paperFieldLabel } from '@/lib/workbenchSummaries';
 import { AppIcon } from '@/components/icons';
+import { CopyButton } from '@/components/ui';
+import { hasActiveTextSelection, shouldIgnoreCardClick } from '@/lib/clipboard';
+import { formatPaperCitation } from '@/lib/copyFormatters';
 
 export function formatPaperDate(dateStr: string | null): string {
   if (!dateStr) return S.upload.noTimestamp;
@@ -22,7 +25,11 @@ function paperStatusLabel(status: Paper['status']): string {
     case 'error':
       return S.status.error;
     case 'partial':
-      return 'Partial';
+      return '부분 완료';
+    case 'unknown':
+      return '상태 확인 필요';
+    case 'cancelled':
+      return '취소됨';
     case 'pending':
     default:
       return S.status.pending;
@@ -36,7 +43,12 @@ function paperStatusClass(status: Paper['status']): string {
     case 'analyzing':
       return 'border-accent/40 text-accent';
     case 'error':
-      return 'border-danger/40 text-danger';
+      return 'border-danger/40 text-danger-fg';
+    case 'partial':
+      return 'border-accent/40 text-accent';
+    case 'unknown':
+    case 'cancelled':
+      return 'border-danger/40 text-danger-fg';
     case 'pending':
     default:
       return 'border-warning/40 text-warning-fg';
@@ -51,6 +63,11 @@ function paperStatusDotClass(status: Paper['status']): string {
     case 'analyzing':
       return 'bg-accent';
     case 'error':
+      return 'bg-danger';
+    case 'partial':
+      return 'bg-accent';
+    case 'unknown':
+    case 'cancelled':
       return 'bg-danger';
     case 'pending':
     default:
@@ -69,44 +86,61 @@ export default function RecentPaperRow({
   metaValue: string;
   onOpen: (id: string) => void;
 }) {
-  const agent = getAgentMeta(paper.agent_used);
+  const displayStatus = effectivePaperStatus(paper);
+  const fieldLabel = paperFieldLabel(paper);
+  const subtitle = paper.authors || paper.journal || null;
 
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(String(paper.id))}
-      className="group w-full rounded-surface bg-surface/30 px-4 py-3.5 text-left transition-colors duration-200 hover:bg-surface/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg"
-      aria-label={`${paper.title} 워크벤치 열기`}
+    <article
+      onClick={(event) => {
+        if (shouldIgnoreCardClick(event)) return;
+        onOpen(String(paper.id));
+      }}
+      className="group w-full cursor-pointer rounded-surface border border-border/50 bg-surface px-4 py-3 text-left transition-colors duration-150 hover:border-border hover:bg-surface-hover/50 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-surface"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-2xs ${paperStatusClass(paper.status)}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${paperStatusDotClass(paper.status)}`} />
-            {paperStatusLabel(paper.status)}
-          </div>
-          <h3 className="mt-3 line-clamp-2 text-base font-semibold leading-6 text-fg transition-colors group-hover:text-fg">
-            {paper.title}
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[14px] font-semibold leading-5 text-fg">
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                if (hasActiveTextSelection()) return;
+                onOpen(String(paper.id));
+              }}
+              aria-label={`${paper.title} 워크벤치 열기`}
+              className="block w-full cursor-pointer select-text text-left transition-colors hover:text-accent focus-visible:text-accent focus-visible:underline focus-visible:outline-hidden"
+            >
+              <span className="line-clamp-1">{paper.title}</span>
+            </button>
           </h3>
-          <p className="mt-1.5 line-clamp-1 text-sm leading-5 text-fg-muted">
-            {paper.authors || paper.journal || paperFieldLabel(paper)}
-          </p>
+          {subtitle && (
+            <p className="mt-1 line-clamp-1 text-[13px] leading-5 text-fg-muted">
+              {subtitle}
+            </p>
+          )}
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 text-fg-muted">
+            <span className="tabular-nums">{metaLabel} {metaValue}</span>
+            <span className="text-border" aria-hidden="true">·</span>
+            <span>{fieldLabel}</span>
+          </div>
         </div>
-        <span className="mt-0.5 shrink-0 rounded-full bg-surface/70 p-2 text-fg-muted transition-colors group-hover:text-fg">
-          <AppIcon name="arrow-right" className="h-3.5 w-3.5" />
-        </span>
-      </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm leading-5 text-fg-muted">
-        <span>{metaLabel} {metaValue}</span>
-        <span className="h-1 w-1 rounded-full bg-border" />
-        <span>{paperFieldLabel(paper)}</span>
-        {agent && (
-          <>
-            <span className="h-1 w-1 rounded-full bg-border" />
-            <span>{agent.name}</span>
-          </>
-        )}
+        <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+          <CopyButton
+            text={() => formatPaperCitation(paper)}
+            label={`${paper.title} 정보 복사`}
+            revealOnHover
+          />
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${paperStatusClass(displayStatus)}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${paperStatusDotClass(displayStatus)}`} />
+            {paperStatusLabel(displayStatus)}
+          </span>
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full text-fg-muted transition-colors group-hover:text-fg">
+            <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
+          </span>
+        </div>
       </div>
-    </button>
+    </article>
   );
 }

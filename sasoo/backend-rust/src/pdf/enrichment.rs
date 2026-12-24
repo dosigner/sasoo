@@ -477,6 +477,136 @@ impl Image {
     }
 }
 
+fn same_bbox(a: [f32; 4], b: [f32; 4]) -> bool {
+    a.iter()
+        .zip(b.iter())
+        .all(|(lhs, rhs)| (lhs - rhs).abs() <= 0.5)
+}
+
+/// `xberg-native-pdf`'s `page_image_handles` emits referenced `/Mask` and `/SMask`
+/// XObjects immediately after their parent handle using the exact same CTM (`bbox`),
+/// `DeviceGray`/`CalGray` color space, and `paint_order` (`+1` or `+2`).
+fn is_referenced_mask_handle(
+    handle: &xberg_native_pdf::PdfImageHandle<'_>,
+    handle_bbox: [f32; 4],
+    last_parent: Option<([f32; 4], usize)>,
+) -> bool {
+    use xberg_native_pdf::extractors::ColorSpace;
+    matches!(
+        handle.color_space,
+        ColorSpace::DeviceGray | ColorSpace::CalGray
+    ) && last_parent.is_some_and(|(parent_bbox, parent_order)| {
+        handle.paint_order > parent_order
+            && handle.paint_order <= parent_order + 2
+            && same_bbox(parent_bbox, handle_bbox)
+    })
+}
+
+/// Filters solid-color card backgrounds, decorative tint rectangles, and flat soft-mask
+/// fills whose interior (trimmed of 5% margins, minimum 2 px, to ignore antialiased
+/// rounded corners and soft drop-shadow halos) has max per-channel range `<= 24`.
+fn is_uniform_decorative_fill(width: u32, height: u32, channels: usize, pixels: &[u8]) -> bool {
+    let w = width as usize;
+    let h = height as usize;
+    if w < 8 || h < 8 || channels == 0 {
+        return false;
+    }
+    let Some(expected) = w.checked_mul(h).and_then(|n| n.checked_mul(channels)) else {
+        return false;
+    };
+    if pixels.len() < expected {
+        return false;
+    }
+    let mx = (width / 20).max(2) as usize;
+    let my = (height / 20).max(2) as usize;
+    if mx * 2 >= w || my * 2 >= h {
+        return false;
+    }
+    let inspected = channels.min(4);
+    let mut mins = [u8::MAX; 4];
+    let mut maxs = [u8::MIN; 4];
+    for y in my..(h - my) {
+        let row_start = y * w * channels;
+        for x in mx..(w - mx) {
+            let offset = row_start + x * channels;
+            for c in 0..inspected {
+                let v = pixels[offset + c];
+                if v < mins[c] {
+                    mins[c] = v;
+                }
+                if v > maxs[c] {
+                    maxs[c] = v;
+                }
+            }
+        }
+    }
+    let max_span = (0..inspected)
+        .map(|c| maxs[c].saturating_sub(mins[c]))
+        .max()
+        .unwrap_or(0);
+    max_span <= 24
+}
+
+fn is_uniform_pdf_image(img: &xberg_native_pdf::extractors::PdfImage) -> Option<bool> {
+    use xberg_native_pdf::extractors::{ImageData, PixelFormat};
+    match img.data() {
+        ImageData::Raw { pixels, format } => {
+            let channels = match format {
+                PixelFormat::Grayscale => 1,
+                PixelFormat::RGB => 3,
+                PixelFormat::CMYK => 4,
+            };
+            let expected = (img.width() as usize)
+                .checked_mul(img.height() as usize)
+                .and_then(|n| n.checked_mul(channels))?;
+            if pixels.len() != expected {
+                return None;
+            }
+            Some(is_uniform_decorative_fill(
+                img.width(),
+                img.height(),
+                channels,
+                pixels,
+            ))
+        }
+        ImageData::Jpeg(_) => None,
+    }
+}
+
+fn is_uniform_png_bytes(bytes: &[u8]) -> bool {
+    let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    let Ok(mut reader) = decoder.read_info() else {
+        return false;
+    };
+    let Some(size) = reader.output_buffer_size() else {
+        return false;
+    };
+    let info = reader.info();
+    if info.bit_depth != png::BitDepth::Eight {
+        return false;
+    }
+    let channels = match info.color_type {
+        png::ColorType::Grayscale => 1,
+        png::ColorType::GrayscaleAlpha => 2,
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        png::ColorType::Indexed => return false,
+    };
+    if size > 64 * 1024 * 1024 {
+        return false;
+    }
+    let mut buf = vec![0u8; size];
+    let Ok(frame) = reader.next_frame(&mut buf) else {
+        return false;
+    };
+    is_uniform_decorative_fill(
+        frame.width,
+        frame.height,
+        channels,
+        &buf[..frame.buffer_size()],
+    )
+}
+
 pub(super) fn extract_images(
     pdf: &PdfDocument,
     index: usize,
@@ -494,18 +624,30 @@ pub(super) fn extract_images(
     static LABEL: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)^\s*(?:fig(?:ure)?\.?|그림)\s*\d+\s*[:.]").unwrap());
     let mut captions = text.lines().filter(|s| LABEL.is_match(s));
-    let caption = captions
+    let single_caption = captions
         .next()
-        .filter(|_| handles.len() == 1 && captions.next().is_none())
+        .filter(|_| captions.next().is_none())
         .map(|line| line.chars().take(1000).collect::<String>());
-    for handle in handles.into_iter().take(64) {
-        if images.len() >= 64 || *remaining == 0 {
+    let mut last_parent: Option<([f32; 4], usize)> = None;
+    let mut page_images: Vec<Image> = Vec::new();
+    for handle in handles.into_iter().take(256) {
+        if images.len() + page_images.len() >= 64 || *remaining == 0 {
             break;
         }
         let b = handle.bbox;
         let bbox = [b.x, b.y, b.x + b.width, b.y + b.height];
-        if !bbox.iter().all(|v| v.is_finite())
-            || b.width < 32.
+        if !bbox.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        // Skip referenced /Mask and /SMask followers without overwriting `last_parent`
+        // so both /Mask (+1) and /SMask (+2) are matched against their parent image.
+        if is_referenced_mask_handle(&handle, bbox, last_parent) {
+            continue;
+        }
+        // Record every non-mask parent before size/pixel filters so a skipped solid
+        // background still masks its immediately following /SMask handle.
+        last_parent = Some((bbox, handle.paint_order));
+        if b.width < 32.
             || b.height < 32.
             || handle.width < 96
             || handle.height < 64
@@ -513,20 +655,201 @@ pub(super) fn extract_images(
         {
             continue;
         }
-        let Ok(bytes) = handle.decode().and_then(|img| img.to_png_bytes()) else {
+        let Ok(img) = handle.decode() else {
             continue;
+        };
+        let bytes = match is_uniform_pdf_image(&img) {
+            Some(true) => continue,
+            Some(false) => {
+                let Ok(bytes) = img.to_png_bytes() else {
+                    continue;
+                };
+                bytes
+            }
+            None => {
+                let Ok(bytes) = img.to_png_bytes() else {
+                    continue;
+                };
+                if is_uniform_png_bytes(&bytes) {
+                    continue;
+                }
+                bytes
+            }
         };
         if bytes.len() > 4 * 1024 * 1024 || bytes.len() > *remaining {
             continue;
         }
         *remaining -= bytes.len();
-        images.push(Image {
+        page_images.push(Image {
             page: index as u32 + 1,
             bbox,
-            caption: caption.clone(),
+            caption: None,
             digest: super::artifacts::hash(&bytes),
             encoded: STANDARD.encode(&bytes),
         });
+    }
+    if page_images.len() == 1
+        && let Some(cap) = single_caption
+    {
+        page_images[0].caption = Some(cap);
+    }
+    images.extend(page_images);
+}
+
+#[cfg(test)]
+mod image_filter_tests {
+    use super::*;
+
+    fn pdf_from_objects(objects: &[String]) -> PdfDocument {
+        let size = objects.len() + 1;
+        let mut bytes = Vec::from(b"%PDF-1.7\n".as_slice());
+        let mut xref = format!("xref\n0 {size}\n0000000000 65535 f \n");
+        for (i, obj) in objects.iter().enumerate() {
+            xref.push_str(&format!("{:010} 00000 n \n", bytes.len()));
+            bytes.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+            bytes.extend_from_slice(obj.as_bytes());
+            bytes.extend_from_slice(b"\nendobj\n");
+        }
+        let xref_offset = bytes.len();
+        bytes.extend_from_slice(
+            format!("{xref}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n")
+                .as_bytes(),
+        );
+        PdfDocument::from_bytes(bytes).unwrap()
+    }
+
+    fn pdf_image_stream(
+        width: usize,
+        height: usize,
+        color_space: &str,
+        extra_dict: &str,
+        pixels: &[u8],
+    ) -> String {
+        use std::io::Write;
+        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder.write_all(pixels).unwrap();
+        let compressed = encoder.finish().unwrap();
+        // Hex-encode with /ASCIIHexDecode so object streams stay pure UTF-8.
+        let mut hex = String::with_capacity(compressed.len() * 2 + 1);
+        for b in compressed {
+            use std::fmt::Write as _;
+            write!(&mut hex, "{b:02X}").unwrap();
+        }
+        hex.push('>');
+        format!(
+            "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace {color_space} /BitsPerComponent 8 /Filter [/ASCIIHexDecode /FlateDecode]{extra_dict} /Length {} >>\nstream\n{hex}\nendstream",
+            hex.len()
+        )
+    }
+
+    fn patterned_rgb(width: usize, height: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                let r = ((x * 255) / width) as u8;
+                let g = ((y * 255) / height) as u8;
+                let b = (((x + y) % 256) ^ (x % 64)) as u8;
+                out.extend_from_slice(&[r, g, b]);
+            }
+        }
+        out
+    }
+
+    fn patterned_gray(width: usize, height: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(width * height);
+        for y in 0..height {
+            for x in 0..width {
+                let v = if ((x / 8) + (y / 8)) % 2 == 0 {
+                    20u8
+                } else {
+                    235u8
+                };
+                out.push(v);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn uniform_solid_fill_with_antialiased_border_is_filtered() {
+        let (w, h) = (200usize, 160usize);
+        let mut pixels = Vec::with_capacity(w * h * 3);
+        for y in 0..h {
+            for x in 0..w {
+                if x < 2 || x >= w - 2 || y < 2 || y >= h - 2 {
+                    pixels.extend_from_slice(&[255, 255, 255]);
+                } else {
+                    let jitter = ((x * 7 + y * 13) % 9) as i16 - 4;
+                    pixels.push((90 + jitter) as u8);
+                    pixels.push((79 + jitter) as u8);
+                    pixels.push((47 + jitter) as u8);
+                }
+            }
+        }
+        assert!(is_uniform_decorative_fill(w as u32, h as u32, 3, &pixels));
+    }
+
+    #[test]
+    fn line_chart_on_white_background_is_preserved() {
+        let (w, h) = (200usize, 160usize);
+        let mut pixels = vec![255u8; w * h * 3];
+        for x in 20..180 {
+            let y = 30 + ((x * 90) / 160);
+            let offset = (y * w + x) * 3;
+            pixels[offset] = 20;
+            pixels[offset + 1] = 20;
+            pixels[offset + 2] = 20;
+        }
+        assert!(!is_uniform_decorative_fill(w as u32, h as u32, 3, &pixels));
+    }
+
+    #[test]
+    fn referenced_smask_handle_is_skipped_while_standalone_gray_figure_is_kept() {
+        let (w, h) = (120usize, 80usize);
+        let content = "q 120 0 0 80 50 500 cm /Im0 Do Q q 120 0 0 80 220 500 cm /Im1 Do Q";
+        let doc = pdf_from_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 5 0 R /Im1 7 0 R >> >> /Contents 4 0 R >>".into(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            pdf_image_stream(w, h, "/DeviceRGB", " /SMask 6 0 R", &patterned_rgb(w, h)),
+            pdf_image_stream(w, h, "/DeviceGray", "", &patterned_gray(w, h)),
+            pdf_image_stream(w, h, "/DeviceGray", "", &patterned_gray(w, h)),
+        ]);
+        let mut extracted = Vec::new();
+        let mut budget = 16 * 1024 * 1024;
+        extract_images(&doc, 0, "Page with two figures", &mut extracted, &mut budget);
+        assert_eq!(extracted.len(), 2);
+        assert!(same_bbox(extracted[0].bbox, [50.0, 500.0, 170.0, 580.0]));
+        assert!(same_bbox(extracted[1].bbox, [220.0, 500.0, 340.0, 580.0]));
+    }
+
+    #[test]
+    fn single_figure_with_smask_retains_page_caption() {
+        let (w, h) = (120usize, 80usize);
+        let content = "q 120 0 0 80 50 500 cm /Im0 Do Q";
+        let doc = pdf_from_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>".into(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            pdf_image_stream(w, h, "/DeviceRGB", " /SMask 6 0 R", &patterned_rgb(w, h)),
+            pdf_image_stream(w, h, "/DeviceGray", "", &patterned_gray(w, h)),
+        ]);
+        let mut extracted = Vec::new();
+        let mut budget = 16 * 1024 * 1024;
+        extract_images(
+            &doc,
+            0,
+            "Figure 1: Real chart with soft mask",
+            &mut extracted,
+            &mut budget,
+        );
+        assert_eq!(extracted.len(), 1);
+        assert_eq!(
+            extracted[0].caption.as_deref(),
+            Some("Figure 1: Real chart with soft mask")
+        );
     }
 }
 

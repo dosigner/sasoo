@@ -39,7 +39,7 @@ export function ReadingCodeBlock({ children, ...props }: ComponentPropsWithoutRe
         <span className="reading-code-language">{language}</span>
         <button
           type="button"
-          className="reading-code-copy"
+          className={`reading-code-copy ${copyState === 'copied' ? 'motion-success' : ''}`}
           aria-label={COPY_LABELS.idle}
           aria-busy={copyState === 'copying'}
           disabled={copyState === 'copying'}

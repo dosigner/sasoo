@@ -41,4 +41,19 @@ describe('normalizeMathDelimiters', () => {
   it('handles multiline display math', () => {
     expect(normalizeMathDelimiters('\\[\na+b\n\\]')).toBe('$$\na+b\n$$');
   });
+
+  it('wraps bare vector-space and interval expressions conservatively without touching delimited math or code', () => {
+    expect(normalizeMathDelimiters("출력은 a' ∈ R^{T×d}이다.")).toBe(
+      "출력은 $a' \\in \\mathbb{R}^{T \\times d}$이다.",
+    );
+    expect(normalizeMathDelimiters('조건은 q ∈ [0, 1]로 설정한다.')).toBe(
+      '조건은 $q \\in [0, 1]$로 설정한다.',
+    );
+    expect(normalizeMathDelimiters('공간 R^{T×d}와 `R^{T×d}`')).toBe(
+      '공간 $\\mathbb{R}^{T \\times d}$와 `R^{T×d}`',
+    );
+    expect(normalizeMathDelimiters("$a' ∈ R^{T \\times d}$ 그리고 `q ∈ [0, 1]`")).toBe(
+      "$a' ∈ R^{T \\times d}$ 그리고 `q ∈ [0, 1]`",
+    );
+  });
 });

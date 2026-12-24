@@ -1,35 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
-import * as pdfjsViewer from 'pdfjs-dist/web/pdf_viewer.mjs';
-import 'pdfjs-dist/web/pdf_viewer.css';
-import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  PDFViewer,
+  PdfAnnotationBorderStyle,
+  PdfAnnotationSubtype,
+  ZoomMode,
+  type AnnotationPlugin,
+  type DocumentManagerPlugin,
+  type EmbedPdfContainer,
+  type PDFViewerConfig,
+  type PDFViewerRef,
+  type PluginRegistry,
+  type ScrollPlugin,
+  type SearchPlugin,
+  type SelectionPlugin,
+  type UIPlugin,
+  type ViewportPlugin,
+} from '@embedpdf/react-pdf-viewer';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
+import { useResolvedTheme } from '@/hooks/useLongWaitBeam';
 import { type PdfNavigationRequest } from '@/lib/api';
-import { bboxToPercentRect } from '@/lib/pdfHighlight';
+import {
+  SASOO_EMBEDPDF_THEME,
+  SASOO_KOREAN_LOCALE,
+  evidenceBboxToEmbedPdfRect,
+} from '@/lib/embedPdfConfig';
 import { normalizeSelectionText } from '@/lib/selectionExplain';
 import { S } from '@/lib/strings';
-
-const {
-  EventBus,
-  FindState,
-  PDFFindController,
-  PDFLinkService,
-  PDFViewer,
-} = pdfjsViewer as typeof pdfjsViewer & {
-  EventBus: new () => any;
-  FindState: {
-    FOUND: number;
-    NOT_FOUND: number;
-    WRAPPED: number;
-    PENDING: number;
-  };
-  PDFFindController: new (options: { eventBus: any; linkService: any }) => any;
-  PDFLinkService: new (options?: { eventBus: any }) => any;
-  PDFViewer: new (options: any) => any;
-};
-
-GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 /** 외부(읽기 안내 등)에서 본문 검색을 시키는 요청. page가 있으면 그 페이지부터 찾는다. */
 export interface PdfSearchRequest {
@@ -38,7 +35,7 @@ export interface PdfSearchRequest {
   requestId: string;
 }
 
-/** 드래그(또는 키보드)로 고른 텍스트 선택 한 건. */
+/** 드래그(또는 더블클릭)로 고른 텍스트 선택 한 건. */
 export interface PdfTextSelection {
   text: string;
   page: number;
@@ -56,57 +53,36 @@ interface PdfViewerProps {
   onTextSelected?: (selection: PdfTextSelection | null) => void;
 }
 
-type ViewerInstances = {
-  eventBus: any;
-  findController: any;
-  linkService: any;
-  pdfViewer: any;
-};
+interface ActiveEvidenceAnno {
+  docId: string;
+  pageIndex: number;
+  id: string;
+}
 
-type MatchCountState = {
-  current: number;
-  total: number;
-};
+const DISABLED_CATEGORIES = [
+  'document-open',
+  'document-close',
+  'document-protect',
+  'redaction',
+  'mode-redact',
+  'form',
+  'mode-form',
+];
 
-type ZoomAnchor = {
-  clientX: number;
-  clientY: number;
-  pageNumber: number | null;
-  pageXRatio: number;
-  pageYRatio: number;
-  contentX: number;
-  contentY: number;
-  offsetX: number;
-  offsetY: number;
-};
-
-const MIN_ZOOM_SCALE = 0.5;
-const MAX_ZOOM_SCALE = 4;
-const WHEEL_ZOOM_DELTA_LIMIT = 48;
-const WHEEL_ZOOM_SENSITIVITY = 0.004;
-const TRACKPAD_WHEEL_ZOOM_SENSITIVITY = 0.0053;
-const TRACKPAD_WHEEL_ZOOM_CURVE = 1.06;
-const TRACKPAD_PIXEL_DELTA_THRESHOLD = 24;
+const UI_FONT_FAMILY =
+  "'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
 
 function clampPage(page: number, totalPages: number): number {
   if (!Number.isFinite(page)) return 1;
-  return Math.min(Math.max(page, 1), Math.max(totalPages, 1));
+  return Math.min(Math.max(Math.round(page), 1), Math.max(totalPages, 1));
 }
 
-function getSearchStatusLabel(state: number | null, total: number): string {
-  if (state === FindState.PENDING) {
-    return '검색 중';
+function resolveAbsoluteUrl(url: string): string {
+  try {
+    return new URL(url, document.baseURI).href;
+  } catch {
+    return url;
   }
-  if (state === FindState.NOT_FOUND) {
-    return '일치 없음';
-  }
-  if (state === FindState.WRAPPED && total > 0) {
-    return '문서 처음부터 다시 찾음';
-  }
-  if (total > 0) {
-    return '검색 결과';
-  }
-  return '본문 검색';
 }
 
 export default function PdfViewer({
@@ -117,799 +93,417 @@ export default function PdfViewer({
   onPageChange,
   onTextSelected,
 }: PdfViewerProps) {
+  const resolvedTheme = useResolvedTheme();
   const rootRef = useRef<HTMLDivElement>(null);
-  const viewerContainerRef = useRef<HTMLDivElement>(null);
-  const viewerRef = useRef<HTMLDivElement>(null);
-  const pageInputRef = useRef<HTMLInputElement>(null);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const zoomFrameRef = useRef<number | null>(null);
-  const instancesRef = useRef<ViewerInstances | null>(null);
-  const documentRef = useRef<PDFDocumentProxy | null>(null);
-  const pendingPageRef = useRef(1);
-  const committedSearchRef = useRef('');
-  const dispatchFindRef = useRef<(
-    type?: '' | 'again',
-    findPrevious?: boolean,
-    queryOverride?: string,
-  ) => void>(() => {});
-  const onTextSelectedRef = useRef(onTextSelected);
-  // 마지막으로 부모에 null을 보냈는지 추적해, 선택이 계속 비어 있는 동안 null을
-  // 반복 발화하지 않는다. 초기값은 true(아직 아무것도 선택되지 않은 상태와 동치).
+  const viewerRef = useRef<PDFViewerRef>(null);
+  const containerRef = useRef<EmbedPdfContainer | null>(null);
+  const registryRef = useRef<PluginRegistry | null>(null);
+  const activeDocIdRef = useRef<string | null>(null);
+  const layoutReadyRef = useRef(false);
+  const evidenceAnnoRef = useRef<ActiveEvidenceAnno | null>(null);
   const firedNullRef = useRef(true);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageInput, setPageInput] = useState('1');
-  const [totalPages, setTotalPages] = useState(0);
-  const [scalePercent, setScalePercent] = useState(100);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchState, setSearchState] = useState<number | null>(null);
-  const [matchCount, setMatchCount] = useState<MatchCountState>({ current: 0, total: 0 });
+  const selectionSeqRef = useRef(0);
+  const pendingNavRef = useRef<PdfNavigationRequest | null>(null);
+  const pendingSearchRef = useRef<PdfSearchRequest | null>(null);
+  const onPageChangeRef = useRef(onPageChange);
+  const onTextSelectedRef = useRef(onTextSelected);
+  const unsubscribersRef = useRef<Array<() => void>>([]);
 
-  // 매 렌더 최신 콜백을 가리키게 해서, 아래 선택 감지 effect를 마운트당 한 번만 붙인다.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [viewerReady, setViewerReady] = useState(false);
+
+  onPageChangeRef.current = onPageChange;
   onTextSelectedRef.current = onTextSelected;
 
-  const createZoomAnchor = useCallback(
-    (anchorClientPoint: { clientX: number; clientY: number }): ZoomAnchor | undefined => {
-      const container = viewerContainerRef.current;
-      const viewer = viewerRef.current;
-      if (!container || !viewer) return undefined;
+  const initialThemeRef = useRef(resolvedTheme);
 
-      const rect = container.getBoundingClientRect();
-      const offsetX = anchorClientPoint.clientX - rect.left;
-      const offsetY = anchorClientPoint.clientY - rect.top;
-      const anchor: ZoomAnchor = {
-        clientX: anchorClientPoint.clientX,
-        clientY: anchorClientPoint.clientY,
-        pageNumber: null,
-        pageXRatio: 0.5,
-        pageYRatio: 0.5,
-        contentX: container.scrollLeft + offsetX,
-        contentY: container.scrollTop + offsetY,
-        offsetX,
-        offsetY,
-      };
+  const config = useMemo<PDFViewerConfig>(() => {
+    const absPdfUrl = resolveAbsoluteUrl(pdfUrl);
+    const absWasmUrl = resolveAbsoluteUrl(`${import.meta.env.BASE_URL}embedpdf/pdfium.wasm`);
+    const isFileProtocol = typeof window !== 'undefined' && window.location.protocol === 'file:';
 
-      const target = container.ownerDocument.elementFromPoint(
-        anchorClientPoint.clientX,
-        anchorClientPoint.clientY,
-      ) as HTMLElement | null;
-      const pageElement = target?.closest('.page') as HTMLElement | null;
-      if (!pageElement || !viewer.contains(pageElement)) {
-        return anchor;
-      }
-
-      const pageNumber = Number.parseInt(pageElement.dataset.pageNumber ?? '', 10);
-      if (!Number.isFinite(pageNumber)) {
-        return anchor;
-      }
-
-      const pageRect = pageElement.getBoundingClientRect();
-      anchor.pageNumber = pageNumber;
-      anchor.pageXRatio = Math.min(
-        1,
-        Math.max(0, (anchorClientPoint.clientX - pageRect.left) / Math.max(pageRect.width, 1)),
-      );
-      anchor.pageYRatio = Math.min(
-        1,
-        Math.max(0, (anchorClientPoint.clientY - pageRect.top) / Math.max(pageRect.height, 1)),
-      );
-      return anchor;
-    },
-    [],
-  );
-
-  const scheduleAnchoredScroll = useCallback(
-    (previousScale: number, nextScale: number, anchor: ZoomAnchor) => {
-      const container = viewerContainerRef.current;
-      const viewer = viewerRef.current;
-      if (!container) return;
-      if (zoomFrameRef.current !== null) {
-        cancelAnimationFrame(zoomFrameRef.current);
-      }
-
-      zoomFrameRef.current = requestAnimationFrame(() => {
-        zoomFrameRef.current = null;
-
-        if (anchor.pageNumber && viewer) {
-          const pageElement = viewer.querySelector<HTMLElement>(
-            `.page[data-page-number="${anchor.pageNumber}"]`,
-          );
-          if (pageElement) {
-            const pageRect = pageElement.getBoundingClientRect();
-            const targetClientX = pageRect.left + pageRect.width * anchor.pageXRatio;
-            const targetClientY = pageRect.top + pageRect.height * anchor.pageYRatio;
-            container.scrollLeft += targetClientX - anchor.clientX;
-            container.scrollTop += targetClientY - anchor.clientY;
-            return;
-          }
-        }
-
-        const ratio = nextScale / previousScale;
-        container.scrollLeft = anchor.contentX * ratio - anchor.offsetX;
-        container.scrollTop = anchor.contentY * ratio - anchor.offsetY;
-      });
-    },
-    [],
-  );
-
-  const applyZoom = useCallback(
-    (
-      nextScale: number,
-      anchorClientPoint?: {
-        clientX: number;
-        clientY: number;
+    return {
+      src: absPdfUrl,
+      wasmUrl: absWasmUrl,
+      // file:// 프로토콜(Electron 배포 번들)에서는 blob 워커가 file:// WASM fetch를 차단하므로
+      // 메인 스레드 direct-engine을 사용하고, http:// 개발/웹 환경에서는 Web Worker를 쓴다.
+      worker: !isFileProtocol,
+      // 오프라인 데스크톱 앱이므로 외부 CDN(Google Fonts / jsDelivr) 폰트 요청을 막는다.
+      fontFallback: null,
+      fonts: {
+        ui: {
+          family: UI_FONT_FAMILY,
+          stylesheetUrl: null,
+        },
+        signature: null,
       },
-    ) => {
-      const instances = instancesRef.current;
-      const container = viewerContainerRef.current;
-      if (!instances || !container) return;
+      tabBar: 'never',
+      disabledCategories: DISABLED_CATEGORIES,
+      theme: {
+        ...SASOO_EMBEDPDF_THEME,
+        preference: initialThemeRef.current,
+      },
+      i18n: {
+        defaultLocale: 'ko',
+        locales: [SASOO_KOREAN_LOCALE],
+      },
+      zoom: {
+        defaultZoomLevel: ZoomMode.FitWidth,
+      },
+      annotations: {
+        autoCommit: true,
+      },
+      // 오프라인 CSP 준수: 기본 원격 jsDelivr 스탬프 매니페스트 요청을 비활성화한다.
+      stamp: {
+        manifests: [],
+      },
+      export: {
+        defaultFileName: title ? `${title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.pdf` : 'paper.pdf',
+      },
+    };
+  }, [pdfUrl, title]);
 
-      const currentScale = Number(instances.pdfViewer.currentScale) || 1;
-      const clampedScale = Math.min(
-        MAX_ZOOM_SCALE,
-        Math.max(MIN_ZOOM_SCALE, Math.round(nextScale * 100) / 100),
-      );
+  // Sasoo 라이트/다크 테마 전환을 EmbedPDF Shadow DOM에 실시간 반영한다.
+  useEffect(() => {
+    containerRef.current?.setTheme({
+      ...SASOO_EMBEDPDF_THEME,
+      preference: resolvedTheme,
+    });
+  }, [resolvedTheme]);
 
-      if (Math.abs(clampedScale - currentScale) < 0.005) {
+  const clearEvidenceAnnotation = useCallback(() => {
+    const prev = evidenceAnnoRef.current;
+    evidenceAnnoRef.current = null;
+    if (!prev) return;
+    const registry = registryRef.current;
+    if (!registry) return;
+    const annotation = registry.getPlugin<AnnotationPlugin>('annotation')?.provides();
+    annotation?.forDocument(prev.docId).purgeAnnotation(prev.pageIndex, prev.id);
+  }, []);
+
+  const emitNullSelection = useCallback(() => {
+    selectionSeqRef.current += 1;
+    if (firedNullRef.current) return;
+    firedNullRef.current = true;
+    onTextSelectedRef.current?.(null);
+  }, []);
+
+  const computeSelectionScreenRect = useCallback(
+    (docId: string, pageIndex: number): DOMRect => {
+      const fallbackRect = rootRef.current?.getBoundingClientRect() ?? new DOMRect(0, 0, 0, 0);
+      const registry = registryRef.current;
+      if (!registry) return fallbackRect;
+
+      const selectionCap = registry.getPlugin<SelectionPlugin>('selection')?.provides();
+      const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
+      const viewportCap = registry.getPlugin<ViewportPlugin>('viewport')?.provides();
+      if (!selectionCap || !scrollCap || !viewportCap) return fallbackRect;
+
+      const bounding = selectionCap.forDocument(docId).getBoundingRectForPage(pageIndex);
+      if (!bounding) return fallbackRect;
+
+      const pos = scrollCap.forDocument(docId).getRectPositionForPage(pageIndex, bounding);
+      if (!pos) return fallbackRect;
+
+      const metrics = viewportCap.forDocument(docId).getMetrics();
+      const left = fallbackRect.left + (pos.origin.x - metrics.scrollLeft);
+      const top = fallbackRect.top + (pos.origin.y - metrics.scrollTop) + 44;
+      return new DOMRect(left, top, pos.size.width, pos.size.height);
+    },
+    [],
+  );
+
+  const emitCurrentSelection = useCallback(
+    (docId: string) => {
+      const callback = onTextSelectedRef.current;
+      const registry = registryRef.current;
+      if (!callback || !registry) return;
+
+      const selectionCap = registry.getPlugin<SelectionPlugin>('selection')?.provides();
+      if (!selectionCap) return;
+      const scope = selectionCap.forDocument(docId);
+      const state = scope.getState();
+      const range = state.selection;
+      if (!range) {
+        emitNullSelection();
         return;
       }
 
-      const anchor = anchorClientPoint ? createZoomAnchor(anchorClientPoint) : undefined;
-
-      instances.pdfViewer.currentScale = clampedScale;
-
-      if (anchor) {
-        scheduleAnchoredScroll(currentScale, clampedScale, anchor);
-      }
+      const seq = ++selectionSeqRef.current;
+      void scope
+        .getSelectedText()
+        .toPromise()
+        .then((lines) => {
+          if (selectionSeqRef.current !== seq) return;
+          const rawText = lines.join('\n');
+          const text = normalizeSelectionText(rawText);
+          if (!text) {
+            emitNullSelection();
+            return;
+          }
+          const pageA = range.start.page + 1;
+          const pageB = range.end.page + 1;
+          const page = Math.min(pageA, pageB);
+          const endPage = Math.max(pageA, pageB);
+          const rect = computeSelectionScreenRect(docId, Math.min(range.start.page, range.end.page));
+          firedNullRef.current = false;
+          callback({ text, rawText, page, endPage, rect });
+        })
+        .catch(() => {
+          // 선택 해제 직후 경쟁 호출은 조용히 무시한다.
+        });
     },
-    [createZoomAnchor, scheduleAnchoredScroll],
+    [computeSelectionScreenRect, emitNullSelection],
   );
 
-  const zoomAroundViewportCenter = useCallback(
-    (scaleFactor: number) => {
-      const container = viewerContainerRef.current;
-      const instances = instancesRef.current;
-      if (!container || !instances) return;
-      const rect = container.getBoundingClientRect();
-      applyZoom(
-        Number(instances.pdfViewer.currentScale || 1) * scaleFactor,
-        {
-          clientX: rect.left + rect.width / 2,
-          clientY: rect.top + rect.height / 2,
-        },
-      );
+  const applyNavigation = useCallback(
+    (req: PdfNavigationRequest) => {
+      const registry = registryRef.current;
+      const docId = activeDocIdRef.current;
+      if (!registry || !docId || !layoutReadyRef.current) {
+        pendingNavRef.current = req;
+        return;
+      }
+
+      const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
+      const docManager = registry.getPlugin<DocumentManagerPlugin>('document-manager')?.provides();
+      const annotationCap = registry.getPlugin<AnnotationPlugin>('annotation')?.provides();
+      if (!scrollCap) return;
+
+      const scrollScope = scrollCap.forDocument(docId);
+      const totalPages = scrollScope.getTotalPages();
+      const nextPage = clampPage(req.page, totalPages);
+      const pageIndex = nextPage - 1;
+
+      clearEvidenceAnnotation();
+
+      const doc = docManager?.getDocument(docId);
+      const pageObj = doc?.pages?.[pageIndex];
+      const highlightRect =
+        req.highlight?.bbox && pageObj
+          ? evidenceBboxToEmbedPdfRect(req.highlight.bbox, pageObj.size.width, pageObj.size.height)
+          : null;
+
+      scrollScope.scrollToPage({
+        pageNumber: nextPage,
+        ...(highlightRect
+          ? {
+              pageCoordinates: { x: highlightRect.origin.x, y: highlightRect.origin.y },
+              alignY: 25,
+            }
+          : {}),
+        behavior: 'smooth',
+      });
+
+      if (highlightRect && annotationCap) {
+        const evidenceId = `sasoo-evidence-${req.requestId}`;
+        annotationCap.forDocument(docId).createAnnotation(pageIndex, {
+          id: evidenceId,
+          type: PdfAnnotationSubtype.SQUARE,
+          pageIndex,
+          rect: highlightRect,
+          color: '#FACC15',
+          opacity: 0.28,
+          strokeColor: '#EAB308',
+          strokeWidth: 1.5,
+          strokeStyle: PdfAnnotationBorderStyle.SOLID,
+          flags: ['locked', 'readOnly'],
+        });
+        evidenceAnnoRef.current = { docId, pageIndex, id: evidenceId };
+      }
     },
-    [applyZoom],
+    [clearEvidenceAnnotation],
   );
 
-  useEffect(() => {
-    return () => {
-      if (zoomFrameRef.current !== null) {
-        cancelAnimationFrame(zoomFrameRef.current);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    pendingPageRef.current = 1;
-    committedSearchRef.current = '';
-    setLoading(true);
-    setError(null);
-    setCurrentPage(1);
-    setPageInput('1');
-    setTotalPages(0);
-    setScalePercent(100);
-    setSearchQuery('');
-    setSearchState(null);
-    setMatchCount({ current: 0, total: 0 });
-
-    if (!viewerContainerRef.current || !viewerRef.current) {
+  const applySearch = useCallback((req: PdfSearchRequest) => {
+    const registry = registryRef.current;
+    const docId = activeDocIdRef.current;
+    if (!registry || !docId || !layoutReadyRef.current) {
+      pendingSearchRef.current = req;
       return;
     }
 
-    let cancelled = false;
-    let loadingTask: ReturnType<typeof getDocument> | null = null;
+    const term = req.term.trim();
+    if (!term) return;
 
-    const eventBus = new EventBus();
-    const linkService = new PDFLinkService({ eventBus });
-    const findController = new PDFFindController({ eventBus, linkService });
-    const pdfViewer = new PDFViewer({
-      container: viewerContainerRef.current,
-      viewer: viewerRef.current,
-      eventBus,
-      findController,
-      linkService,
-      removePageBorders: true,
-      // pdfjs v6에서 이 헬퍼가 사라졌다. l10n은 선택 항목이고 넘기지 않으면
-      // PDFViewer가 GenericL10n을 스스로 채운다(this.l10n ||= new GenericL10n()).
-    });
+    const searchCap = registry.getPlugin<SearchPlugin>('search')?.provides();
+    const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
+    const uiCap = registry.getPlugin<UIPlugin>('ui')?.provides();
+    if (!searchCap) return;
 
-    linkService.setViewer(pdfViewer);
-    instancesRef.current = {
-      eventBus,
-      findController,
-      linkService,
-      pdfViewer,
-    };
+    // 검색 결과 목록과 다음/이전 이동을 바로 볼 수 있도록 EmbedPDF 검색 패널을 연다.
+    uiCap?.forDocument(docId).setActiveSidebar('right', 'main', 'search-panel');
 
-    const handlePageChanging = (event: { pageNumber: number }) => {
-      if (cancelled) return;
-      setCurrentPage(event.pageNumber);
-      setPageInput(String(event.pageNumber));
-      onPageChange?.(event.pageNumber);
-    };
+    const scope = searchCap.forDocument(docId);
+    scope.startSearch();
 
-    const handleScaleChanging = (event: { scale: number }) => {
-      if (cancelled) return;
-      setScalePercent(Math.round(event.scale * 100));
-    };
-
-    const handlePagesInit = () => {
-      if (cancelled) return;
-      pdfViewer.currentScaleValue = 'page-width';
-      pdfViewer.currentPageNumber = clampPage(pendingPageRef.current, pdfViewer.pagesCount);
-    };
-
-    const handleFindControlState = (event: { matchesCount?: MatchCountState; state?: number }) => {
-      if (cancelled) return;
-      setSearchState(event.state ?? null);
-      if (event.matchesCount) {
-        setMatchCount(event.matchesCount);
-      }
-    };
-
-    const handleFindMatchesCount = (event: { matchesCount?: MatchCountState }) => {
-      if (cancelled || !event.matchesCount) return;
-      setMatchCount(event.matchesCount);
-    };
-
-    eventBus.on('pagechanging', handlePageChanging);
-    eventBus.on('scalechanging', handleScaleChanging);
-    eventBus.on('pagesinit', handlePagesInit);
-    eventBus.on('updatefindcontrolstate', handleFindControlState);
-    eventBus.on('updatefindmatchescount', handleFindMatchesCount);
-
-    loadingTask = getDocument({
-      url: pdfUrl,
-      wasmUrl: new URL(`${import.meta.env.BASE_URL}pdfjs-wasm/`, document.baseURI).href,
-    });
-
-    loadingTask.promise
-      .then((pdfDocument) => {
-        if (cancelled) {
-          // pdfjs v6부터 destroy()는 PDFDocumentProxy가 아니라 로딩 태스크에 있다.
-          // 아래 cleanup과 같은 호출이며 destroyed 플래그로 멱등하다.
-          void loadingTask?.destroy();
-          return;
-        }
-
-        documentRef.current = pdfDocument;
-        setTotalPages(pdfDocument.numPages);
-        linkService.setDocument(pdfDocument);
-        pdfViewer.setDocument(pdfDocument);
-
-        void pdfViewer.onePageRendered?.then(() => {
-          if (!cancelled) {
-            setLoading(false);
-          }
-        });
-      })
-      .catch((loadError: Error) => {
-        if (cancelled) return;
-        setError(loadError.message || 'PDF 문서를 렌더링하지 못했어요.');
-        setLoading(false);
+    if (typeof req.page === 'number' && scrollCap) {
+      const scrollScope = scrollCap.forDocument(docId);
+      scrollScope.scrollToPage({
+        pageNumber: clampPage(req.page, scrollScope.getTotalPages()),
+        behavior: 'instant',
       });
+    }
 
-    return () => {
-      cancelled = true;
-      if (zoomFrameRef.current !== null) {
-        cancelAnimationFrame(zoomFrameRef.current);
-        zoomFrameRef.current = null;
+    void scope
+      .searchAllPages(term)
+      .toPromise()
+      .then((res) => {
+        if (!res?.results?.length) return;
+        let targetIndex = 0;
+        if (typeof req.page === 'number') {
+          const wantedPageIdx = Math.max(0, req.page - 1);
+          const onOrAfter = res.results.findIndex((item) => item.pageIndex >= wantedPageIdx);
+          if (onOrAfter >= 0) targetIndex = onOrAfter;
+        }
+        scope.goToResult(targetIndex);
+      })
+      .catch(() => {
+        // 검색 도중 문서가 바뀌거나 취소된 경우 조용히 무시한다.
+      });
+  }, []);
+
+  const handleInit = useCallback(
+    (container: EmbedPdfContainer) => {
+      containerRef.current = container;
+      container.setTheme({
+        ...SASOO_EMBEDPDF_THEME,
+        preference: resolvedTheme,
+      });
+    },
+    [resolvedTheme],
+  );
+
+  const handleReady = useCallback(
+    (registry: PluginRegistry) => {
+      // 이전 구독 정리
+      unsubscribersRef.current.forEach((unsub) => unsub());
+      unsubscribersRef.current = [];
+      registryRef.current = registry;
+
+      const docManager = registry.getPlugin<DocumentManagerPlugin>('document-manager')?.provides();
+      const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
+      const selectionCap = registry.getPlugin<SelectionPlugin>('selection')?.provides();
+
+      const existingDocId = docManager?.getActiveDocumentId() ?? null;
+      if (existingDocId) {
+        activeDocIdRef.current = existingDocId;
       }
-      eventBus.off('pagechanging', handlePageChanging);
-      eventBus.off('scalechanging', handleScaleChanging);
-      eventBus.off('pagesinit', handlePagesInit);
-      eventBus.off('updatefindcontrolstate', handleFindControlState);
-      eventBus.off('updatefindmatchescount', handleFindMatchesCount);
-      instancesRef.current = null;
-      pdfViewer.cleanup();
-      linkService.setDocument(null);
-      documentRef.current = null;
-      if (viewerRef.current) {
-        viewerRef.current.textContent = '';
+
+      if (docManager) {
+        unsubscribersRef.current.push(
+          docManager.onDocumentOpened((docState) => {
+            activeDocIdRef.current = docState.id;
+            setLoadError(null);
+          }),
+          docManager.onActiveDocumentChanged((evt) => {
+            activeDocIdRef.current = evt.currentDocumentId;
+          }),
+          docManager.onDocumentError((err) => {
+            setLoadError(err.message || 'PDF 문서를 불러오지 못했어요.');
+          }),
+        );
       }
-      void loadingTask?.destroy();
-    };
-  }, [onPageChange, pdfUrl]);
+
+      if (scrollCap) {
+        unsubscribersRef.current.push(
+          scrollCap.onLayoutReady((evt) => {
+            activeDocIdRef.current = evt.documentId;
+            layoutReadyRef.current = true;
+            setViewerReady(true);
+
+            const queuedNav = pendingNavRef.current;
+            if (queuedNav) {
+              pendingNavRef.current = null;
+              applyNavigation(queuedNav);
+            }
+            const queuedSearch = pendingSearchRef.current;
+            if (queuedSearch) {
+              pendingSearchRef.current = null;
+              applySearch(queuedSearch);
+            }
+          }),
+          scrollCap.onPageChange((evt) => {
+            onPageChangeRef.current?.(evt.pageNumber);
+          }),
+          scrollCap.onScroll(() => {
+            emitNullSelection();
+          }),
+        );
+      }
+
+      if (selectionCap) {
+        unsubscribersRef.current.push(
+          selectionCap.onSelectionChange((evt) => {
+            if (!evt.selection) {
+              emitNullSelection();
+              return;
+            }
+            // 더블클릭 등 드래그가 아닌 즉시 선택은 바로 반영한다.
+            const docState = selectionCap.forDocument(evt.documentId).getState();
+            if (!docState.selecting) {
+              emitCurrentSelection(evt.documentId);
+            }
+          }),
+          selectionCap.onEndSelection((evt) => {
+            emitCurrentSelection(evt.documentId);
+          }),
+        );
+      }
+    },
+    [applyNavigation, applySearch, emitCurrentSelection, emitNullSelection],
+  );
 
   useEffect(() => {
     if (!navigationRequest) return;
-    pendingPageRef.current = navigationRequest.page;
+    applyNavigation(navigationRequest);
+  }, [applyNavigation, navigationRequest]);
 
-    const instances = instancesRef.current;
-    if (!instances || !documentRef.current) return;
-
-    const nextPage = clampPage(navigationRequest.page, instances.pdfViewer.pagesCount);
-    instances.pdfViewer.currentPageNumber = nextPage;
-
-    // Evidence 하이라이트(스트레치). bbox가 없으면 페이지 이동만 한다.
-    const bbox = navigationRequest.highlight?.bbox ?? null;
-    document.querySelectorAll('.sasoo-evidence-highlight').forEach((node) => node.remove());
-    if (!bbox) return;
-
-    const draw = () => {
-      const pageView = instances.pdfViewer.getPageView?.(nextPage - 1);
-      const pageDiv: HTMLElement | undefined = pageView?.div;
-      if (!pageView?.viewport || !pageDiv) return;
-      const rect = bboxToPercentRect(bbox, pageView.viewport);
-      if (!rect) return;
-      document.querySelectorAll('.sasoo-evidence-highlight').forEach((node) => node.remove());
-      const overlay = document.createElement('div');
-      overlay.className = 'sasoo-evidence-highlight';
-      overlay.style.position = 'absolute';
-      overlay.style.left = `${rect.leftPct}%`;
-      overlay.style.top = `${rect.topPct}%`;
-      overlay.style.width = `${rect.widthPct}%`;
-      overlay.style.height = `${rect.heightPct}%`;
-      overlay.style.background = 'rgba(250, 204, 21, 0.32)';
-      overlay.style.outline = '1px solid rgba(250, 204, 21, 0.85)';
-      overlay.style.pointerEvents = 'none';
-      overlay.style.zIndex = '3';
-      if (getComputedStyle(pageDiv).position === 'static') {
-        pageDiv.style.position = 'relative';
-      }
-      pageDiv.appendChild(overlay);
-    };
-
-    // 페이지가 아직 렌더되지 않았을 수 있어 pagerendered를 한 번 기다린다.
-    draw();
-    const onRendered = (event: { pageNumber?: number }) => {
-      if (event?.pageNumber !== nextPage) return;
-      draw();
-    };
-    instances.eventBus.on('pagerendered', onRendered);
-    return () => {
-      instances.eventBus.off('pagerendered', onRendered);
-      document.querySelectorAll('.sasoo-evidence-highlight').forEach((node) => node.remove());
-    };
-  }, [navigationRequest]);
-
-  useEffect(() => {
-    const container = viewerContainerRef.current;
-    const root = rootRef.current;
-    if (!container || !root) return;
-
-    const handleWheel = (event: WheelEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const instances = instancesRef.current;
-      if (!instances) return;
-      event.preventDefault();
-      const deltaMultiplier =
-        event.deltaMode === WheelEvent.DOM_DELTA_LINE
-          ? 16
-          : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-            ? container.clientHeight
-            : 1;
-      const normalizedDelta = event.deltaY * deltaMultiplier;
-      const limitedDelta = Math.max(
-        -WHEEL_ZOOM_DELTA_LIMIT,
-        Math.min(WHEEL_ZOOM_DELTA_LIMIT, normalizedDelta),
-      );
-      const isTrackpadLike =
-        event.deltaMode === WheelEvent.DOM_DELTA_PIXEL &&
-        Math.abs(event.deltaY) <= TRACKPAD_PIXEL_DELTA_THRESHOLD;
-      const curvedDelta = isTrackpadLike
-        ? Math.sign(limitedDelta) * Math.pow(Math.abs(limitedDelta), TRACKPAD_WHEEL_ZOOM_CURVE)
-        : limitedDelta;
-      const scaleFactor = Math.exp(
-        -curvedDelta *
-          (isTrackpadLike ? TRACKPAD_WHEEL_ZOOM_SENSITIVITY : WHEEL_ZOOM_SENSITIVITY),
-      );
-
-      applyZoom(
-        Number(instances.pdfViewer.currentScale || 1) * scaleFactor,
-        { clientX: event.clientX, clientY: event.clientY },
-      );
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey)) return;
-      const instances = instancesRef.current;
-      if (!instances) return;
-      if (document.activeElement === pageInputRef.current || document.activeElement === searchInputRef.current) {
-        return;
-      }
-
-      if (event.key === '=' || event.key === '+') {
-        event.preventDefault();
-        zoomAroundViewportCenter(1.1);
-      } else if (event.key === '-' || event.key === '_') {
-        event.preventDefault();
-        zoomAroundViewportCenter(1 / 1.1);
-      } else if (event.key === '0') {
-        event.preventDefault();
-        instances.pdfViewer.currentScaleValue = 'page-width';
-      } else if (event.key.toLowerCase() === 'f') {
-        event.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
-      }
-    };
-
-    container.addEventListener('wheel', handleWheel, { passive: false });
-    root.addEventListener('keydown', handleKeyDown);
-    return () => {
-      container.removeEventListener('wheel', handleWheel);
-      root.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [applyZoom, zoomAroundViewportCenter]);
-
-  // 읽기 안내의 "이 부분 설명" 팝오버를 위한 선택 감지. 스캔 PDF(텍스트 레이어 없음)는
-  // 애초에 드래그로 고를 문자가 없어 selection 자체가 생기지 않으므로 별도 감지가
-  // 필요 없다 — 텍스트 레이어가 있는 문서에서만 아래 로직이 발화한다.
-  useEffect(() => {
-    const container = viewerContainerRef.current;
-    if (!container) return;
-
-    let debounceTimer: number | null = null;
-
-    const emitNullOnce = () => {
-      if (firedNullRef.current) return;
-      firedNullRef.current = true;
-      onTextSelectedRef.current?.(null);
-    };
-
-    const emit = () => {
-      const callback = onTextSelectedRef.current;
-      if (!callback) return;
-
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
-        emitNullOnce();
-        return;
-      }
-
-      const range = sel.getRangeAt(0);
-      const elementOf = (node: Node) => (node.nodeType === Node.TEXT_NODE ? node.parentElement : node) as Element | null;
-      const startLayer = elementOf(range.startContainer)?.closest('.textLayer');
-      const endLayer = elementOf(range.endContainer)?.closest('.textLayer');
-      if (!startLayer || !endLayer || !container.contains(startLayer) || !container.contains(endLayer)) {
-        emitNullOnce();
-        return;
-      }
-
-      const text = normalizeSelectionText(sel.toString());
-      if (!text) {
-        emitNullOnce();
-        return;
-      }
-
-      const startEl = (
-        range.startContainer.nodeType === Node.TEXT_NODE
-          ? range.startContainer.parentElement
-          : range.startContainer
-      ) as Element | null;
-      const pageEl = startEl?.closest('.page[data-page-number]') as HTMLElement | null;
-      const page = pageEl ? Number.parseInt(pageEl.dataset.pageNumber ?? '', 10) : NaN;
-      const endPageEl = endLayer.closest('.page[data-page-number]') as HTMLElement | null;
-      const endPage = Number.parseInt(endPageEl?.dataset.pageNumber ?? '', 10);
-      if (!Number.isFinite(page) || !Number.isFinite(endPage)) {
-        return;
-      }
-
-      firedNullRef.current = false;
-      callback({ text, rawText: sel.toString(), page, endPage, rect: range.getBoundingClientRect() });
-    };
-
-    const handleMouseUp = () => emit();
-    const handleSelectionChange = () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(emit, 150);
-    };
-    // 스크롤로 선택 영역의 화면 좌표가 바뀌면 팝오버 좌표가 낡아지므로 선택을 닫는다.
-    const handleScroll = () => emitNullOnce();
-
-    container.addEventListener('mouseup', handleMouseUp);
-    container.addEventListener('scroll', handleScroll, { passive: true });
-    document.addEventListener('selectionchange', handleSelectionChange);
-    return () => {
-      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
-      container.removeEventListener('mouseup', handleMouseUp);
-      container.removeEventListener('scroll', handleScroll);
-      document.removeEventListener('selectionchange', handleSelectionChange);
-    };
-  }, []);
-
-  const submitPageInput = () => {
-    const instances = instancesRef.current;
-    if (!instances) return;
-    const nextPage = clampPage(Number.parseInt(pageInput, 10), totalPages);
-    setPageInput(String(nextPage));
-    instances.pdfViewer.currentPageNumber = nextPage;
-  };
-
-  const dispatchFind = (type: '' | 'again' = '', findPrevious = false, queryOverride?: string) => {
-    const instances = instancesRef.current;
-    if (!instances) return;
-
-    const query = (queryOverride ?? (searchQuery.trim() || committedSearchRef.current)).trim();
-    if (!query) {
-      committedSearchRef.current = '';
-      setSearchState(null);
-      setMatchCount({ current: 0, total: 0 });
-      instances.eventBus.dispatch('findbarclose', { source: rootRef.current });
-      return;
-    }
-
-    committedSearchRef.current = query;
-    if (query !== searchQuery) {
-      setSearchQuery(query);
-    }
-
-    instances.eventBus.dispatch('find', {
-      source: rootRef.current,
-      type,
-      query,
-      caseSensitive: false,
-      entireWord: false,
-      findPrevious,
-      highlightAll: true,
-      matchDiacritics: false,
-    });
-  };
-
-  // 아래 검색 요청 effect가 항상 최신 dispatchFind를 부르게 한다(매 렌더 새로 만들어진다).
-  dispatchFindRef.current = dispatchFind;
-
-  // 외부 검색 요청(읽기 안내의 표기 사전). pdf.js의 새 검색은 지금 보이는 페이지부터
-  // 시작하므로, 페이지를 먼저 옮기고 다음 프레임에 find를 쏴야 첫 정의 위치로 간다.
   useEffect(() => {
     if (!searchRequest) return;
-    const instances = instancesRef.current;
-    if (!instances || !documentRef.current) return;
+    applySearch(searchRequest);
+  }, [applySearch, searchRequest]);
 
-    const term = searchRequest.term.trim();
-    if (!term) return;
-
-    if (typeof searchRequest.page === 'number') {
-      const nextPage = clampPage(searchRequest.page, instances.pdfViewer.pagesCount);
-      pendingPageRef.current = nextPage;
-      instances.pdfViewer.currentPageNumber = nextPage;
-    }
-
-    const frame = requestAnimationFrame(() => {
-      dispatchFindRef.current('', false, term);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [searchRequest]);
-
-  const submitSearch = () => {
-    dispatchFind('');
-  };
-
-  const findPreviousMatch = () => {
-    dispatchFind('again', true);
-  };
-
-  const findNextMatch = () => {
-    dispatchFind('again', false);
-  };
-
-  const goToPreviousPage = () => {
-    instancesRef.current?.pdfViewer.previousPage();
-  };
-
-  const goToNextPage = () => {
-    instancesRef.current?.pdfViewer.nextPage();
-  };
-
-  const zoomOut = () => {
-    zoomAroundViewportCenter(1 / 1.1);
-  };
-
-  const zoomIn = () => {
-    zoomAroundViewportCenter(1.1);
-  };
-
-  const fitWidth = () => {
-    if (instancesRef.current?.pdfViewer) {
-      instancesRef.current.pdfViewer.currentScaleValue = 'page-width';
-    }
-  };
-
-  const fitPage = () => {
-    if (instancesRef.current?.pdfViewer) {
-      instancesRef.current.pdfViewer.currentScaleValue = 'page-fit';
-    }
-  };
-
-  const searchStatusLabel = getSearchStatusLabel(searchState, matchCount.total);
+  useEffect(() => {
+    return () => {
+      clearEvidenceAnnotation();
+      unsubscribersRef.current.forEach((unsub) => unsub());
+      unsubscribersRef.current = [];
+      registryRef.current = null;
+      containerRef.current = null;
+      activeDocIdRef.current = null;
+      layoutReadyRef.current = false;
+    };
+  }, [clearEvidenceAnnotation]);
 
   return (
     <div
       ref={rootRef}
-      className="pdf-viewer-shell flex h-full flex-col bg-bg"
+      className="pdf-viewer-shell relative flex h-full w-full flex-col bg-bg"
       aria-label={title || 'PDF viewer'}
+      data-pdf-engine="embedpdf"
+      data-pdf-ready={viewerReady ? 'true' : undefined}
       tabIndex={-1}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/80 bg-surface/92 px-3 py-2">
-        <button
-          type="button"
-          onClick={goToPreviousPage}
-          disabled={currentPage <= 1}
-          className="pdf-toolbar-btn"
-          aria-label="이전 페이지"
-          title="이전 페이지"
-        >
-          <AppIcon name="chevron-left" className="h-4 w-4" />
-        </button>
+      <PDFViewer
+        ref={viewerRef}
+        config={config}
+        onInit={handleInit}
+        onReady={handleReady}
+        className="h-full w-full min-h-0 flex-1"
+        style={{ width: '100%', height: '100%' }}
+      />
 
-        <div className="flex items-center gap-2">
-          <input
-            ref={pageInputRef}
-            type="text"
-            inputMode="numeric"
-            value={pageInput}
-            onChange={(event) => setPageInput(event.target.value.replace(/[^\d]/g, ''))}
-            onBlur={submitPageInput}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                submitPageInput();
-              }
-            }}
-            className="input h-8 w-14 px-2 py-1 text-center text-xs"
-            aria-label="페이지 번호"
-          />
-          <span className="text-xs font-medium text-fg-muted">/ {Math.max(totalPages, 1)}</span>
-        </div>
-
-        <button
-          type="button"
-          onClick={goToNextPage}
-          disabled={currentPage >= totalPages}
-          className="pdf-toolbar-btn"
-          aria-label="다음 페이지"
-          title="다음 페이지"
-        >
-          <AppIcon name="chevron-right" className="h-4 w-4" />
-        </button>
-
-        <div className="h-5 w-px bg-border/80" />
-
-        <button
-          type="button"
-          onClick={zoomOut}
-          className="pdf-toolbar-btn"
-          aria-label="축소"
-          title="축소"
-        >
-          <AppIcon name="minimize" className="h-4 w-4" />
-        </button>
-
-        <span className="min-w-14 text-center text-xs font-medium text-fg-secondary">
-          {scalePercent}%
-        </span>
-
-        <button
-          type="button"
-          onClick={zoomIn}
-          className="pdf-toolbar-btn"
-          aria-label="확대"
-          title="확대"
-        >
-          <AppIcon name="plus" className="h-4 w-4" />
-        </button>
-
-        <button type="button" onClick={fitWidth} className="pdf-toolbar-btn px-3 text-xs">
-          너비 맞춤
-        </button>
-
-        <button type="button" onClick={fitPage} className="pdf-toolbar-btn px-3 text-xs">
-          페이지 맞춤
-        </button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 border-b border-border/80 bg-surface/88 px-3 py-2">
-        <div className="relative min-w-56 flex-1">
-          <AppIcon
-            name="search"
-            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted"
-          />
-          <input
-            ref={searchInputRef}
-            type="text"
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                if (event.shiftKey) {
-                  findPreviousMatch();
-                } else {
-                  submitSearch();
-                }
-              }
-            }}
-            placeholder="본문 검색"
-            className="input h-8 w-full pl-9 pr-3 text-xs"
-            aria-label="PDF 본문 검색"
+      {loadError && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-bg/95 p-6">
+          <ContentState
+            icon={(props) => <AppIcon name="library" {...props} />}
+            title={S.pdf.loadFailed}
+            description={loadError}
+            tone="error"
           />
         </div>
-
-        <button type="button" onClick={submitSearch} className="pdf-toolbar-btn px-3 text-xs">
-          검색
-        </button>
-
-        <button
-          type="button"
-          onClick={findPreviousMatch}
-          disabled={!searchQuery.trim() && !committedSearchRef.current}
-          className="pdf-toolbar-btn"
-          aria-label="이전 검색 결과"
-          title="이전 검색 결과"
-        >
-          <AppIcon name="chevron-left" className="h-4 w-4" />
-        </button>
-
-        <button
-          type="button"
-          onClick={findNextMatch}
-          disabled={!searchQuery.trim() && !committedSearchRef.current}
-          className="pdf-toolbar-btn"
-          aria-label="다음 검색 결과"
-          title="다음 검색 결과"
-        >
-          <AppIcon name="chevron-right" className="h-4 w-4" />
-        </button>
-
-        <div className="min-w-28 text-right text-xs font-medium text-fg-muted">
-          {matchCount.total > 0 ? `${matchCount.current} / ${matchCount.total}` : searchStatusLabel}
-        </div>
-      </div>
-
-      <div className="min-h-0 flex flex-1 overflow-hidden bg-bg">
-        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-          <div ref={viewerContainerRef} className="pdfjs-viewer-container absolute inset-0 h-full overflow-auto">
-            <div ref={viewerRef} className="pdfViewer pdfjs-viewer-pages" />
-          </div>
-
-          {loading && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center p-6">
-              <ContentState
-                icon={(props) => <AppIcon name="library" {...props} />}
-                title={S.pdf.loading}
-                description="문서 뷰어를 준비하고 있어요."
-                loading
-                tone="muted"
-              />
-            </div>
-          )}
-
-          {error && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center p-6">
-              <ContentState
-                icon={(props) => <AppIcon name="library" {...props} />}
-                title={S.pdf.loadFailed}
-                description={error}
-                tone="error"
-              />
-            </div>
-          )}
-        </div>
-
-        <noscript>
-          <div className="flex h-full items-center justify-center p-6">
-            <ContentState
-              icon={(props) => <AppIcon name="library" {...props} />}
-              title={S.pdf.loadFailed}
-              description="JavaScript를 켜면 PDF를 볼 수 있어요."
-              tone="error"
-            />
-          </div>
-        </noscript>
-      </div>
+      )}
     </div>
   );
 }

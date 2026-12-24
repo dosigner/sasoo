@@ -53,6 +53,10 @@ interface UseAnalysisReturn {
   isPolling: boolean;
   /** Error from the last operation */
   error: string | null;
+  /** True only when fetching GET /api/analysis/{id}/status failed with a non-404 error */
+  statusLoadFailed: boolean;
+  /** Returns the error message from the most recent failed startAnalysis() call */
+  getLastStartError: () => string | null;
   /** Start analysis for the given paper */
   startAnalysis: () => Promise<boolean>;
   retryStage: (stage: StageCompletion['stage']) => Promise<boolean>;
@@ -80,6 +84,18 @@ function resultsKey(status: AnalysisStatus): string {
   ]);
 }
 
+function formatStartAnalysisError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 402) {
+      return S.error.analysisApprovalRequired;
+    }
+    if (typeof err.message === 'string' && err.message.trim().length > 0) {
+      return err.message;
+    }
+  }
+  return S.error.startAnalysisFailed;
+}
+
 // ---------------------------------------------------------------------------
 // Hook
 // ---------------------------------------------------------------------------
@@ -96,6 +112,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
   const [isRunning, setIsRunning] = useState(false);
   const [isPolling, setIsPolling] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [statusLoadFailed, setStatusLoadFailed] = useState(false);
 
   // Track which phases we already fetched sub-resources for
   const fetchedPhases = useRef<Set<string>>(new Set());
@@ -106,6 +123,14 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
   const fetchedResultsKey = useRef<string | null>(null);
   const statusRequestRef = useRef(0);
   const analysisSessionRef = useRef(0);
+  const statusRef = useRef<AnalysisStatus | null>(null);
+  const startingSessionRef = useRef<number | null>(null);
+  const startErrorRef = useRef<string | null>(null);
+
+  const applyStatus = useCallback((next: AnalysisStatus | null) => {
+    statusRef.current = next;
+    setStatus(next);
+  }, []);
 
   const clearPolling = useCallback(() => {
     if (pollingRef.current) {
@@ -126,7 +151,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
   }, []);
 
   const clearAnalysisState = useCallback(() => {
-    setStatus(null);
+    applyStatus(null);
     setResults(null);
     setFigures(null);
     setTables(null);
@@ -137,13 +162,15 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     setIsRunning(false);
     setIsPolling(false);
     setError(null);
+    setStatusLoadFailed(false);
+    startErrorRef.current = null;
     fetchedPhases.current.clear();
     fetchedResultsKey.current = null;
     statusRequestRef.current += 1;
     resourceLoadRef.current = null;
     clearPolling();
     clearVisualRetry();
-  }, [clearPolling, clearVisualRetry]);
+  }, [applyStatus, clearPolling, clearVisualRetry]);
 
   const beginNewSession = useCallback(() => {
     const sessionId = analysisSessionRef.current + 1;
@@ -380,7 +407,9 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       const s = await getAnalysisStatus(activePaperId);
       if (!isSessionActive(activeSessionId) || requestId !== statusRequestRef.current) return;
 
-      setStatus(s);
+      applyStatus(s);
+      setStatusLoadFailed(false);
+      startErrorRef.current = null;
       const running = analysisIsActive(s);
       setIsRunning(running);
 
@@ -410,12 +439,14 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       if (!isSessionActive(activeSessionId) || requestId !== statusRequestRef.current) return;
       if (err instanceof ApiError && err.status === 404) {
         // No analysis exists yet, that's fine
+        setStatusLoadFailed(false);
         return;
       }
       if (err instanceof Error) console.warn('[analysis] status error:', err.message);
+      setStatusLoadFailed(true);
       setError(S.error.getStatusFailed);
     }
-  }, [paperId, clearPolling, fetchPhaseResources, isSessionActive]);
+  }, [paperId, applyStatus, clearPolling, fetchPhaseResources, isSessionActive]);
 
   // Start polling
   const startPolling = useCallback(
@@ -436,27 +467,42 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
 
   const startAnalysis = useCallback(async (): Promise<boolean> => {
     if (!paperId) return false;
-    if (status?.runtime_state !== undefined && (analysisIsActive(status) || analysisNeedsReconciliation(status))) return false;
-    const sessionId = beginNewSession();
-    if (!isSessionActive(sessionId)) return false;
+    const currentStatus = statusRef.current;
+    if (currentStatus?.runtime_state !== undefined && (analysisIsActive(currentStatus) || analysisNeedsReconciliation(currentStatus))) return false;
+    const startSessionId = analysisSessionRef.current;
+    if (startingSessionRef.current === startSessionId) return false;
+    startingSessionRef.current = startSessionId;
+    startErrorRef.current = null;
+    setError(null);
     setIsRunning(true);
 
     try {
       await apiRunAnalysis(paperId);
+      if (!isSessionActive(startSessionId)) return true;
+      const sessionId = beginNewSession();
       if (!isSessionActive(sessionId)) return true;
+      setIsRunning(true);
       // Don't set the /run response as status (it's not an AnalysisStatus).
       // Instead, poll immediately to get the real status.
       startPolling(paperId, sessionId, POLL_INTERVAL_ACTIVE);
       await pollStatus(paperId, sessionId);
       return true;
     } catch (err) {
-      if (!isSessionActive(sessionId)) return false;
-      setIsRunning(false);
+      if (!isSessionActive(startSessionId)) return false;
+      setIsRunning(statusRef.current ? analysisIsActive(statusRef.current) : false);
       if (err instanceof Error) console.warn('[analysis] start error:', err.message);
-      setError(S.error.startAnalysisFailed);
+      const message = formatStartAnalysisError(err);
+      startErrorRef.current = message;
+      setError(message);
       return false;
+    } finally {
+      if (startingSessionRef.current === startSessionId) {
+        startingSessionRef.current = null;
+      }
     }
-  }, [paperId, status, beginNewSession, isSessionActive, pollStatus, startPolling]);
+  }, [paperId, beginNewSession, isSessionActive, pollStatus, startPolling]);
+
+  const getLastStartError = useCallback(() => startErrorRef.current, []);
 
   const retryStage = useCallback(async (stage: StageCompletion['stage']) => {
     if (!paperId || !status?.runtime_state || !status.execution_id || status.retryable_stage !== stage
@@ -526,7 +572,8 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       try {
         const s = await getAnalysisStatus(targetPaperId);
         if (cancelled || !isSessionActive(sessionId)) return;
-        setStatus(s);
+        applyStatus(s);
+        setStatusLoadFailed(false);
         setIsRunning(analysisIsActive(s));
         if (s.runtime_state === undefined || s.saved_visuals_supported) await fetchExistingVisualAssets(targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;
@@ -547,9 +594,11 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         if (cancelled || !isSessionActive(sessionId)) return;
         if (err instanceof ApiError && err.status === 404) {
           // No analysis yet -- normal state
+          setStatusLoadFailed(false);
           return;
         }
         if (err instanceof Error) console.warn('[analysis] load error:', err.message);
+        setStatusLoadFailed(true);
         setError(S.error.loadAnalysisFailed);
       }
     }
@@ -564,7 +613,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         resourceLoadRef.current = null;
       }
     };
-  }, [paperId, beginNewSession, clearPolling, clearVisualRetry, fetchExistingVisualAssets, fetchPhaseResources, isSessionActive, startPolling]);
+  }, [paperId, applyStatus, beginNewSession, clearPolling, clearVisualRetry, fetchExistingVisualAssets, fetchPhaseResources, isSessionActive, startPolling]);
 
   return {
     status: getSummaryDisplayStatus(status, results?.deep_dive ?? null),
@@ -578,6 +627,8 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
     isRunning,
     isPolling,
     error,
+    statusLoadFailed,
+    getLastStartError,
     startAnalysis,
     retryStage,
     refresh,

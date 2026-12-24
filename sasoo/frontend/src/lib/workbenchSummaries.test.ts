@@ -86,6 +86,31 @@ describe('buildWorkbenchStatusSummary — progressRatio', () => {
     expect(summary.nextActionLabel).toContain('단계별 산출물');
   });
 
+  it('reports multiple concurrently running phases without naming only a single phase', () => {
+    const status = makeStatus(['completed', 'running', 'running', 'pending', 'pending'], 'running', 'citation');
+    const summary = buildWorkbenchStatusSummary({
+      status, figures: [], tables: [], recipe: null, visualizations: null,
+    });
+    expect(summary.runStateLabel).toBe('2개 단계 진행 중');
+    expect(summary.displayStatusLabel).toBe('2개 단계 진행 중');
+    expect(summary.currentPhaseLabel).toBe('인용 분석 · 시각 자료');
+    expect(summary.progressRatio).toBeCloseTo(0.2);
+  });
+
+  it('does not report success when completion_checks has missing deliverables even if overall_status is completed', () => {
+    const status = makeStatus(['completed', 'completed', 'completed', 'completed', 'completed'], 'completed', null);
+    status.completion_checks = [
+      { stage: 'screening', label: '스크리닝', status: 'completed', reason: '확인', required: [], result_id: 1 },
+      { stage: 'synthesis', label: '종합', status: 'missing', reason: '산출물 없음', required: [], result_id: null },
+    ];
+    const summary = buildWorkbenchStatusSummary({
+      status, figures: [], tables: [], recipe: null, visualizations: null,
+    });
+    expect(summary.runStateLabel).toBe('부분 완료');
+    expect(summary.displayStatusLabel).toBe('부분 완료');
+    expect(summary.statusTone).toBe('danger');
+  });
+
   it('완료 5/5: progressRatio는 1이다', () => {
     const status = makeStatus(['completed', 'completed', 'completed', 'completed', 'completed'], 'completed', null);
     const summary = buildWorkbenchStatusSummary({
@@ -113,6 +138,7 @@ describe('buildWorkbenchStatusSummary — progressRatio', () => {
     });
     expect(summary.progressRatio).toBe(1);
     expect(summary.completedCount).toBe(4);
+    expect(summary.skippedCount).toBe(1);
   });
 
   it('진행 중 3/5: progressRatio는 0.6이다', () => {

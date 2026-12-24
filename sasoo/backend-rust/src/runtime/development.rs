@@ -79,6 +79,7 @@ pub fn open(
         if let Some(live) = super::live_analysis::prepare(
             &credential_db,
             &approval_root,
+            paper,
             &path,
             &receipt,
             &document,

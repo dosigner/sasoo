@@ -39,7 +39,7 @@ export default function ReportExport({ paperId, supported = true }: { paperId: s
       <button type="button" className="btn-secondary min-h-8 text-sm" disabled={busy || !supported} onClick={() => void exportReport()}>
         {busy ? S.reportExport.exporting : S.reportExport.export}
       </button>
-      <p role="status" className="w-full text-sm text-fg-secondary">{supported ? feedback : 'Unsupported: 이 실행 모드에서는 보고서 내보내기를 지원하지 않아요.'}</p>
+      <p role="status" className="w-full text-sm text-fg-secondary">{supported ? feedback : '현재 실행 환경에서는 보고서 내보내기를 지원하지 않아요.'}</p>
     </div>
   );
 }

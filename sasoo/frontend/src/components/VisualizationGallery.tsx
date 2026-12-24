@@ -323,7 +323,7 @@ export function VisualizationGallery({
                   ? 'bg-accent/10 text-accent'
                   : 'bg-warning/10 text-warning-fg'
               }`}>
-                {item.tool === 'mermaid' ? 'Mermaid' : item.tool === 'html' ? 'HTML' : 'PaperBanana'}
+                {item.tool === 'mermaid' ? '에디토리얼 도식' : item.tool === 'html' ? 'HTML' : 'PaperBanana'}
               </span>
               {actions.canRegenerate(item) && (
                 <button

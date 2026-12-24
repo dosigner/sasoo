@@ -25,11 +25,17 @@ const concept = (id: number): VisualizationItem => ({
 });
 const targets: LightboxTarget[] = [
   { item: concept(1), blockLabel: '방법 흐름' },
-  { item: concept(2), blockLabel: '방법 흐름' },
+  { item: { ...concept(2), tool: 'mermaid' }, blockLabel: '방법 흐름' },
 ];
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
+let resize: () => void;
 function mount(index: number, onClose = vi.fn(), onIndexChange = vi.fn()) {
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resize = callback; }
+    observe() {}
+    disconnect() {}
+  });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -59,6 +65,7 @@ afterEach(() => {
     container.remove();
   }
   document.body.innerHTML = '';
+  vi.unstubAllGlobals();
 });
 
 describe('DiagramLightbox 키보드와 포커스(스펙 §4)', () => {
@@ -91,5 +98,46 @@ describe('DiagramLightbox 키보드와 포커스(스펙 §4)', () => {
 
     keydown(window, 'ArrowRight');
     expect(onIndexChange).toHaveBeenCalledWith(1);
+  });
+
+  it.each([0, 1])('이미지와 Mermaid 확대창의 닫기 버튼이 동작한다 (%i)', (index) => {
+    const { onClose } = mount(index);
+    const close = document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="닫기"]');
+    expect(close).not.toBeNull();
+    act(() => close!.click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('Electron에서는 확대창을 타이틀바 아래에 배치한다', () => {
+    vi.stubGlobal('electronAPI', {});
+    mount(0);
+    expect(document.querySelector('[role="dialog"]')!.parentElement!.className).toContain('top-8');
+  });
+
+  it('긴 다이어그램을 화면에 맞추고 사용자가 확대하면 자동 맞춤을 멈춘다', () => {
+    mount(1);
+    const viewport = document.querySelector<HTMLElement>('.cursor-grab')!;
+    const content = viewport.firstElementChild as HTMLElement;
+    Object.defineProperties(viewport, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+    Object.defineProperties(content, { offsetWidth: { value: 1000 }, offsetHeight: { value: 1200 } });
+    act(() => resize());
+    expect(content.style.transform).toBe('translate(150px, 0px) scale(0.5)');
+    act(() => document.querySelector<HTMLButtonElement>('button[aria-label="확대"]')!.click());
+    act(() => resize());
+    expect(content.style.transform).toContain('scale(0.625)');
+  });
+
+  it('빈 배경 클릭은 닫고 드래그는 닫지 않는다', () => {
+    const { onClose } = mount(0);
+    const viewport = document.querySelector<HTMLElement>('.cursor-grab')!;
+    viewport.setPointerCapture = vi.fn();
+    const pointer = (type: string, x: number) => viewport.dispatchEvent(
+      new MouseEvent(type, { bubbles: true, button: 0, clientX: x }),
+    );
+
+    act(() => { pointer('pointerdown', 10); pointer('pointerup', 10); viewport.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => { pointer('pointerdown', 10); pointer('pointermove', 30); pointer('pointerup', 30); viewport.click(); });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

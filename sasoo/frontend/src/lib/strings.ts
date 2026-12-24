@@ -421,7 +421,7 @@ export const S = {
     noMatchDesc: '조건을 조금 넓히거나 검색어를 다르게 바꾸면 다른 기록을 찾을 수 있어요.',
     noPapersDesc:
       '첫 논문을 추가하면 최근 분석, 설명 수준, 주요 상태가 이 선반에 쌓이기 시작해요.',
-    clearFilters: '필터 초기화',
+    clearFilters: '전체 해제',
     // Delete modal
     deleteTitle: '논문을 삭제할까요?',
     deleteWarning: '한 번 삭제하면 되돌릴 수 없어요.',
@@ -440,7 +440,7 @@ export const S = {
     collectionReady: (n: number) => `분석 완료 ${n}건`,
     toolsTitle: '탐색 도구',
     toolsBody: '지금 보관함에 있는 논문 기준으로 필요한 조건만 빠르게 좁혀요.',
-    emptyCta: '첫 논문 추가하러 가기',
+    emptyCta: 'PDF 추가',
     shelfTitle: '지식 선반',
   },
 
@@ -461,10 +461,16 @@ export const S = {
     // AI provider
     aiProvider: 'AI 공급사',
     aiProviderDesc: '분석·그림 판독·도해 생성에 모두 적용돼요.',
+    aiModel: '텍스트 모델',
+    imageModel: '이미지 생성 모델',
+    imageModelOpenAI: 'GPT Image 2.5 Flare / Sunburst',
+    imageModelGemini: 'Nano Banana 3',
     aiProviderOpenAI: 'OpenAI',
     aiProviderOpenAIModel: 'GPT-6 Luna',
+    aiProviderOpenAITerra: 'GPT-6.1 Terra',
     aiProviderGemini: 'Google',
     aiProviderGeminiModel: 'Gemini 4 Hydrogen',
+    aiProviderGeminiNeon: 'Gemini 4 Neon',
     aiProviderKeyReady: '키 등록됨',
     aiProviderKeyMissing: '키 없음',
     aiProviderSwitched: (to: string) => `${to}로 전환했어요`,
@@ -477,8 +483,9 @@ export const S = {
     geminiKey: 'Google Gemini API 키',
     openaiKey: 'OpenAI API 키',
     claudeKey: 'Anthropic Claude API 키',
+    keyIssuePrefix: '키 발급:',
     geminiHelp: 'Gemini 모델을 사용할 때 필요해요.',
-    openaiHelp: 'GPT 이미지 생성(figure_gen)처럼 OpenAI 모델을 쓸 때 필요해요.',
+    openaiHelp: 'OpenAI 분석·도해 생성 모델을 사용할 때 필요해요.',
     claudeHelp: 'Claude Sonnet으로 심층 분석할 때 필요해요.',
     getKeyAt: (name: string) => `${name}에서 키를 발급받으세요.`,
     // Researcher profile
@@ -498,12 +505,13 @@ export const S = {
     researchRole: '연구 역할',
     researchRolePlaceholder: '역할을 선택하세요',
     // Library
-    librarySection: '보관함 경로',
+    librarySection: '보관함',
     librarySectionDesc: '논문이 쌓이는 경로를 정해요.',
-    libraryPath: '논문 저장 경로',
-    libraryPathHelp:
-      '올린 PDF와 분석 결과를 보관하는 폴더예요. 새로 올리는 논문부터 이 경로를 쓰고, 이미 있는 논문은 원래 위치를 그대로 봐요.',
+    libraryPath: '저장 경로',
+    libraryPathHelp: '새로 추가하는 논문부터 적용돼요.',
     browseFolderTitle: '라이브러리 폴더 선택',
+    analysisSection: '분석',
+    analysisSectionDesc: '논문을 보관함에 추가했을 때의 자동 분석 동작을 정해요.',
     autoAnalyze: '업로드 후 자동 분석',
     autoAnalyzeHelp: '논문을 보관함에 추가한 뒤 곧바로 분석을 시작해요.',
     pdfParser: 'PDF 파서 엔진',
@@ -512,14 +520,8 @@ export const S = {
     extractionPipeline: 'Figure/Table 추출 경로',
     extractionPipelineHelp: '기본값은 resolver_v1이에요.',
     extractionPipelineResolverV1: 'resolver_v1 (candidate-resolver)',
-    // 저장 값은 'gemini' | 'odl' 그대로다. 'gemini'는 공급사 이름이 아니라
-    // "LLM 비전으로 판독" 경로를 가리키는 레거시 이름이라, 공급사 선택과
-    // 혼동되지 않도록 표시 문구만 바꿨다.
-    pdfVisualEngine: '그림 판독 방식',
-    pdfVisualEngineHelp: 'AI 판독은 그림·수식을 정확히 읽지만 논문당 API 비용이 들어요. 빠른 추출은 무료지만 수식·표를 놓칠 수 있어요.',
-    pdfVisualEngineGemini: 'AI 판독 (정확, 유료)',
-    pdfVisualEngineOdl: '빠른 추출 (무료)',
     // Appearance
+    appearanceSection: '화면',
     appearance: '테마',
     appearanceDesc: '현재 작업 환경에 맞게 화면 톤을 조정해요.',
     dark: '다크',
@@ -532,13 +534,18 @@ export const S = {
     enterNewKey: '새 키를 입력해 주세요...',
     // Image generation
     imageSection: '이미지 생성',
-    imageSectionDesc: '새 논문에서 중요도 60점 이상, 난도 70점 이상인 핵심 도해 중 가장 어려운 한 장은 Sunburst, 나머지는 Flare로 생성해요. OpenAI API 키가 필요해요.',
+    imageSectionDesc: '선택한 AI 공급사에 맞춰 논문 핵심 도해를 생성해요.',
+    imageSectionDescOpenAI: '새 논문에서 중요도 60점 이상, 난도 70점 이상인 핵심 도해 중 가장 어려운 한 장은 Sunburst, 나머지는 Flare로 생성해요. OpenAI API 키가 필요해요.',
+    imageSectionDescGemini: 'Google의 Nano Banana 3 모델로 논문 핵심 도해를 생성해요. Google Gemini API 키가 필요해요.',
     imageProvider: '도해 생성 모델',
-    imageProviderOpenai: 'GPT Image 2.5 Flare / Sunburst',
-    imageProviderGemini: 'Nano Banana 2.1',
-    geminiImageHelp: 'Gemini 도해는 1K 해상도와 최소 사고량으로 요청해요. 비용은 실제 토큰 사용량에 따라 달라져요.',
+    imageProviderOpenai: 'OpenAI · GPT Image 2.5 Flare / Sunburst',
+    imageProviderGemini: 'Google · Nano Banana 3',
+    geminiImageHelp: 'Google(Nano Banana 3) 도해는 기본 1K 해상도와 최소 사고량으로 생성해요. 아래 품질 옵션은 OpenAI 공급사를 사용할 때 적용돼요.',
     imageQuality: '도해 품질',
-    imageQualityHelp: '선택한 품질을 상한으로 적용해요. high일 때 Sunburst 도해와 단계/비교는 high, 나머지 구조/추가 그림은 medium이에요. 두 모델의 토큰 단가는 같고 실제 비용은 사용량에 따라 달라져요.',
+    imageQualityHelp: '선택한 품질을 상한으로 적용해요. 높음일 때 Sunburst 도해와 단계·비교는 높음, 나머지 구조·추가 그림은 보통 품질로 생성해요. 두 모델의 토큰 단가는 같고 실제 비용은 사용량에 따라 달라져요.',
+    imageQualityHigh: '높음',
+    imageQualityMedium: '보통',
+    imageQualityLow: '낮음',
     // Cost
     usageCosts: '사용량과 비용',
     usageCostsDesc: '최근 분석에서 호출과 비용이 얼마나 발생했는지 확인해요.',
@@ -840,7 +847,7 @@ export const S = {
     copy: '복사',
     render: '렌더링',
     reset: '초기화',
-    mermaidCode: 'Mermaid 코드',
+    mermaidCode: '다이어그램 소스 (Mermaid / SVG)',
     renderFailed: '다이어그램을 그리지 못했어요',
     errorSyntax: '다이어그램 문법에 오류가 있어요',
     errorEngine: '다이어그램 엔진을 불러오지 못했어요',
@@ -954,8 +961,6 @@ export const S = {
     csvExported: 'CSV 파일을 내려받았어요',
     copied: '클립보드에 복사했어요',
     domainUpdated: '분야를 바꿨어요',
-    agentChanged: '담당 분야를 바꿨어요',
-    agentChangeFailed: '담당 분야를 바꾸지 못했어요',
   },
 
   // ── Error / Fallback ──
@@ -972,6 +977,7 @@ export const S = {
     updatePaperFailed: '논문을 업데이트하지 못했어요',
     getStatusFailed: '상태를 확인하지 못했어요',
     startAnalysisFailed: '분석을 시작하지 못했어요',
+    analysisApprovalRequired: '분석을 시작하려면 비용 한도와 승인 상태를 확인해 주세요.',
     loadAnalysisFailed: '분석 결과를 불러오지 못했어요',
   },
 
@@ -998,5 +1004,13 @@ export const S = {
     maximize: '최대화',
     restore: '이전 크기로',
     close: '닫기',
+  },
+
+  // ── Copy actions ──
+  copy: {
+    action: '복사',
+    copied: '복사됨',
+    failed: '복사하지 못했어요',
+    label: (target: string) => `${target} 복사`,
   },
 } as const;

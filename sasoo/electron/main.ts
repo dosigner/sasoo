@@ -16,6 +16,7 @@ import {
   FRONTEND_DEV_URL,
 } from './config';
 import { initAutoUpdater } from './updater';
+import { attachContextMenu } from './context-menu';
 
 // Concurrently can close stdio before app shutdown finishes. Ignore EPIPE so
 // the guarded quit path can stop the backend instead of leaving an orphan.
@@ -441,6 +442,7 @@ registerGracefulBackendQuit(app, () => pythonManager);
 
 // Security: Handle external links and prevent unwanted window creation
 app.on('web-contents-created', (_event, contents) => {
+  attachContextMenu(contents);
   contents.setWindowOpenHandler(({ url }) => {
     try {
       const target = new URL(url);

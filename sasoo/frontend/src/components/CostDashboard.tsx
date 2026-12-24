@@ -20,10 +20,9 @@ import { S } from '@/lib/strings';
 
 const L = {
   // 히어로 부제 텍스트 조각 — 논문 수·편당 평균 수치는 JSX에서
-  // font-mono tabular-nums span으로 감싸 조립한다 (전체 표시 문구는
-  // "이번 달 · 논문 N편 분석 · 편당 평균 $X.XX"로 기존과 동일).
+  // font-mono tabular-nums span으로 감싸 조립한다.
   subtitleThisMonth: '이번 달 · 논문 ',
-  subtitlePapersMid: '편 분석 · 편당 평균 ',
+  subtitlePapersMid: '편 · 편당 평균 ',
   deltaDown: (pct: number) => `▼ ${pct}% 지난달보다 적게`,
   deltaUp: (pct: number) => `▲ ${pct}% 지난달보다 많이`,
   deltaFlat: '지난달과 동일',
@@ -141,7 +140,7 @@ interface AccordionProps {
 
 function Accordion({ icon, title, children }: AccordionProps) {
   return (
-    <details className="card group/acc">
+    <details className="group/acc px-4 py-3">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2 text-xs font-semibold text-fg-secondary">
           {icon}
@@ -149,7 +148,7 @@ function Accordion({ icon, title, children }: AccordionProps) {
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 group-open/acc:rotate-180" />
       </summary>
-      <div className="mt-3 border-t border-border pt-3">{children}</div>
+      <div className="mt-3 border-t border-border/50 pt-3">{children}</div>
     </details>
   );
 }
@@ -268,26 +267,25 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
 
   if (loading) {
     return (
-      <div className="space-y-4 animate-pulse">
-        <div className="card">
+      <div className="divide-y divide-border/50 animate-pulse">
+        <div className="p-4">
           <div className="mb-3 h-3 w-20 rounded-sm bg-border" />
           <div className="mb-2 h-9 w-32 rounded-sm bg-border" />
           <div className="h-3 w-48 rounded-sm bg-border" />
         </div>
-        <div className="h-10 rounded-surface bg-border/40" />
-        <div className="space-y-2">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="card h-10" />
-          ))}
-        </div>
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="px-4 py-3">
+            <div className="h-4 w-32 rounded-sm bg-border/60" />
+          </div>
+        ))}
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="card flex flex-col items-center justify-center py-8 text-center">
-        <DollarSign className="w-8 h-8 text-fg-muted mb-2" />
+      <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
+        <DollarSign className="w-7 h-7 text-fg-muted mb-2" />
         <p className="text-sm text-fg-muted">{error}</p>
       </div>
     );
@@ -303,10 +301,10 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
 
   if (!hasData) {
     return (
-      <div className="card flex flex-col items-center justify-center py-10 text-center">
-        <BarChart3 className="w-8 h-8 text-fg-muted mb-3" />
+      <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
+        <BarChart3 className="w-7 h-7 text-fg-muted mb-2.5" />
         <p className="text-sm text-fg-secondary font-medium">{S.cost.noData}</p>
-        <p className="text-2xs text-fg-muted mt-1 max-w-xs">{S.cost.noDataDesc}</p>
+        <p className="text-xs text-fg-muted mt-1 max-w-xs">{S.cost.noDataDesc}</p>
       </div>
     );
   }
@@ -315,14 +313,15 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
     (sum, n) => sum + n,
     0
   );
+  const cachedSavings = costData.efficiency?.estimated_cached_cost_usd_saved ?? 0;
 
   return (
-    <div className="space-y-4">
+    <div className="divide-y divide-border/50">
       {/* Hero line: this month's cost + MoM delta + 6-month sparkbar */}
-      <div className="card">
+      <div className="p-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-2xs uppercase tracking-wider text-fg-muted">
+            <div className="text-xs text-fg-muted">
               {period ? `${period.from} ~ ${period.to} (UTC)` : S.cost.thisMonth}
             </div>
             <div className="mt-1 flex items-baseline gap-2 flex-wrap">
@@ -351,6 +350,14 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
                 {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.avgThisMonth)}
               </span>
             </div>
+            {cachedSavings > 0 && (
+              <div className="mt-1 text-xs text-fg-muted">
+                {S.cost.cacheSavings}{' '}
+                <span className="font-mono tabular-nums text-fg-secondary">
+                  {formatCurrency(cachedSavings)}
+                </span>
+              </div>
+            )}
             {unknownThisMonth > 0 && (
               <p className="mt-1 text-xs text-warning-fg">{S.cost.unknownCostNotice(unknownThisMonth)}</p>
             )}
@@ -389,10 +396,10 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
           {costData.efficiency.review_required_tables}
         </span>
         <span>{L.itemsSuffix}</span>
-      </div> : <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
+      </div> : <p className="text-xs text-fg-muted">현재 실행 환경에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
 
       {/* Accordions — collapsed by default, state does not persist */}
-      <div className="space-y-3">
+      <div className="divide-y divide-border/60 rounded-surface border border-border/60 bg-surface">
         {costData.by_model && costData.by_model.length > 0 && (
           <Accordion
             icon={<Cpu className="w-3.5 h-3.5 text-accent" />}
@@ -401,7 +408,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="text-2xs text-fg-muted uppercase tracking-wider border-b border-border">
+                  <tr className="text-xs text-fg-muted border-b border-border/60">
                     <th className="text-left py-2 pr-2 font-medium">{S.cost.modelName}</th>
                     <th className="text-right py-2 px-2 font-medium">{S.cost.calls}</th>
                     <th className="text-right py-2 px-2 font-medium">{S.cost.tokensIn}</th>
@@ -411,7 +418,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
                 </thead>
                 <tbody>
                   {costData.by_model.map((m) => (
-                    <tr key={JSON.stringify([m.provider, m.model])} className="border-b border-border last:border-0">
+                    <tr key={JSON.stringify([m.provider, m.model])} className="border-b border-border/50 last:border-0">
                       <td className="py-2 pr-2 text-fg-secondary">
                         {m.model}
                         {m.provider && <span className="block text-2xs text-fg-muted">{m.provider}</span>}
@@ -422,15 +429,15 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
                       <td className="py-2 pl-2 text-right text-fg font-mono tabular-nums font-semibold">
                         {formatRowCost(m.cost_usd, m.unknown_cost_count)}
                         {(m.unknown_cost_count ?? 0) > 0 && (
-                          <span className="block text-2xs font-normal text-warning-fg">{S.cost.unknownCostCount(m.unknown_cost_count ?? 0)}</span>
+                          <span className="block text-xs font-normal text-warning-fg">{S.cost.unknownCostCount(m.unknown_cost_count ?? 0)}</span>
                         )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t border-border">
-                    <td className="py-2 pr-2 text-fg-secondary font-semibold">Total</td>
+                  <tr className="border-t border-border/60">
+                    <td className="py-2 pr-2 text-fg-secondary font-semibold">합계</td>
                     <td className="py-2 px-2 text-right text-fg-secondary font-mono tabular-nums font-semibold">
                       {costData.by_model.reduce((s, m) => s + m.calls, 0)}
                     </td>
@@ -443,7 +450,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
                     <td className="py-2 pl-2 text-right text-accent font-mono tabular-nums font-semibold">
                       {unknownTotal > 0 ? 'Unknown' : formatCurrency(costData.totals.total_cost_usd)}
                       {unknownTotal > 0 && (
-                        <span className="block text-2xs font-normal text-warning-fg">{S.cost.unknownCostCount(unknownTotal)}</span>
+                        <span className="block text-xs font-normal text-warning-fg">{S.cost.unknownCostCount(unknownTotal)}</span>
                       )}
                     </td>
                   </tr>
@@ -456,13 +463,13 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
         {costData.per_paper_costs.length > 0 && (
           <Accordion
             icon={<FileText className="w-3.5 h-3.5 text-accent" />}
-            title="논문별 비용"
+            title={S.cost.perPaperCost}
           >
             <div className="space-y-2">
               {costData.per_paper_costs.map((paper) => (
                 <div
                   key={paper.paper_id}
-                  className="border-b border-border last:border-0 pb-2 last:pb-0"
+                  className="border-b border-border/50 last:border-0 pb-2 last:pb-0"
                 >
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className="text-fg-secondary truncate flex-1 mr-2">
@@ -472,19 +479,19 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
                       {formatRowCost(paper.total_usd, paper.unknown_cost_count)}
                     </span>
                     {(paper.unknown_cost_count ?? 0) > 0 && (
-                      <span className="ml-2 text-2xs text-warning-fg">{S.cost.unknownCostCount(paper.unknown_cost_count ?? 0)}</span>
+                      <span className="ml-2 text-xs text-warning-fg">{S.cost.unknownCostCount(paper.unknown_cost_count ?? 0)}</span>
                     )}
                   </div>
                   <div className="flex gap-2 flex-wrap">
                     {!paper.unknown_cost_count && Object.entries(paper.phases).map(([phase, cost]) => (
                       <span
                         key={phase}
-                        className="text-2xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm"
+                        className="text-xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm"
                       >
                         {phase}: {formatCurrency(cost)}
                       </span>
                     ))}
-                    <span className="text-2xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm">
+                    <span className="text-xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm">
                       {formatTokens((paper.unknown_token_count ?? paper.unknown_cost_count) ? null : paper.tokens_in + paper.tokens_out)} tokens
                     </span>
                   </div>
@@ -497,7 +504,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
         {monthlyChartData.months.length > 0 && (
           <Accordion
             icon={<BarChart3 className="w-3.5 h-3.5 text-accent" />}
-            title="월별 비용"
+            title={S.cost.monthlyTrend}
           >
             <MonthBars
               months={monthlyChartData.months.slice(-12)}

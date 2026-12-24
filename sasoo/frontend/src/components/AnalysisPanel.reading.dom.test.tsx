@@ -126,7 +126,8 @@ describe('AnalysisPanel summary reading', () => {
       ],
     } });
     expect(container.textContent).not.toContain('스크리닝만 다시 시도');
-    expect(container.textContent?.match(/2\/3/g)).toHaveLength(2);
+    expect(container.textContent).toContain('1/3, 건너뜀 1');
+    expect(container.textContent).toContain('단계별 산출물 확인 (완료 1 · 건너뜀 1 / 3)');
     await act(async () => button(container, '레시피만 다시 시도').click());
     expect(onRetryStage).not.toHaveBeenCalled();
     await act(async () => button(document.body, '다시 시도').click());
@@ -257,18 +258,25 @@ describe('AnalysisPanel summary reading', () => {
     expect(chatWithAgent).not.toHaveBeenCalled();
   });
 
-  it('lists phases once in the status rail and opens the clicked phase result', async () => {
+  it('collapses phase steps by default and opens the clicked phase result when expanded', async () => {
     const statuses = ['completed', 'completed', 'running', 'pending', 'pending'] as const;
     const running: AnalysisStatus = {
       ...status, overall_status: 'running', progress_pct: 40, current_phase: 'visual',
       phases: status.phases.map((item, i) => ({ ...item, status: statuses[i] })),
     };
     const container = await render(data, { status: running });
+    expect(container.querySelectorAll('ol')).toHaveLength(0);
+    const toggle = container.querySelector<HTMLButtonElement>('[data-status-steps-toggle]');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-status-current-work]')?.textContent).toBe('시각 자료');
+
+    act(() => toggle?.click());
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
     const lists = container.querySelectorAll('ol');
     expect(lists).toHaveLength(1);
     expect(lists[0].closest('[data-summary-panel]')).toBeNull();
     const step = (label: string) => {
-      const result = [...lists[0].querySelectorAll('button')].find((element) => element.textContent === label);
+      const result = [...container.querySelectorAll<HTMLButtonElement>('ol.phase-steps button')].find((element) => element.textContent === label);
       if (!result) throw new Error(`Step not found: ${label}`);
       return result;
     };
@@ -281,9 +289,121 @@ describe('AnalysisPanel summary reading', () => {
     expect(phase(container, 'citation').getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(phase(container, 'citation'));
 
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[data-status-steps-panel]')).toBeNull();
+    act(() => toggle?.click());
     act(() => step('시각 자료').click());
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle);
     expect(container.textContent).toContain('검증용 그림 목록');
     expect(chatWithAgent).not.toHaveBeenCalled();
+  });
+
+  it('reports concurrent running phases honestly without pretending only one phase is running', async () => {
+    const statuses = ['completed', 'running', 'running', 'pending', 'pending'] as const;
+    const concurrent: AnalysisStatus = {
+      ...status, overall_status: 'running', progress_pct: 20, current_phase: 'citation',
+      phases: status.phases.map((item, i) => ({ ...item, status: statuses[i] })),
+    };
+    const container = await render(data, { status: concurrent });
+    const currentWork = container.querySelector('[data-status-current-work]')?.textContent ?? '';
+    expect(currentWork).toContain('인용 분석');
+    expect(currentWork).toContain('시각 자료');
+    expect(currentWork).toContain('2개 동시');
+    const progress = container.querySelector('[role="progressbar"]');
+    expect(progress?.getAttribute('aria-valuenow')).toBe('1');
+    expect(progress?.getAttribute('aria-valuemax')).toBe('5');
+  });
+
+  it('keeps failure details and next action visible even while phase steps are collapsed', async () => {
+    const statuses = ['completed', 'completed', 'error', 'pending', 'pending'] as const;
+    const failed: AnalysisStatus = {
+      ...status, overall_status: 'error', progress_pct: 40, current_phase: 'visual',
+      phases: status.phases.map((item, i) => ({
+        ...item,
+        status: statuses[i],
+        error_message: item.phase === 'visual' ? '시각 자료 응답 시간 초과' : null,
+      })),
+    };
+    const container = await render(data, { status: failed });
+    expect(container.querySelectorAll('ol')).toHaveLength(0);
+    expect(container.querySelector('[data-status-failure]')?.textContent).toContain('시각 자료 응답 시간 초과');
+    expect(container.querySelector('[data-status-next-action]')?.textContent).toContain('재분석');
+  });
+
+  it('never renders a missing deliverable as a completed compact success', async () => {
+    const missingCompleted: AnalysisStatus = {
+      ...status,
+      overall_status: 'completed',
+      completion_checks: [
+        { stage: 'screening', label: '스크리닝', status: 'completed', reason: '확인됨', required: [], result_id: 1 },
+        { stage: 'synthesis', label: '종합', status: 'missing', reason: '저장된 종합 산출물이 없습니다.', required: [], result_id: null },
+      ],
+    };
+    const container = await render(data, { status: missingCompleted });
+    expect(container.querySelector('[data-status-compact]')).toBeNull();
+    expect(container.textContent).not.toContain('분석 완료');
+    expect(container.textContent).toContain('부분 완료');
+  });
+
+  it('collapses runtime details by default behind the 1-line status bar and expands on toggle', async () => {
+    const partialRuntime: AnalysisStatus = {
+      ...status,
+      runtime_state: 'completed',
+      overall_status: 'error',
+      analysis_core_status: 'completed',
+      usage_unknown: false,
+      total_cost_usd: 0.8868,
+      total_tokens_in: 1000,
+      total_tokens_out: 200,
+      completion_checks: [
+        { stage: 'screening', label: '스크리닝', status: 'completed', reason: '확인됨', required: [], result_id: 1 },
+        { stage: 'visualization', label: '시각화', status: 'unsupported', reason: '미지원', required: [], result_id: null },
+      ],
+    };
+    const container = await render(data, { status: partialRuntime });
+    const panel = container.querySelector<HTMLElement>('[data-status-details-panel]');
+    const toggle = container.querySelector<HTMLButtonElement>('[data-status-details-toggle]');
+    expect(panel?.hidden).toBe(true);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('.analysis-status-bar')?.textContent).toContain('$0.8868');
+
+    act(() => toggle?.click());
+    expect(panel?.hidden).toBe(false);
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    expect(panel?.textContent).toContain('핵심 분석은 완료됐어요');
+  });
+
+  it('shows pending status cleanly without step toggle and resets expanded steps on paper switch', async () => {
+    const pending: AnalysisStatus = {
+      ...status,
+      overall_status: 'pending',
+      progress_pct: 0,
+      phases: status.phases.map((item) => ({ ...item, status: 'pending' as const })),
+    };
+    const pendingContainer = await render(data, { status: pending });
+    expect(pendingContainer.textContent).toContain('분석 전');
+    expect(pendingContainer.textContent).toContain('0/5');
+    expect(pendingContainer.querySelector('[data-status-steps-toggle]')).toBeNull();
+    expect(pendingContainer.querySelector('[data-status-next-action]')?.textContent).toContain('분석을 시작하면');
+
+    act(() => root?.unmount());
+    document.body.innerHTML = '';
+
+    const running: AnalysisStatus = {
+      ...status,
+      overall_status: 'running',
+      current_phase: 'visual',
+      phases: status.phases.map((item, i) => ({
+        ...item,
+        status: (['completed', 'completed', 'running', 'pending', 'pending'] as const)[i],
+      })),
+    };
+    const container = await render(data, { status: running });
+    act(() => container.querySelector<HTMLButtonElement>('[data-status-steps-toggle]')?.click());
+    expect(container.querySelectorAll('ol')).toHaveLength(1);
+    await act(async () => root?.render(panel(data, '2', null, undefined, { status: running })));
+    expect(container.querySelectorAll('ol')).toHaveLength(0);
   });
 
   it('opens a collapsed summary and focuses the matching answer on every explicit request', async () => {
@@ -316,6 +436,7 @@ describe('AnalysisPanel summary reading', () => {
     scroller.scrollTop = 420;
     act(() => scroller.dispatchEvent(new Event('scroll')));
     act(() => button(container, '그림').click());
+    expect(scroller.scrollTop).toBe(0);
     scroller.scrollTop = 25;
     act(() => button(container, '요약').click());
     await flushFrames();

@@ -50,6 +50,7 @@ describe('ReadingCodeBlock', () => {
     expect(container.querySelector('button')?.textContent).toBe('복사했어요');
     expect(container.querySelector('[role="status"]')?.textContent).toBe('복사했어요');
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('코드 복사');
+    expect(container.querySelector('button')?.classList.contains('motion-success')).toBe(true);
   });
 
   it.each([
@@ -78,6 +79,7 @@ describe('ReadingCodeBlock', () => {
     // Then
     expect(container.querySelector('[role="status"]')?.textContent).toBe('복사하지 못했어요');
     expect(container.textContent).not.toContain('복사했어요');
+    expect(container.querySelector('button')?.classList.contains('motion-success')).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
     expect(container.querySelector('button')?.disabled).toBe(false);
   });
