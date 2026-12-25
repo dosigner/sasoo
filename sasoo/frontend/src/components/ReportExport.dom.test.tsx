@@ -47,7 +47,8 @@ it('reads the report only on explicit export and passes the chosen format to dow
 it('disables report export when the Rust route is unavailable', async () => {
   const container = renderExport(false);
   expect(container.querySelector('button')?.disabled).toBe(true);
-  expect(container.querySelector('[role="status"]')?.textContent).toContain('Unsupported');
+  expect(container.querySelector('[role="status"]')?.textContent).toContain('현재 실행 환경에서는 보고서 내보내기를 지원하지 않아요.');
+  expect(container.querySelector('[role="status"]')?.textContent).not.toContain('Unsupported');
   await act(async () => container.querySelector('button')?.click());
   expect(getAnalysisReport).not.toHaveBeenCalled();
 });

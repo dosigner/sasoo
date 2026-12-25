@@ -33,7 +33,7 @@ const STATUS_LABELS: Record<PhaseStatusValue, string> = {
   pending: '대기',
   running: '실행 중',
   completed: '완료',
-  partial: 'Partial',
+  partial: '부분 완료',
   skipped: S.status.skipped,
   error: '실패',
 };
@@ -95,7 +95,7 @@ export default function ProgressTracker({ phases, onSelect }: ProgressTrackerPro
                   {phase.status === 'skipped'
                     ? ` (${S.status.skipped})`
                     : phase.status === 'partial'
-                      ? ' (Partial)'
+                      ? ' (부분 완료)'
                       : ''}
                 </span>
               </button>

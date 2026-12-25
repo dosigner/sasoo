@@ -27,8 +27,8 @@ vi.mock('@/lib/api', async (actual) => ({
 }));
 vi.mock('@/lib/agents', () => ({
   getAllAgents: () => [
-    { domain: 'ai_ml', domain_display: 'AI·머신러닝', name: 'AI 사수', color: '#683DCC', personality: '', quote: '' },
-    { domain: 'optics', domain_display: '광학', name: '광학 사수', color: '#0EA5E9', personality: '', quote: '' },
+    { domain: 'ai_ml', domain_display: 'AI & Machine Learning', domain_display_ko: '인공지능/머신러닝', name: 'AI 사수', color: '#683DCC', personality: '', quote: '' },
+    { domain: 'optics', domain_display: 'Optics & Photonics', domain_display_ko: '광학/포토닉스', name: '광학 사수', color: '#0EA5E9', personality: '', quote: '' },
   ],
 }));
 vi.mock('@/components/Toast', () => ({
@@ -277,5 +277,124 @@ describe('Library individual filter dismissal', () => {
     await act(async () => {
       resolvePending({ papers: [], total: 0, completed_count: 0, page: 1, page_size: 20 });
     });
+  });
+
+  it('keeps native table rows and grid articles free of role=button while exposing open, copy, and delete buttons', async () => {
+    apiMocks.getPapers.mockResolvedValue({
+      papers: [makePaper(42, { title: 'Accessible Paper' })],
+      total: 1,
+      completed_count: 1,
+      page: 1,
+      page_size: 20,
+    });
+    const host = await renderLibrary();
+
+    const row = host.querySelector('tbody tr')!;
+    expect(row.getAttribute('role')).toBeNull();
+    expect(host.querySelector('button[aria-label="Accessible Paper 워크벤치 열기"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Accessible Paper 정보 복사"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Accessible Paper 삭제"]')).not.toBeNull();
+
+    // Clicking the row while text is selected must not navigate away
+    const selectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      toString: () => 'Accessible',
+    } as Selection);
+    await act(async () => {
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(host.querySelector('table')).not.toBeNull();
+    selectionSpy.mockRestore();
+
+    // Switch to grid view and verify article also has no role="button"
+    const gridToggle = host.querySelector<HTMLButtonElement>('button[aria-label="카드 보기"], button[title="카드 보기"]')
+      ?? [...host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.includes('카드') || b.getAttribute('aria-label')?.includes('그리드'));
+    expect(gridToggle).not.toBeNull();
+    await act(async () => gridToggle!.click());
+
+    const card = host.querySelector('article')!;
+    expect(card.getAttribute('role')).toBeNull();
+    expect(card.querySelector('button[aria-label="Accessible Paper 워크벤치 열기"]')).not.toBeNull();
+    expect(card.querySelector('button[aria-label="Accessible Paper 정보 복사"]')).not.toBeNull();
+    expect(card.querySelector('button[aria-label="Accessible Paper 삭제"]')).not.toBeNull();
+  });
+
+  it('constrains grid sort Select to a compact shrink-0 wrapper with h-10 and matches year/tag control heights', async () => {
+    const host = await renderLibrary();
+
+    const gridToggle = host.querySelector<HTMLButtonElement>(`button[aria-label="${S.library.gridView}"]`)!;
+    await act(async () => gridToggle.click());
+
+    const sortTrigger = host.querySelector<HTMLButtonElement>('button[aria-label="정렬 기준"]')!;
+    expect(sortTrigger.className).toContain('h-10');
+    expect(sortTrigger.parentElement?.className).toContain('shrink-0');
+    expect(sortTrigger.parentElement?.className).toContain('w-[10.5rem]');
+
+    const filterToggle = host.querySelector<HTMLButtonElement>('button[aria-label="필터 열기/닫기"]')!;
+    act(() => filterToggle.click());
+    expect(filterToggle.className).toContain('h-10');
+
+    const yearInput = host.querySelector<HTMLInputElement>('#library-year')!;
+    const tagsTrigger = host.querySelector<HTMLButtonElement>(`button[aria-label="${S.library.tags}"]`)!;
+    expect(yearInput.className).toContain('h-10');
+    expect(tagsTrigger.className).toContain('h-10');
+  });
+
+  it('renders 전체 해제 exactly once with open filter panel for both non-empty and 0-result filtered views', async () => {
+    const host = await renderLibrary();
+
+    const countClearAll = () =>
+      [...host.querySelectorAll('button')].filter((b) => b.textContent?.trim() === S.library.clearAll).length;
+
+    const filterToggle = host.querySelector<HTMLButtonElement>('button[aria-label="필터 열기/닫기"]')!;
+    act(() => filterToggle.click());
+
+    // >0 results with active filter + open filter panel
+    const completedBtn = [...host.querySelectorAll<HTMLButtonElement>('.library-filter-panel button')].find(
+      (b) => b.textContent === S.status.analyzed
+    )!;
+    await act(async () => completedBtn.click());
+    expect(countClearAll()).toBe(1);
+    expect(host.querySelector('[data-clear-all-filters]')).not.toBeNull();
+    expect(host.querySelector('.library-filter-panel')?.textContent).not.toContain(S.library.clearAll);
+
+    // 0 results with active filter + open filter panel -> only ContentState CTA renders 전체 해제
+    apiMocks.getPapers.mockResolvedValue({
+      papers: [],
+      total: 0,
+      completed_count: null,
+      page: 1,
+      page_size: 20,
+    });
+    const yearInput = host.querySelector<HTMLInputElement>('#library-year')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(yearInput, '1999');
+      yearInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('[data-filter-chip="year"]')).not.toBeNull();
+    expect(host.querySelector('[data-clear-all-filters]')).toBeNull();
+    expect(countClearAll()).toBe(1);
+  });
+
+  it('localizes filter domain/status chips and aligns completed runtime papers as 부분 완료', async () => {
+    apiMocks.getPapers.mockResolvedValue({
+      papers: [makePaper(1, { status: 'error', runtime_state: 'completed' })],
+      total: 1,
+      completed_count: 0,
+      page: 1,
+      page_size: 20,
+    });
+    const host = await renderLibrary();
+    expect(host.querySelector('tbody')?.textContent).toContain('부분 완료');
+    expect(host.querySelector('tbody')?.textContent).not.toContain('오류');
+
+    const filterToggle = host.querySelector<HTMLButtonElement>('button[aria-label="필터 열기/닫기"]')!;
+    act(() => filterToggle.click());
+    const filterText = host.querySelector('.library-filter-panel')?.textContent ?? '';
+    for (const koLabel of ['인공지능/머신러닝', '광학/포토닉스', '부분 완료', '상태 확인 필요', '취소됨']) {
+      expect(filterText).toContain(koLabel);
+    }
+    for (const enLabel of ['Partial', 'Reconciliation required', 'Cancelled', 'AI & Machine Learning', 'Optics & Photonics']) {
+      expect(filterText).not.toContain(enLabel);
+    }
   });
 });

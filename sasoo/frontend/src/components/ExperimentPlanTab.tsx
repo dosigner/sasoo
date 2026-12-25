@@ -15,7 +15,8 @@ import {
   ApiError,
 } from '@/lib/api';
 import { S } from '@/lib/strings';
-import { Modal } from '@/components/ui';
+import { CopyButton, Modal } from '@/components/ui';
+import { formatExperimentPlanText } from '@/lib/copyFormatters';
 
 // ---------------------------------------------------------------------------
 // Types (matching backend JSON schema)
@@ -244,13 +245,20 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
 
       {/* Header */}
       {content.title && (
-        <div>
-          <h3 className="text-base font-semibold text-fg">
-            {content.title}
-          </h3>
-          {content.objective && (
-            <p className="text-xs text-fg-muted mt-1">{content.objective}</p>
-          )}
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-base font-semibold text-fg">
+              {content.title}
+            </h3>
+            {content.objective && (
+              <p className="text-xs text-fg-muted mt-1">{content.objective}</p>
+            )}
+          </div>
+          <CopyButton
+            text={() => formatExperimentPlanText(content)}
+            label="실험 계획서 전체 복사"
+            textLabel="복사"
+          />
         </div>
       )}
 
@@ -283,10 +291,17 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
       {/* Warnings (shown prominently at top) */}
       {content.warnings && content.warnings.length > 0 && (
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold text-warning-fg flex items-center gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            주의사항 ({content.warnings.length})
-          </h4>
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-warning-fg flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              주의사항 ({content.warnings.length})
+            </h4>
+            <CopyButton
+              text={content.warnings.map((w) => `- [${w.severity}] ${warningTypeLabel[w.type] || w.type}: ${w.message}`).join('\n')}
+              label="주의사항 복사"
+              size="xs"
+            />
+          </div>
           {content.warnings.map((w, i) => (
             <div
               key={i}
@@ -311,9 +326,16 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
       {/* Equipment checklist */}
       {content.equipment_checklist && content.equipment_checklist.length > 0 && (
         <div>
-          <h4 className="text-xs font-semibold text-fg mb-2">
-            장비 체크리스트
-          </h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-fg">
+              장비 체크리스트
+            </h4>
+            <CopyButton
+              text={content.equipment_checklist.map((eq) => `- ${eq.name}${eq.specification ? ` — ${eq.specification}` : ''}${eq.essential ? ' (필수)' : ''}`).join('\n')}
+              label="장비 체크리스트 복사"
+              size="xs"
+            />
+          </div>
           <div className="space-y-1">
             {content.equipment_checklist.map((eq, i) => (
               <div key={i} className="flex items-center gap-2 text-xs">
@@ -334,9 +356,20 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
       {/* Materials checklist */}
       {content.materials_checklist && content.materials_checklist.length > 0 && (
         <div>
-          <h4 className="text-xs font-semibold text-fg mb-2">
-            재료/시약 체크리스트
-          </h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-fg">
+              재료/시약 체크리스트
+            </h4>
+            <CopyButton
+              text={[
+                '| 재료 | 순도 | 필요량 | 공급처 |',
+                '| --- | --- | --- | --- |',
+                ...content.materials_checklist.map((m) => `| ${m.name}${m.essential ? ' *' : ''} | ${m.purity || '-'} | ${m.quantity || '-'} | ${m.supplier || '-'} |`),
+              ].join('\n')}
+              label="재료 체크리스트 복사"
+              size="xs"
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
@@ -368,9 +401,16 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
       {/* Procedure steps */}
       {content.procedure_steps && content.procedure_steps.length > 0 && (
         <div>
-          <h4 className="text-xs font-semibold text-fg mb-2">
-            실험 절차
-          </h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-fg">
+              실험 절차
+            </h4>
+            <CopyButton
+              text={content.procedure_steps.map((s) => `${s.step}. ${s.title}${s.duration ? ` (${s.duration})` : ''}\n   ${s.description}`).join('\n')}
+              label="실험 절차 복사"
+              size="xs"
+            />
+          </div>
           <div className="space-y-3">
             {content.procedure_steps.map((step) => (
               <div key={step.step} className="flex gap-3">
@@ -409,10 +449,17 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
       {/* Mentor comments */}
       {content.mentor_comments && content.mentor_comments.length > 0 && (
         <div className="bg-surface/50 border border-border rounded-xl p-3">
-          <h4 className="text-xs font-semibold text-accent mb-2 flex items-center gap-1.5">
-            <MessageSquare className="w-3.5 h-3.5" />
-            사수의 한마디
-          </h4>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-accent flex items-center gap-1.5">
+              <MessageSquare className="w-3.5 h-3.5" />
+              사수의 한마디
+            </h4>
+            <CopyButton
+              text={content.mentor_comments.map((comment) => `> ${comment}`).join('\n')}
+              label="사수의 한마디 복사"
+              size="xs"
+            />
+          </div>
           <div className="space-y-1.5">
             {content.mentor_comments.map((comment, i) => (
               <p key={i} className="text-xs text-fg-secondary leading-relaxed">

@@ -96,6 +96,7 @@ export interface WorkbenchStatusSummary {
   nextActionLabel: string;
   currentPhaseLabel: string;
   completedCount: number;
+  skippedCount: number;
   totalCount: number;
   /** 완료된 phase 중 현재 설정과 다른 모델로 분석된 결과가 있으면 그 모델명(스펙 §D). */
   staleModel: string | null;
@@ -447,7 +448,8 @@ function buildWorkbenchStatusSummaryCore({
   const completedCount = completionStates?.filter((phase) => phase.status === 'completed').length ?? 0;
   const staleModel = status?.phases.find((phase) => Boolean(phase.stale_model))?.stale_model ?? null;
   // 건너뛴 단계도 끝난 단계다. 분자에서 빼면 하나만 건너뛰어도 완료 후 막대가 80%에 멈춘다.
-  const settledCount = completedCount + (completionStates?.filter((phase) => phase.status === 'skipped').length ?? 0);
+  const skippedCount = completionStates?.filter((phase) => phase.status === 'skipped').length ?? 0;
+  const settledCount = completedCount + skippedCount;
   const progressRatio = totalCount > 0 ? settledCount / totalCount : 0;
   const runningPhases = status?.phases.filter((phase) => phase.status === 'running') ?? [];
   const currentPhase = status?.current_phase;
@@ -499,6 +501,7 @@ function buildWorkbenchStatusSummaryCore({
       nextActionLabel: completedCount > 0 ? '끝낸 결과를 검토하거나 다시 분석하세요.' : '준비가 되면 분석을 다시 시작하세요.',
       currentPhaseLabel,
       completedCount,
+      skippedCount,
       totalCount,
       staleModel,
       progressRatio,
@@ -520,6 +523,7 @@ function buildWorkbenchStatusSummaryCore({
       nextActionLabel,
       currentPhaseLabel,
       completedCount,
+      skippedCount,
       totalCount,
       staleModel,
       progressRatio,
@@ -534,6 +538,7 @@ function buildWorkbenchStatusSummaryCore({
         nextActionLabel: '본문 정리가 끝나면 핵심 주장과 토의가 열려요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -548,6 +553,7 @@ function buildWorkbenchStatusSummaryCore({
           : '시각 artifact 동기화 상태를 확인한 뒤 다시 시도하세요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -562,6 +568,7 @@ function buildWorkbenchStatusSummaryCore({
           : '시각 자료를 동기화하고 있어요. Figure/Table 탭을 순서대로 채워요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -576,6 +583,7 @@ function buildWorkbenchStatusSummaryCore({
           : '일부 시각 자료만 준비했어요. 동기화가 끝나면 Figure/Table 탭을 다시 확인하세요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -588,6 +596,7 @@ function buildWorkbenchStatusSummaryCore({
         nextActionLabel: '재현 파라미터를 먼저 확인하고 필요한 질문을 정리하세요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -602,6 +611,7 @@ function buildWorkbenchStatusSummaryCore({
           : '주요 Figure와 Table을 먼저 검토하세요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -614,6 +624,7 @@ function buildWorkbenchStatusSummaryCore({
         nextActionLabel: '핵심 주장과 인용 맥락을 먼저 확인하세요.',
         currentPhaseLabel,
         completedCount,
+        skippedCount,
         totalCount,
         staleModel,
         progressRatio,
@@ -626,6 +637,7 @@ function buildWorkbenchStatusSummaryCore({
       nextActionLabel: '스크리닝이 끝나면 핵심 주장과 토의가 열려요.',
       currentPhaseLabel,
       completedCount,
+      skippedCount,
       totalCount,
       staleModel,
       progressRatio,
@@ -641,6 +653,7 @@ function buildWorkbenchStatusSummaryCore({
         : completedCount > 0 ? '남아 있는 결과를 검토한 뒤 재분석하세요.' : '설정을 확인한 뒤 다시 분석을 시작하세요.',
       currentPhaseLabel,
       completedCount,
+      skippedCount,
       totalCount,
       staleModel,
       progressRatio,
@@ -655,6 +668,7 @@ function buildWorkbenchStatusSummaryCore({
       : '준비한 결과를 순서대로 검토하세요.',
     currentPhaseLabel,
     completedCount,
+    skippedCount,
     totalCount,
     staleModel,
     progressRatio,

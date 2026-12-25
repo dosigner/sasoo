@@ -138,6 +138,7 @@ describe('buildWorkbenchStatusSummary — progressRatio', () => {
     });
     expect(summary.progressRatio).toBe(1);
     expect(summary.completedCount).toBe(4);
+    expect(summary.skippedCount).toBe(1);
   });
 
   it('진행 중 3/5: progressRatio는 0.6이다', () => {

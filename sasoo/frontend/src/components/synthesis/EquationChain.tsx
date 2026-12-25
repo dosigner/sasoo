@@ -3,6 +3,8 @@ import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import type { SynthesisEquation } from '@/lib/api';
 import { S } from '@/lib/strings';
+import { CopyButton } from '@/components/ui';
+import { hasActiveTextSelection } from '@/lib/clipboard';
 
 const T = S.synthesis;
 
@@ -54,16 +56,22 @@ function EquationItem({ eq, expandAll }: { eq: SynthesisEquation; expandAll: boo
             </code>
           )}
         </div>
-        {eq.paper_number && (
-          <span className="shrink-0 text-2xs text-fg-muted tabular-nums">
-            {T.equationNumber(eq.paper_number)}
-          </span>
-        )}
+        <div className="flex shrink-0 items-center gap-1">
+          {eq.paper_number && (
+            <span className="text-2xs text-fg-muted tabular-nums">
+              {T.equationNumber(eq.paper_number)}
+            </span>
+          )}
+          <CopyButton text={eq.latex} label="LaTeX 수식 복사" textLabel="LaTeX" size="xs" />
+        </div>
       </div>
       {'error' in rendered && <p className="text-2xs text-fg-muted">{T.equationRenderFailed}</p>}
       <p
         className={`cursor-text text-xs leading-relaxed text-fg-secondary ${full ? '' : 'line-clamp-2'}`}
-        onClick={() => setFull((v) => !v)}
+        onClick={() => {
+          if (hasActiveTextSelection()) return;
+          setFull((v) => !v);
+        }}
       >
         {eq.meaning}
       </p>

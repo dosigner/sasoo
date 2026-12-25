@@ -75,7 +75,6 @@ export default function Settings() {
   const [autoAnalyze, setAutoAnalyze] = useState(false);
   const [pdfParserMode, setPdfParserMode] = useState<'java'>('java');
   const [extractionPipelineVersion, setExtractionPipelineVersion] = useState<'resolver_v1'>('resolver_v1');
-  const [pdfVisualEngine, setPdfVisualEngine] = useState<'gemini' | 'odl'>('gemini');
   const [imageQuality, setImageQuality] = useState<'low' | 'medium' | 'high'>('high');
   const [aiProvider, setAiProvider] = useState<Provider>('openai');
 
@@ -118,7 +117,6 @@ export default function Settings() {
     setExtractionPipelineVersion(
       (data.extraction_pipeline_version || 'resolver_v1') as 'resolver_v1'
     );
-    setPdfVisualEngine((data.pdf_visual_engine || 'gemini') as 'gemini' | 'odl');
     setAiProvider((data.active_provider || data.ai_provider || 'openai') as Provider);
     setImageQuality((data.image_quality || 'high') as 'low' | 'medium' | 'high');
   }, []);
@@ -199,7 +197,6 @@ export default function Settings() {
         auto_analyze: autoAnalyze,
         pdf_parser_mode: pdfParserMode,
         extraction_pipeline_version: extractionPipelineVersion,
-        pdf_visual_engine: pdfVisualEngine,
         // image_provider는 보내지 않는다 — 백엔드가 ai_provider의 미러로
         // 함께 갱신한다(services/provider_state.mirror_legacy_settings).
         ai_provider: aiProvider,
@@ -244,7 +241,7 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
-  }, [baselineSettings, deleteOpenai, deleteGemini, overrides, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, pdfVisualEngine, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
+  }, [baselineSettings, deleteOpenai, deleteGemini, overrides, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
 
   const handleBrowseDirectory = useCallback(async () => {
     if (!window.electronAPI?.openDirectory) {
@@ -291,7 +288,6 @@ export default function Settings() {
     setAutoAnalyze(baselineSettings.auto_analyze ?? false);
     setPdfParserMode((baselineSettings.pdf_parser_mode || 'java') as 'java');
     setExtractionPipelineVersion((baselineSettings.extraction_pipeline_version || 'resolver_v1') as 'resolver_v1');
-    setPdfVisualEngine((baselineSettings.pdf_visual_engine || 'gemini') as 'gemini' | 'odl');
     setAiProvider((baselineSettings.active_provider || baselineSettings.ai_provider || 'openai') as Provider);
     setImageQuality((baselineSettings.image_quality || 'high') as 'low' | 'medium' | 'high');
     setSaved(false);
@@ -312,7 +308,6 @@ export default function Settings() {
     libraryPath !== (baselineSettings.library_path || ''),
     theme !== (baselineSettings.theme || 'light'),
     autoAnalyze !== (baselineSettings.auto_analyze ?? false),
-    pdfVisualEngine !== (baselineSettings.pdf_visual_engine || 'gemini'),
     imageQuality !== (baselineSettings.image_quality || 'high'),
   ].filter(Boolean).length;
 
@@ -402,7 +397,7 @@ export default function Settings() {
       <div className="space-y-4">
         <BackendSelector />
         {baselineSettings.mutation_supported === false && (
-          <p className="archive-inline-status archive-inline-status-warning" role="status">Unsupported: 격리 Rust 실행에서는 공급사, API key, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
+          <p className="archive-inline-status archive-inline-status-warning" role="status">현재 읽기 전용 실행 환경에서는 공급사, API 키, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
         )}
         <fieldset disabled={saving || baselineSettings.mutation_supported === false} className="space-y-4">
         {/* 1. AI 공급사 — 이 페이지의 최상위 결정. 공급사 카드 + 두 키를
@@ -589,50 +584,41 @@ export default function Settings() {
 
         {/* 2. 분석 */}
         <SettingSection
-          title={S.settings.imageSection}
-          description={S.settings.imageSectionDesc}
+          title={S.settings.analysisSection}
+          description={S.settings.analysisSectionDesc}
         >
-          <SettingRow label={S.settings.pdfVisualEngine} description={S.settings.pdfVisualEngineHelp}>
-            <div className="w-56">
-              <Select
-                value={pdfVisualEngine}
-                onValueChange={(value) => setPdfVisualEngine(value as 'gemini' | 'odl')}
-                aria-label={S.settings.pdfVisualEngine}
-                options={[
-                  { value: 'gemini', label: S.settings.pdfVisualEngineGemini },
-                  { value: 'odl', label: S.settings.pdfVisualEngineOdl },
-                ]}
-              />
-            </div>
+          <SettingRow label={S.settings.autoAnalyze} description={S.settings.autoAnalyzeHelp}>
+            <Toggle checked={autoAnalyze} onChange={setAutoAnalyze} ariaLabel={S.settings.autoAnalyze} />
           </SettingRow>
+        </SettingSection>
 
-          <SettingRow
-            label={S.settings.imageProvider}
-          >
+        {/* 3. 이미지 생성 */}
+        <SettingSection
+          title={S.settings.imageSection}
+          description={aiProvider === 'openai' ? S.settings.imageSectionDescOpenAI : S.settings.imageSectionDescGemini}
+        >
+          <SettingRow label={S.settings.imageProvider}>
             <span className="text-sm text-fg-secondary">
-              {aiProvider === 'openai' ? S.settings.aiProviderOpenAI : S.settings.aiProviderGemini}
+              {aiProvider === 'openai' ? S.settings.imageProviderOpenai : S.settings.imageProviderGemini}
             </span>
           </SettingRow>
 
-          {(
-            <SettingRow label={S.settings.imageQuality} description={S.settings.imageQualityHelp}>
-              <div className="w-44">
-                <Select
-                  value={imageQuality}
-                  onValueChange={(value) => setImageQuality(value as 'low' | 'medium' | 'high')}
-                  aria-label={S.settings.imageQuality}
-                  options={[
-                    { value: 'high', label: 'high' },
-                    { value: 'medium', label: 'medium' },
-                    { value: 'low', label: 'low' },
-                  ]}
-                />
-              </div>
-            </SettingRow>
-          )}
-
-          <SettingRow label={S.settings.autoAnalyze} description={S.settings.autoAnalyzeHelp}>
-            <Toggle checked={autoAnalyze} onChange={setAutoAnalyze} ariaLabel={S.settings.autoAnalyze} />
+          <SettingRow
+            label={S.settings.imageQuality}
+            description={aiProvider === 'openai' ? S.settings.imageQualityHelp : S.settings.geminiImageHelp}
+          >
+            <div className="w-44">
+              <Select
+                value={imageQuality}
+                onValueChange={(value) => setImageQuality(value as 'low' | 'medium' | 'high')}
+                aria-label={S.settings.imageQuality}
+                options={[
+                  { value: 'high', label: S.settings.imageQualityHigh },
+                  { value: 'medium', label: S.settings.imageQualityMedium },
+                  { value: 'low', label: S.settings.imageQualityLow },
+                ]}
+              />
+            </div>
           </SettingRow>
         </SettingSection>
 

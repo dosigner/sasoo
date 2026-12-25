@@ -396,7 +396,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
           {costData.efficiency.review_required_tables}
         </span>
         <span>{L.itemsSuffix}</span>
-      </div> : <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
+      </div> : <p className="text-xs text-fg-muted">현재 실행 환경에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
 
       {/* Accordions — collapsed by default, state does not persist */}
       <div className="divide-y divide-border/60 rounded-surface border border-border/60 bg-surface">

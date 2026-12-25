@@ -1,5 +1,6 @@
 import { useContext, useMemo, type RefObject } from 'react';
 import { AppIcon } from '@/components/icons';
+import { CopyButton } from '@/components/ui';
 import { TerminologyContext } from '@/lib/readingGuideContext';
 import type { TerminologyEntry } from '@/lib/readingGuide';
 import { matchTerms } from '@/lib/terminology';
@@ -93,7 +94,7 @@ export default function SelectionExplainPopover({
       role="region"
       aria-label={matchedTerm ? `${matchedTerm.term} 용어 풀이` : '선택한 원문 빠른 작업'}
       data-selection-popover="true"
-      className="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-[min(28rem,calc(100%-24px))] -translate-x-1/2 rounded-surface border border-border bg-surface/95 p-3 shadow-[0_10px_30px_rgba(0,0,0,0.14)] backdrop-blur-md dark:shadow-[0_14px_36px_rgba(0,0,0,0.45)]"
+      className="liquid-glass-pill pointer-events-auto absolute bottom-4 left-1/2 z-20 w-[min(28rem,calc(100%-24px))] -translate-x-1/2 rounded-surface border p-3"
     >
       {matchedTerm ? (
         <div className="space-y-2">
@@ -127,6 +128,11 @@ export default function SelectionExplainPopover({
               {matchedTerm.page ? ` · 첫 등장 p.${matchedTerm.page}` : ''}
             </span>
             <div className="flex items-center gap-1.5">
+              <CopyButton
+                text={`${matchedTerm.term}${matchedTerm.korean ? ` (${matchedTerm.korean})` : ''}: ${matchedTerm.definition}`}
+                label="용어 설명 복사"
+                textLabel="복사"
+              />
               {canQuickSearch && onSearch && (
                 <button
                   type="button"
@@ -141,7 +147,7 @@ export default function SelectionExplainPopover({
                 type="button"
                 onClick={onExplain}
                 aria-label={S.readingGuide.explainSelectionAria}
-                className="inline-flex items-center gap-1.5 rounded-control bg-accent px-2.5 py-1 text-[12px] font-semibold accent-solid-fg transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent"
+                className="liquid-glass-spring inline-flex items-center gap-1.5 rounded-control bg-accent px-2.5 py-1 text-[12px] font-semibold accent-solid-fg hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <AppIcon name="sparkles" className="h-3.5 w-3.5" />
                 사수에게 더 묻기
@@ -160,6 +166,7 @@ export default function SelectionExplainPopover({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            <CopyButton text={selection.text} label="선택한 원문 복사" textLabel="복사" />
             {canQuickSearch && onSearch && (
               <button
                 type="button"
@@ -175,7 +182,7 @@ export default function SelectionExplainPopover({
                 type="button"
                 onClick={onExplain}
                 aria-label={S.readingGuide.explainSelectionAria}
-                className="inline-flex items-center gap-1.5 rounded-control bg-accent px-2.5 py-1.5 text-[12px] font-semibold accent-solid-fg transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent"
+                className="liquid-glass-spring inline-flex items-center gap-1.5 rounded-control bg-accent px-2.5 py-1.5 text-[12px] font-semibold accent-solid-fg hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <AppIcon name="sparkles" className="h-3.5 w-3.5" />
                 {S.readingGuide.explainSelection}

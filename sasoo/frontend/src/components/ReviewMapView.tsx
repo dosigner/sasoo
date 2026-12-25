@@ -2,6 +2,8 @@ import { ChevronDown } from 'lucide-react';
 
 import { Markdown } from '@/components/Markdown';
 import { AppIcon } from '@/components/icons';
+import { CopyButton } from '@/components/ui';
+import { formatReviewMapText, formatReviewPartText } from '@/lib/copyFormatters';
 import type { ReviewMap } from '@/lib/api';
 import { S } from '@/lib/strings';
 
@@ -44,11 +46,19 @@ export default function ReviewMapView({
           </div>
           <p className="mt-1 text-xs text-fg-muted">{S.reviewMap.intro}</p>
         </div>
+        <CopyButton
+          text={() => formatReviewMapText(reviewMap)}
+          label="리뷰 지도 전체 복사"
+          textLabel="복사"
+        />
       </div>
 
       {typeof reviewMap.field_overview === 'string' && reviewMap.field_overview.trim() && (
         <section>
-          <Title>{S.reviewMap.fieldTitle}</Title>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="font-[650] text-fg">{S.reviewMap.fieldTitle}</h3>
+            <CopyButton text={reviewMap.field_overview} label="대분야 개요 복사" size="xs" />
+          </div>
           <div className={`${CARD} py-3 [&_p:last-child]:mb-0`} style={CARD_STYLE}>
             <Markdown>{reviewMap.field_overview}</Markdown>
           </div>
@@ -70,6 +80,12 @@ export default function ReviewMapView({
                       {part.subfield && <span className="block text-sm text-fg-muted">{part.subfield}</span>}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
+                      <CopyButton
+                        text={() => formatReviewPartText(part)}
+                        label={`${part.title} 복사`}
+                        size="xs"
+                        preventDefault
+                      />
                       {page !== null && (
                         <button
                           type="button"
@@ -105,6 +121,13 @@ export default function ReviewMapView({
           <div className="space-y-2">
             {future.map((item, index) => (
               <article key={index} className={`${CARD} py-3`} style={CARD_STYLE}>
+                <div className="flex justify-end">
+                  <CopyButton
+                    text={`**${S.reviewMap.need}:** ${item.need ?? ''}\n**${S.reviewMap.research}:** ${item.research ?? ''}`}
+                    label="향후 과제 복사"
+                    size="xs"
+                  />
+                </div>
                 <Field label={S.reviewMap.need} text={item.need ?? ''} />
                 <Field label={S.reviewMap.research} text={item.research ?? ''} />
               </article>
@@ -119,7 +142,14 @@ export default function ReviewMapView({
           <div className="space-y-2">
             {paths.map((path, index) => (
               <article key={index} className={`${CARD} py-3`} style={CARD_STYLE}>
-                <h4 className="font-[650] text-fg">{path.goal}</h4>
+                <div className="flex items-start justify-between gap-2">
+                  <h4 className="min-w-0 flex-1 font-[650] text-fg">{path.goal}</h4>
+                  <CopyButton
+                    text={`#### ${path.goal}\n${(Array.isArray(path.order) ? path.order : []).map((title, step) => `${step + 1}. ${title}`).join('\n')}`}
+                    label={`${path.goal} 복사`}
+                    size="xs"
+                  />
+                </div>
                 <ol className="mt-1.5 list-decimal pl-5 text-fg">
                   {(Array.isArray(path.order) ? path.order : []).map((title, step) => (
                     <li key={step}>{title}</li>

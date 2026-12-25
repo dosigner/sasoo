@@ -10,15 +10,23 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const apiMocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
+  runAnalysis: vi.fn(),
   uploadPaper: vi.fn(),
   updatePaper: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  navigate: vi.fn(),
+}));
+
+vi.mock('react-router', async (actual) => ({
+  ...(await actual<typeof import('react-router')>()),
+  useNavigate: () => apiMocks.navigate,
 }));
 
 vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
   getSettings: apiMocks.getSettings,
+  runAnalysis: apiMocks.runAnalysis,
   uploadPaper: apiMocks.uploadPaper,
   updatePaper: apiMocks.updatePaper,
 }));
@@ -182,7 +190,8 @@ describe('UploadPanel unified PDF dropzone', () => {
     const retryBtn = [...host.querySelectorAll('button')].find((b) => b.textContent === '다시 시도')!;
     await act(async () => retryBtn.click());
     expect(apiMocks.uploadPaper).toHaveBeenCalledTimes(2);
-    expect(host.textContent).toContain('Example Paper');
+    expect(apiMocks.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(apiMocks.navigate).toHaveBeenCalledWith('/workbench/1');
   });
 
   it('never displays analysis completed while parsing after 100% upload', async () => {
@@ -220,33 +229,8 @@ describe('UploadPanel unified PDF dropzone', () => {
         folder_name: 'parsed',
       } as UploadResponse);
     });
-    expect(section.getAttribute('data-upload-stage')).toBe('classified');
-  });
-
-  it('keeps entered options while closed content is inert', async () => {
-    const host = await renderPanel(0);
-    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
-    selectFilesOnInput(input, [new File(['pdf'], 'paper.pdf', { type: 'application/pdf' })]);
-
-    const upload = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('아카이브에 추가'))!;
-    await act(async () => upload.click());
-
-    const toggle = host.querySelector<HTMLButtonElement>('[aria-expanded="false"][aria-label="분석 옵션 펼치기"]')!;
-    const options = host.querySelector('.analysis-options')!;
-    expect(options.hasAttribute('inert')).toBe(true);
-    expect(options.getAttribute('aria-hidden')).toBe('true');
-
-    act(() => toggle.click());
-    expect(options.hasAttribute('inert')).toBe(false);
-    const textarea = options.querySelector('textarea')!;
-    act(() => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(textarea, '수식 유도');
-      textarea.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    act(() => toggle.click());
-    expect(options.hasAttribute('inert')).toBe(true);
-    act(() => toggle.click());
-    expect(options.querySelector('textarea')?.value).toBe('수식 유도');
+    expect(apiMocks.toastSuccess).toHaveBeenCalledTimes(1);
+    expect(apiMocks.navigate).toHaveBeenCalledWith('/workbench/2');
   });
 
   it('activates bottom parsing BorderBeam only after 3s of indeterminate parsing and clears on finish or reduced motion', async () => {
@@ -290,7 +274,7 @@ describe('UploadPanel unified PDF dropzone', () => {
     expect(statusShell.getAttribute('data-parsing-beam-active')).toBe('true');
     expect(host.textContent).not.toContain('분석 완료');
 
-    // Finish parsing -> status shell unmounts cleanly
+    // Finish parsing -> navigates straight to Workbench and clears status shell
     await act(async () => {
       resolveUpload({
         id: 7,
@@ -301,6 +285,7 @@ describe('UploadPanel unified PDF dropzone', () => {
         folder_name: 'long-parsed',
       } as UploadResponse);
     });
+    expect(apiMocks.navigate).toHaveBeenCalledWith('/workbench/7');
     expect(host.querySelector('.upload-status-shell')).toBeNull();
 
     // Reduced motion keeps parsing beam off even past 3 seconds

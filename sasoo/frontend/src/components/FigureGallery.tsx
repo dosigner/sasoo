@@ -9,7 +9,9 @@ import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
 import { cancelFigureExplanation, generateFigureExplanation } from '@/lib/api';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { AppIcon } from '@/components/icons';
-import { Badge, Tooltip } from '@/components/ui';
+import { Badge, CopyButton, Tooltip } from '@/components/ui';
+import { shouldIgnoreCardClick } from '@/lib/clipboard';
+import { formatFigureText } from '@/lib/copyFormatters';
 import type { BadgeProps } from '@/components/ui/Badge';
 import CoverFlow from '@/components/amicro/CoverFlow';
 
@@ -394,6 +396,11 @@ function Lightbox({
                 <AppIcon name="chevron-right" className="w-4 h-4" />
               </button>
             </div>
+            {/* Copy figure info */}
+            <CopyButton
+              text={() => formatFigureText(figure, cached?.explanation ?? streamedText)}
+              label="그림 정보 복사"
+            />
             {/* Download */}
             <button
               onClick={handleDownload}
@@ -487,6 +494,13 @@ function Lightbox({
                       {cached.modelUsed}
                     </Badge>
                   )}
+                  <CopyButton
+                    text={cached?.explanation ?? streamedText}
+                    label="그림 설명 복사"
+                    textLabel="설명 복사"
+                    size="xs"
+                    className={cached?.modelUsed && cached.modelUsed !== 'cached' ? '' : 'ml-auto'}
+                  />
                 </div>
                 {isLoading && (
                   <p role="status" className="flex items-center gap-2 text-xs text-fg-muted mb-4">
@@ -502,7 +516,7 @@ function Lightbox({
               <div className="flex flex-col items-center justify-center h-full text-center p-8">
                 <AppIcon name="library" className="w-10 h-10 text-fg-muted mb-3" />
                 <p className="text-sm text-fg-muted">
-                  {generationSupported ? S.figures.clickForExplanation : cancelSupported ? '그림 설명을 생성하려면 이 논문의 그림 모델을 승인해 주세요.' : 'Unsupported: 이 실행 모드에서는 새 Figure 설명을 만들 수 없어요.'}
+                  {generationSupported ? S.figures.clickForExplanation : cancelSupported ? '그림 설명을 생성하려면 이 논문의 그림 모델을 승인해 주세요.' : '현재 실행 환경에서는 새 그림 설명을 만들 수 없어요.'}
                 </p>
               </div>
             )}
@@ -571,7 +585,10 @@ function FigureCard({
       data-citation-anchor={citationAnchor(figure)}
       role="button"
       tabIndex={0}
-      onClick={() => onOpen(index)}
+      onClick={(event) => {
+        if (shouldIgnoreCardClick(event)) return;
+        onOpen(index);
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -604,7 +621,7 @@ function FigureCard({
       <div className="space-y-2 p-3">
         <div>
           <div className="flex items-center gap-2">
-            <h4 className="min-w-0 flex-1 truncate text-xs font-[650] text-fg">
+            <h4 className="min-w-0 flex-1 select-text truncate text-xs font-[650] text-fg">
               {figure.figure_num || `Figure ${index + 1}`}
             </h4>
             {showReviewDot && (
@@ -624,7 +641,7 @@ function FigureCard({
             </div>
           )}
           {figure.caption && (
-            <p className="mt-2 line-clamp-3 text-xs leading-relaxed text-fg-muted">
+            <p className="mt-2 select-text line-clamp-3 text-xs leading-relaxed text-fg-muted">
               {figure.caption}
             </p>
           )}
@@ -645,9 +662,14 @@ function FigureCard({
           </div>
         )}
 
-        {(subfigureMetaLine || (typeof figure.page_number === 'number' && onJumpToFigurePage)) && (
-          <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-fg-muted">
-            <span>{subfigureMetaLine}</span>
+        <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-fg-muted">
+          <span>{subfigureMetaLine}</span>
+          <div className="flex items-center gap-0.5">
+            <CopyButton
+              text={() => formatFigureText(figure)}
+              label={`${figure.figure_num || `Figure ${index + 1}`} 정보 복사`}
+              size="xs"
+            />
             {typeof figure.page_number === 'number' && onJumpToFigurePage && (
               <button
                 type="button"
@@ -663,7 +685,7 @@ function FigureCard({
               </button>
             )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

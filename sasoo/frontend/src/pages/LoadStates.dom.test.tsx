@@ -74,13 +74,14 @@ it('does not offer deletion for a synthetic Rust library paper', async () => {
     mutation_supported: false,
   }], total: 1 });
   await render(<Library />);
-  expect(container.textContent).toContain('Partial');
+  expect(container.textContent).toContain('부분 완료');
   expect(container.querySelector('button[aria-label="synthetic paper 삭제"]')).toBeNull();
 });
 it('disables persisted settings in synthetic Rust mode', async () => {
   mocks.getSettings.mockResolvedValue({ mutation_supported: false, backend_mode: 'rust-synthetic' });
   await render(<Settings />);
-  expect(container.textContent).toContain('Unsupported: 격리 Rust 실행');
+  expect(container.textContent).toContain('현재 읽기 전용 실행 환경에서는 공급사, API 키, 보관함 설정을 바꿀 수 없어요.');
+  expect(container.textContent).not.toContain('Unsupported');
   expect(container.querySelector('fieldset')?.disabled).toBe(true);
 });
 it('removes only the clicked tag when multiple tags are active', async () => {
