@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Markdown, ReadingInlineText } from './Markdown';
+import { SECONDARY_EMPHASIS_LIMITS, SUMMARY_EMPHASIS_LIMITS } from '@/lib/rehypeHighlightMark';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -271,5 +272,54 @@ describe('reading Markdown', () => {
     expect(container.textContent).toContain('C++과 G++');
     expect(container.querySelector('code')?.textContent).toBe('++code++');
     expect(container.querySelector('code u')).toBeNull();
+  });
+
+  it('parses cross-node KaTeX inside ++underline++ and strips delimiters cleanly when over threshold', () => {
+    const shortSrc = '제약은 ++action supervision($\\ell_1$ loss)++예요.';
+    const shortEl = render(<Markdown codeTools emphasisLimits={SUMMARY_EMPHASIS_LIMITS}>{shortSrc}</Markdown>);
+    const u = shortEl.querySelector('u.reading-underline');
+    expect(u).not.toBeNull();
+    expect(u?.querySelector('.katex')).not.toBeNull();
+    expect(shortEl.textContent).not.toContain('++');
+
+    const longSrc = '방법은 ++action supervision($\\ell_1$ loss 및 contrastive objective)++로 학습해요.';
+    const longEl = render(<Markdown codeTools emphasisLimits={SUMMARY_EMPHASIS_LIMITS}>{longSrc}</Markdown>);
+    expect(longEl.querySelector('u.reading-underline')).toBeNull();
+    expect(longEl.querySelector('.katex')).not.toBeNull();
+    expect(longEl.textContent).not.toContain('++');
+    expect(longEl.textContent).toContain('action supervision(');
+  });
+
+  it('enforces SUMMARY_EMPHASIS_LIMITS and SECONDARY_EMPHASIS_LIMITS cleanly without losing text', () => {
+    const source = [
+      '### 목표',
+      '',
+      '==목표 섹션에서는 형광펜이 자동 해제되어야 해요==.',
+      '',
+      '### 문제',
+      '',
+      '==이 문장은 삼십이 자를 훌쩍 넘기기 때문에 노란 형광펜이 자동으로 해제되어야 하는 매우 긴 결론 문장이야==.',
+      '',
+      '### 해결 원리',
+      '',
+      '==짧은 첫 결론==과 ==두 번째 결론==이며 **하나**, **둘**, **셋**, **넷**, **다섯**이에요.',
+      '',
+      '둘째 문단에서 **하나**를 다시 쓰고 **여섯**을 붙여요.',
+    ].join('\n');
+    const summaryEl = render(<Markdown codeTools emphasisLimits={SUMMARY_EMPHASIS_LIMITS}>{source}</Markdown>);
+    expect([...summaryEl.querySelectorAll('mark.reading-mark')].map((el) => el.textContent)).toEqual(['짧은 첫 결론']);
+    expect(summaryEl.textContent).not.toContain('==');
+    expect(summaryEl.textContent).toContain('두 번째 결론');
+    const paras = summaryEl.querySelectorAll('p');
+    const solutionFirst = [...paras].find((p) => p.textContent?.includes('짧은 첫 결론'));
+    const solutionSecond = [...paras].find((p) => p.textContent?.includes('둘째 문단에서'));
+    expect([...(solutionFirst?.querySelectorAll('strong') ?? [])].map((el) => el.textContent)).toEqual(['하나', '둘', '셋']);
+    expect([...(solutionSecond?.querySelectorAll('strong') ?? [])].map((el) => el.textContent)).toEqual(['여섯']);
+
+    const secondarySrc = '==보조 영역 형광펜==과 **하나**, **둘**, **셋**을 써요.';
+    const secEl = render(<Markdown codeTools emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{secondarySrc}</Markdown>);
+    expect(secEl.querySelectorAll('mark.reading-mark').length).toBe(0);
+    expect([...secEl.querySelectorAll('strong')].map((el) => el.textContent)).toEqual(['하나', '둘']);
+    expect(secEl.textContent).not.toContain('==');
   });
 });
