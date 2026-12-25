@@ -82,3 +82,39 @@ it('keeps edits after a conflict until the user discards them and never renders 
   expect(api.getSettings).toHaveBeenCalledTimes(2);
   expect(container.querySelector<HTMLInputElement>('#settings-gemini-key')!.value).toBe('');
 });
+
+it('shows Google Nano Banana 3 copy, Korean quality labels, no figure_gen, and separates auto-analyze from image generation', async () => {
+  act(() => root.unmount());
+  container.remove();
+  api.getSettings.mockResolvedValue({
+    ...initial,
+    ai_provider: 'gemini',
+    active_provider: 'gemini',
+    image_quality: 'high',
+    auto_analyze: true,
+    mutation_supported: true,
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const router = createMemoryRouter([{ path: '/', element: <Settings /> }]);
+  await act(async () => root.render(<RouterProvider router={router} />));
+
+  const sections = [...container.querySelectorAll('section')];
+  const analysisSection = sections.find((s) => s.querySelector('h2')?.textContent?.trim() === '분석');
+  const imageSection = sections.find((s) => s.querySelector('h2')?.textContent?.trim() === '이미지 생성');
+  expect(analysisSection).toBeDefined();
+  expect(imageSection).toBeDefined();
+  expect(analysisSection?.textContent).toContain('업로드 후 자동 분석');
+  expect(imageSection?.textContent).not.toContain('업로드 후 자동 분석');
+
+  expect(imageSection?.textContent).toContain('Google · Nano Banana 3');
+  expect(imageSection?.textContent).not.toContain('Sunburst');
+  expect(imageSection?.textContent).not.toContain('Flare');
+  expect(imageSection?.textContent).not.toContain('OpenAI API 키');
+  expect(container.textContent).not.toContain('(figure_gen)');
+
+  const qualityTrigger = imageSection?.querySelector<HTMLButtonElement>('button[aria-label="도해 품질"]');
+  expect(qualityTrigger?.textContent).toContain('높음');
+  expect(qualityTrigger?.textContent).not.toMatch(/\bhigh\b|\bmedium\b|\blow\b/);
+});

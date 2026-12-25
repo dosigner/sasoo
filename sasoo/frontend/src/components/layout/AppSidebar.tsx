@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
 import { Sun, Moon } from 'lucide-react';
 import { S } from '@/lib/strings';
@@ -37,8 +37,10 @@ export default function AppSidebar() {
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem(COLLAPSE_KEY) === 'true'
   );
+  const [animateCollapse, setAnimateCollapse] = useState(false);
 
-  const toggle = useCallback(() => {
+  const toggle = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    setAnimateCollapse(event.detail !== 0);
     setCollapsed((prev) => {
       localStorage.setItem(COLLAPSE_KEY, String(!prev));
       return !prev;
@@ -63,6 +65,7 @@ export default function AppSidebar() {
     <aside
       className={`app-sidebar ${collapsed ? 'app-sidebar-collapsed' : ''}`}
       aria-label={S.app.name}
+      data-animate-collapse={animateCollapse || undefined}
     >
       <div className="app-sidebar-brand">
         <img src={appIcon32} alt="Sasoo" className="h-8 w-8 shrink-0" />

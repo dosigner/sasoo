@@ -5,12 +5,18 @@ import { generatePaperBanana, runSynthesis } from '@/lib/api';
 import { assignBlocks, pickReproRows } from '@/lib/synthesisBlocks';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
+import { CopyButton } from '@/components/ui';
 import Modal from '@/components/ui/Modal';
+import {
+  formatProblemBlockText,
+  formatReproductionRowsText,
+  formatSynthesisSummaryText,
+} from '@/lib/copyFormatters';
 import { VisualizationGallery, useVisualizationActions } from '../VisualizationGallery';
 import { DiagramCard } from './DiagramCard';
 import { DiagramLightbox, type LightboxTarget } from './DiagramLightbox';
 import { EquationChain } from './EquationChain';
-import { FigureStrip } from './FigureStrip';
+import { FigureStrip, resolveResultFigures } from './FigureStrip';
 import { BlockSection, ProblemBlock, ReproductionBlock, SummaryBlock, problemFields } from './blocks';
 
 const T = S.synthesis;
@@ -144,7 +150,7 @@ export function SynthesisView({
             </button>
           )}
         </div>
-        {!synthesisSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
+        {!synthesisSupported && <p className="text-xs text-fg-muted">현재 실행 환경에서는 종합을 별도로 생성할 수 없어요.</p>}
         {buildError && <p className="text-2xs text-danger">{buildError}</p>}
         {imageAction}
         <VisualizationGallery actions={actions} visualizations={visualizations} legacyMermaid={legacyMermaid} loading={analysisRunning} />
@@ -159,9 +165,12 @@ export function SynthesisView({
   const repro = pickReproRows(recipe?.recipe ?? null, synthesis.key_parameters);
   const diagramsPending = !visualizations && analysisRunning;
   const methodCount = blocks.method.length + (blocks.concept ? 1 : 0);
+  const hasResultSection = resolveResultFigures(synthesis.result_figures, figures).length > 0
+    || blocks.result.length > 0
+    || diagramsPending;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="workbench-tab-heading">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-fg">{T.viewTitle}</h2>
@@ -188,15 +197,23 @@ export function SynthesisView({
         </div>
       </div>
       {actions.exportError && <p className="text-2xs text-danger">{actions.exportError}</p>}
-      {!synthesisSupported && <p className="text-xs text-fg-muted">Unsupported: 이 실행 모드에서는 종합을 별도로 생성할 수 없어요.</p>}
+      {!synthesisSupported && <p className="text-xs text-fg-muted">현재 실행 환경에서는 종합을 별도로 생성할 수 없어요.</p>}
       {buildError && <p className="text-2xs text-danger">{buildError}</p>}
 
-      <BlockSection icon={<FileText className="h-4 w-4 text-accent" />} title={T.blockTitleSummary}>
+      <BlockSection
+        icon={<FileText className="h-4 w-4 text-accent" />}
+        title={T.blockTitleSummary}
+        action={<CopyButton text={() => formatSynthesisSummaryText(synthesis)} label="핵심 요약 복사" size="xs" />}
+      >
         <SummaryBlock synthesis={synthesis} />
       </BlockSection>
 
       {hasProblem && (
-        <BlockSection icon={<Target className="h-4 w-4 text-accent" />} title={T.blockTitleProblem}>
+        <BlockSection
+          icon={<Target className="h-4 w-4 text-accent" />}
+          title={T.blockTitleProblem}
+          action={<CopyButton text={() => formatProblemBlockText(deepDive)} label="문제와 기여 복사" size="xs" />}
+        >
           <ProblemBlock deepDive={deepDive} />
         </BlockSection>
       )}
@@ -216,17 +233,29 @@ export function SynthesisView({
         {diagramsPending && <SkeletonCard />}
       </BlockSection>
 
-      <BlockSection
-        icon={<BarChart3 className="h-4 w-4 text-accent" />}
-        title={T.blockTitleResult}
-        meta={blocks.result.length > 0 ? T.diagramCount(blocks.result.length) : undefined}
-      >
-        <FigureStrip refs={synthesis.result_figures} figures={figures} onOpenFigure={onOpenFigure} />
-        {blocks.result.map(card)}
-        {diagramsPending && <SkeletonCard />}
-      </BlockSection>
+      {hasResultSection && (
+        <BlockSection
+          icon={<BarChart3 className="h-4 w-4 text-accent" />}
+          title={T.blockTitleResult}
+          meta={blocks.result.length > 0 ? T.diagramCount(blocks.result.length) : undefined}
+        >
+          <FigureStrip refs={synthesis.result_figures} figures={figures} onOpenFigure={onOpenFigure} />
+          {blocks.result.map(card)}
+          {diagramsPending && <SkeletonCard />}
+        </BlockSection>
+      )}
 
-      <BlockSection icon={<AppIcon name="recipe" className="h-4 w-4 text-accent" />} title={T.blockTitleRepro}>
+      <BlockSection
+        icon={<AppIcon name="recipe" className="h-4 w-4 text-accent" />}
+        title={T.blockTitleRepro}
+        action={repro.rows.length > 0 ? (
+          <CopyButton
+            text={() => formatReproductionRowsText(repro.rows, repro.showNotes)}
+            label="재현 핵심 표 복사"
+            size="xs"
+          />
+        ) : undefined}
+      >
         <ReproductionBlock rows={repro.rows} showNotes={repro.showNotes} onOpenRecipe={onOpenRecipe} />
       </BlockSection>
 

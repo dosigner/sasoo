@@ -18,14 +18,53 @@ const CODE_SPLIT = /(```[\s\S]*?```|`[^`\n]*`)/g;
 // 짝이 맞는 델리미터 사이를 non-greedy로 매칭.
 const DISPLAY = /\\\[([\s\S]+?)\\\]/g;
 const INLINE = /\\\(([\s\S]+?)\\\)/g;
+const MATH_SPLIT = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g;
+const BARE_MATH =
+  /(?<![A-Za-z0-9_])(?:([A-Za-z][A-Za-z0-9']*)\s*∈\s*([ℝR])\^\{([^{}\r\n]+)\}|([ℝR])\^\{([^{}\r\n]+)\}|([A-Za-z][A-Za-z0-9']*)\s*∈\s*(\[[\s0-9.,+\-∞a-zA-Z]{1,24}\]))/g;
+
+function normalizeBareMath(text: string): string {
+  return text
+    .split(MATH_SPLIT)
+    .map((part) => {
+      if (part.startsWith('$') && part.endsWith('$')) {
+        return part;
+      }
+      return part.replace(
+        BARE_MATH,
+        (
+          _match,
+          lhsSet?: string,
+          _setSymbol?: string,
+          setExp?: string,
+          loneExpSymbol?: string,
+          loneExp?: string,
+          lhsInterval?: string,
+          interval?: string,
+        ) => {
+          if (lhsSet && setExp) {
+            return `$${lhsSet} \\in \\mathbb{R}^{${setExp.replace(/×/g, ' \\times ')}}$`;
+          }
+          if (loneExpSymbol && loneExp) {
+            return `$\\mathbb{R}^{${loneExp.replace(/×/g, ' \\times ')}}$`;
+          }
+          if (lhsInterval && interval) {
+            return `$${lhsInterval} \\in ${interval}$`;
+          }
+          return _match;
+        },
+      );
+    })
+    .join('');
+}
 
 function convertSegment(text: string): string {
   // display를 먼저 처리(더 긴 델리미터 우선).
   // 치환은 함수 형태로 작성한다 — replace 문자열에서 $$는 리터럴 $ 로 해석되어
   // 개수 오류를 내기 때문.
-  return text
+  const delimited = text
     .replace(DISPLAY, (_match, inner) => `$$${inner}$$`)
     .replace(INLINE, (_match, inner) => `$${inner}$`);
+  return normalizeBareMath(delimited);
 }
 
 export function normalizeMathDelimiters(md: string): string {

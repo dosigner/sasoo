@@ -7,7 +7,7 @@ use crate::{
         DocumentArtifact,
         artifacts::{VersionReceipt, full_text, page_text, read_bounded},
     },
-    types::ProviderId,
+    types::{PaperId, ProviderId},
 };
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -34,6 +34,7 @@ fn invalid() -> SasooError {
 pub(super) fn prepare(
     db: &crate::storage::db::Db,
     root: &Path,
+    paper: PaperId,
     path: &Path,
     receipt: &VersionReceipt,
     document: &DocumentArtifact,
@@ -79,6 +80,7 @@ pub(super) fn prepare(
     }
     let serialized = serde_json::to_vec(document).map_err(|_| invalid())?;
     input.profile = crate::analysis::agents::reader_settings(db)?;
+    super::development::apply_paper_analysis_options(db, paper, &mut input)?;
     input.frozen_agent_catalog = crate::analysis::agents::catalog(root)?
         .into_values()
         .map(|entry| entry.frozen)

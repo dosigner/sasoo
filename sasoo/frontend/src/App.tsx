@@ -15,6 +15,7 @@ import AppSidebar from '@/components/layout/AppSidebar';
 import PageScaffold from '@/components/layout/PageScaffold';
 import WorkbenchScaffold from '@/components/layout/WorkbenchScaffold';
 import { ContentState, TooltipProvider } from '@/components/ui';
+import LiquidGlassFilters from '@/components/ui/LiquidGlassFilters';
 
 // Pages
 const HomePage = lazy(() => import('@/pages/Home'));
@@ -91,8 +92,9 @@ function App() {
 
   return (
     <TooltipProvider>
-      <ToastProvider>
+      <ToastProvider avoidCornerLauncher={isWorkbench}>
         <ErrorBoundary>
+          <LiquidGlassFilters />
           <div className="app-shell">
             <Titlebar />
             <UpdateBanner />

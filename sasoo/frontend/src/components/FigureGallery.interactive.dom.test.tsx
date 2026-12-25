@@ -69,6 +69,7 @@ it.each([true, false])('opens a stored explanation without generation when suppo
 
 it('does not start a stream for a read-only paper', async () => {
   await open(false);
-  expect(container.textContent).toContain('Unsupported');
+  expect(container.textContent).toContain('현재 실행 환경에서는 새 그림 설명을 만들 수 없어요.');
+  expect(container.textContent).not.toContain('Unsupported');
   expect(api.generateFigureExplanation).not.toHaveBeenCalled();
 });

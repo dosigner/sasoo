@@ -625,15 +625,18 @@ fn completed_analysis_core_atomically_promotes_valid_article_and_review_only() {
             latest(&db, "analysis/visualization"),
             Some(old_visualization.0.to_string())
         );
-        let status: String = db
+        let (status, analyzed_at): (String, Option<String>) = db
             .blocking_call(|c| {
-                Ok(
-                    c.query_row("SELECT status FROM papers WHERE id=1", [], |r| r.get(0))
-                        .unwrap(),
+                Ok(c.query_row(
+                    "SELECT status, analyzed_at FROM papers WHERE id=1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
+                .unwrap())
             })
             .unwrap();
         assert_eq!(status, if review { "completed" } else { "error" });
+        assert!(analyzed_at.as_deref().is_some_and(|v| !v.trim().is_empty()));
         let expected = if review {
             "analysis/review_map"
         } else {

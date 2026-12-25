@@ -1,0 +1,11 @@
+/* Adjacent panels must reflow together during these transitions. */
+@media (prefers-reduced-motion: no-preference) {
+  .app-sidebar[data-animate-collapse] {
+    overflow-x: clip;
+    transition: width 180ms var(--ease-in-out-strong);
+  }
+
+  .workbench-pane-transition {
+    transition: width 180ms var(--ease-in-out-strong);
+  }
+}

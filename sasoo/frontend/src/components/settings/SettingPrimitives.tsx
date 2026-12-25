@@ -1,4 +1,6 @@
+import { useId, useState } from 'react';
 import { AppIcon, type AppIconName } from '@/components/icons';
+import SelectionIndicator from '@/components/ui/SelectionIndicator';
 
 // ---------------------------------------------------------------------------
 // 설정·프로필 공용 레이아웃 원시 컴포넌트.
@@ -16,12 +18,18 @@ export function SettingSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="archive-panel panel-compact">
-      <h2 className="text-sm font-semibold tracking-apple-body text-fg">{title}</h2>
-      {description && (
-        <p className="mt-1 text-xs text-fg-muted">{description}</p>
-      )}
-      <div className="mt-3 flex flex-col gap-1">{children}</div>
+    <section className="space-y-2">
+      <div className="px-1">
+        <h2 className="text-[13px] font-semibold tracking-apple-body text-fg-secondary">
+          {title}
+        </h2>
+        {description && (
+          <p className="mt-0.5 text-xs text-fg-muted">{description}</p>
+        )}
+      </div>
+      <div className="archive-panel overflow-hidden divide-y divide-border/50">
+        {children}
+      </div>
     </section>
   );
 }
@@ -93,6 +101,9 @@ export function SegmentGroup({
   onChange: (key: string) => void;
   ariaLabel: string;
 }) {
+  const indicatorId = useId();
+  const [instant, setInstant] = useState(false);
+
   return (
     <div
       role="radiogroup"
@@ -100,6 +111,7 @@ export function SegmentGroup({
       onKeyDown={(event) => {
         if (!options.length || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
+        setInstant(true);
         const index = Math.max(0, options.findIndex((option) => option.key === value));
         const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + direction + options.length) % options.length;
@@ -117,15 +129,19 @@ export function SegmentGroup({
             role="radio"
             aria-checked={active}
             tabIndex={active ? 0 : -1}
-            onClick={() => onChange(opt.key)}
-            className={`inline-flex items-center gap-2 rounded-control px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent ${
+            onClick={(event) => {
+              setInstant(event.detail === 0);
+              onChange(opt.key);
+            }}
+            className={`relative inline-flex items-center gap-2 rounded-control px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent ${
               active
-                ? 'bg-surface font-medium text-fg shadow-xs'
+                ? 'font-medium text-fg'
                 : 'text-fg-muted hover:text-fg-secondary'
             }`}
           >
-            {opt.icon && <AppIcon name={opt.icon} className="h-4 w-4" />}
-            {opt.label}
+            {active && <SelectionIndicator id={`segment-${indicatorId}`} instant={instant} className="rounded-control bg-surface shadow-xs" />}
+            {opt.icon && <AppIcon name={opt.icon} className="relative h-4 w-4" />}
+            <span className="relative">{opt.label}</span>
           </button>
         );
       })}

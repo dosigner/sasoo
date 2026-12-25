@@ -4,6 +4,8 @@ import { ArrowRight } from 'lucide-react';
 import type { SynthesisResult } from '@/lib/api';
 import { formatMetricValue } from '@/lib/synthesisBlocks';
 import { S } from '@/lib/strings';
+import { CopyButton } from '@/components/ui';
+import { hasActiveTextSelection } from '@/lib/clipboard';
 
 const T = S.synthesis;
 
@@ -11,11 +13,13 @@ export function BlockSection({
   icon,
   title,
   meta,
+  action,
   children,
 }: {
   icon: ReactNode;
   title: string;
   meta?: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -23,7 +27,12 @@ export function BlockSection({
       <header className="flex items-center gap-2">
         {icon}
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        {meta && <span className="ml-auto text-2xs text-fg-muted tabular-nums">{meta}</span>}
+        {(meta || action) && (
+          <div className="ml-auto flex items-center gap-1.5">
+            {meta && <span className="text-2xs text-fg-muted tabular-nums">{meta}</span>}
+            {action}
+          </div>
+        )}
       </header>
       {children}
     </section>
@@ -43,7 +52,10 @@ function ClampText({
   return (
     <p
       className={`cursor-text ${open ? '' : lines === 2 ? 'line-clamp-2' : 'line-clamp-3'} ${className}`}
-      onClick={() => setOpen((v) => !v)}
+      onClick={() => {
+        if (hasActiveTextSelection()) return;
+        setOpen((v) => !v);
+      }}
       title={open ? T.less : T.more}
     >
       {text}
@@ -95,7 +107,10 @@ export function ProblemBlock({ deepDive }: { deepDive: Record<string, unknown> |
           { label: T.toBe, text: toBe },
         ].map(({ label, text }) => (
           <div key={label} className="card">
-            <p className="mb-1 text-2xs tracking-[0.06em] text-fg-muted">{label}</p>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <p className="text-2xs tracking-[0.06em] text-fg-muted">{label}</p>
+              {text && <CopyButton text={text} label={`${label} 복사`} size="xs" />}
+            </div>
             {text ? (
               <ClampText text={text} lines={3} className="text-xs leading-relaxed text-fg-secondary" />
             ) : (

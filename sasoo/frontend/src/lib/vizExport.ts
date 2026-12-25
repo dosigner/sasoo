@@ -65,12 +65,21 @@ export async function exportVisualizationsZip(
     try {
       if (item.tool === 'mermaid' && item.mermaid_code) {
         sources.file(`${base}.mmd`, item.mermaid_code);
-        const rendered = await renderMermaidSvg(item.mermaid_code);
+        const rendered = await renderMermaidSvg(item.mermaid_code, {
+          title: item.title,
+          description: item.description,
+        });
         if ('svg' in rendered) {
-          const blob = await svgToPngBlob(rendered.svg);
+          if (rendered.html) {
+            sources.file(`${base}.html`, rendered.html);
+          }
+          images.file(`${base}.svg`, rendered.svg);
+          const blob = await svgToPngBlob(rendered.svg, 2, rendered.paperColor);
           if (blob) {
             imageName = `${base}.png`;
             images.file(imageName, blob);
+          } else {
+            imageName = `${base}.svg`;
           }
         }
       } else if (item.tool === 'paperbanana' && item.image_url) {

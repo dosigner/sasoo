@@ -181,9 +181,28 @@ describe('DeepDiveSummary', () => {
     vi.spyOn(transfer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 300, 500, 20));
     act(() => container.dispatchEvent(new Event('scroll')));
     expect(container.querySelector('[data-summary-link="answers"]')?.getAttribute('aria-current')).toBe('location');
+    expect(container.querySelector('[data-summary-link="answers"]')?.className).toContain('border-accent');
+    expect(container.querySelector('[data-summary-link="answers"]')?.className).toContain('font-semibold');
+    expect(container.querySelector('[data-summary-link="answers"]')?.className).toContain('text-fg');
     expect(container.querySelector('[data-summary-link="transfer"]')?.getAttribute('aria-current')).toBeNull();
+    expect(container.querySelector('[data-summary-link="transfer"]')?.className).toContain('border-transparent');
+    expect(container.querySelector('[data-summary-link="transfer"]')?.className).not.toContain('border-accent');
     vi.spyOn(transfer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 5, 500, 20));
     act(() => container.dispatchEvent(new Event('scroll')));
     expect(container.querySelector('[data-summary-link="transfer"]')?.getAttribute('aria-current')).toBe('location');
+    expect(container.querySelector('[data-summary-link="transfer"]')?.className).toContain('border-accent');
+    expect(container.querySelector('[data-summary-link="transfer"]')?.className).toContain('font-semibold');
+    expect(container.querySelector('[data-summary-link="transfer"]')?.className).toContain('text-fg');
+    expect(container.querySelector('[data-summary-link="answers"]')?.className).toContain('border-transparent');
+    expect(container.querySelector('[data-summary-link="answers"]')?.className).not.toContain('border-accent');
+  });
+
+  it('adds sticky-nav scroll margin to summary anchors so TOC jumps do not cover headings', () => {
+    const { container } = render();
+    const anchors = [...container.querySelectorAll<HTMLElement>('[data-summary-anchor]')];
+    expect(anchors.length).toBeGreaterThanOrEqual(3);
+    for (const anchor of anchors) {
+      expect(anchor.className).toContain('scroll-mt-16');
+    }
   });
 });

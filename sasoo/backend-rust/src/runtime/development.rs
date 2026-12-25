@@ -2,14 +2,17 @@
 use super::calculator_live::{self, Approval};
 use super::synthetic_server::{FixtureSource, child_dir, open_queue, read_file, read_fixture};
 use crate::{
+    analysis::config::ConfigInput,
     error::{Result, SasooError},
     http::analysis::AnalysisService,
     storage::{
-        db::db_sql_error,
+        db::{Db, db_sql_error},
         migrations::{create_backup, migrate_owned_db},
     },
+    types::PaperId,
 };
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
@@ -79,6 +82,7 @@ pub fn open(
         if let Some(live) = super::live_analysis::prepare(
             &credential_db,
             &approval_root,
+            paper,
             &path,
             &receipt,
             &document,
@@ -133,6 +137,8 @@ pub fn open(
             digest.update(bytes);
         }
         let mut input = fixture.config.snapshot().clone();
+        // Freeze paper options before checking approvals. Replay still requires exact request matches.
+        apply_paper_analysis_options(&credential_db, paper, &mut input)?;
         input
             .prompt_schema_hashes
             .insert("offline_provider_cassette".into(), digest.finalize().into());
@@ -227,6 +233,95 @@ pub fn open(
         open_queue(root, db, executable, admit, shutdown, false)?,
         pdf,
     ))
+}
+
+pub(super) fn apply_paper_analysis_options(
+    db: &Db,
+    paper: PaperId,
+    input: &mut ConfigInput,
+) -> Result<()> {
+    let (focus, level) = db.blocking_call(move |conn| {
+        let has_papers: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='papers')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_sql_error)?;
+        if !has_papers {
+            return Ok((None, None));
+        }
+        let row: Option<(Option<String>, Option<String>)> = conn
+            .query_row(
+                "SELECT analysis_focus, explanation_level FROM papers WHERE id = ?1",
+                params![paper.0],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_sql_error)?;
+        let Some((raw_focus, raw_level)) = row else {
+            return Ok((None, None));
+        };
+        let focus = raw_focus
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .and_then(|s| serde_json::from_str::<Value>(s).ok())
+            .and_then(|value| {
+                let mut chips: Vec<String> = Vec::new();
+                if let Some(items) = value.get("chips").and_then(Value::as_array) {
+                    for item in items {
+                        if let Some(key) = item.as_str().map(str::trim)
+                            && matches!(
+                                key,
+                                "reproduction"
+                                    | "contribution"
+                                    | "limitations"
+                                    | "theory"
+                                    | "related_work"
+                            )
+                            && !chips.iter().any(|existing| existing == key)
+                        {
+                            chips.push(key.to_owned());
+                        }
+                    }
+                }
+                let note: String = value
+                    .get("note")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("")
+                    .chars()
+                    .take(2000)
+                    .collect();
+                if chips.is_empty() && note.is_empty() {
+                    None
+                } else {
+                    Some(json!({ "chips": chips, "note": note }))
+                }
+            });
+        let level = raw_level
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| {
+                matches!(
+                    *s,
+                    "elementary" | "middle" | "high" | "undergrad" | "masters" | "phd"
+                )
+            })
+            .map(str::to_owned);
+        Ok((focus, level))
+    })?;
+    if let Some(focus) = focus {
+        input.focus = focus;
+    }
+    if let Some(level) = level {
+        if !input.profile.is_object() {
+            input.profile = json!({});
+        }
+        input.profile["explanation_level"] = json!(level);
+    }
+    Ok(())
 }
 
 fn initialize_database(root: &Path) -> Result<()> {

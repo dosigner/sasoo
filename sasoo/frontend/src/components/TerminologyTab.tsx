@@ -1,7 +1,12 @@
 import { useContext, useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { AppIcon } from './icons';
-import { ContentState, Modal } from './ui';
+import { ContentState, CopyButton, Modal } from './ui';
+import {
+  formatTerminologyComparisonText,
+  formatTerminologyEntryText,
+  formatTerminologyListText,
+} from '@/lib/copyFormatters';
 import { TerminologyContext, useSharedReadingGuide } from '@/lib/readingGuideContext';
 import type { TerminologyEntry } from '@/lib/readingGuide';
 
@@ -57,10 +62,19 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
         <h3 className="flex items-center gap-2 text-lg font-semibold text-fg"><AppIcon name="library" className="h-4 w-4 text-accent" />용어 사전</h3>
         <p className="mt-1 text-sm text-fg-secondary">영어 용어의 한국어 뜻을 확인하고, 최대 3개를 나란히 비교해요.</p>
       </div>
-      {!busy && status !== 'error' && <button type="button" disabled={!paperId || !generationSupported} onClick={() => setConfirmOpen(true)}
-        className={`${terms.length ? 'btn-ghost' : 'btn-primary'} shrink-0 px-3 py-1.5 text-xs`}>
-        {isRegenerate ? '다시 만들기' : '사전 만들기'}
-      </button>}
+      <div className="flex shrink-0 items-center gap-1">
+        {visible.length > 0 && (
+          <CopyButton
+            text={() => formatTerminologyListText(visible)}
+            label="용어 목록 복사"
+            textLabel="복사"
+          />
+        )}
+        {!busy && status !== 'error' && <button type="button" disabled={!paperId || !generationSupported} onClick={() => setConfirmOpen(true)}
+          className={`${terms.length ? 'btn-ghost' : 'btn-primary'} shrink-0 px-3 py-1.5 text-xs`}>
+          {isRegenerate ? '다시 만들기' : '사전 만들기'}
+        </button>}
+      </div>
     </div>
 
     {busy && <div role="status" className="flex items-center justify-between gap-3 text-sm text-fg-secondary">
@@ -76,7 +90,7 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
     {!terms.length ? !busy && status !== 'error' && <div className="workbench-empty-state gap-2">
       <AppIcon name="library" className="h-7 w-7 text-accent" />
       <p className="text-sm font-medium text-fg">영어 용어를 읽다가 뜻이 궁금할 때</p>
-      <p className="max-w-sm text-sm text-fg-secondary">{generationSupported ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.' : 'Unsupported: 이 실행 모드에서는 새 용어 사전을 만들 수 없어요.'}</p>
+      <p className="max-w-sm text-sm text-fg-secondary">{generationSupported ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.' : '현재 실행 환경에서는 새 용어 사전을 만들 수 없어요.'}</p>
     </div> : <>
       {terms.every(term => term.scope === 'legacy') && <p className="text-sm text-fg-secondary">
         기존 표기 사전의 영어 항목을 보여주고 있어요. 다시 만들면 분야 기본 용어와 논문의 핵심 용어도 정리해요.
@@ -93,7 +107,15 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
       {compared.length > 0 && <section aria-label="선택한 용어 비교" className="space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h4 className="text-sm font-semibold text-fg">선택한 용어 비교 {compared.length}/3</h4>
-          <button type="button" onClick={() => setSelected([])} className="btn-ghost px-2 py-1 text-xs">선택 해제</button>
+          <div className="flex items-center gap-1">
+            <CopyButton
+              text={() => formatTerminologyComparisonText(compared)}
+              label="비교 표 복사"
+              textLabel="표 복사"
+              size="xs"
+            />
+            <button type="button" onClick={() => setSelected([])} className="btn-ghost px-2 py-1 text-xs">선택 해제</button>
+          </div>
         </div>
         {compared.length === 1 && <p className="text-xs text-fg-secondary">비교할 용어를 하나 더 선택하세요. 검색어를 바꿔도 선택은 유지돼요.</p>}
         {compared.length > 1 && <p className="text-xs text-fg-secondary">좁은 화면에서는 표를 좌우로 스크롤해 비교하세요.</p>}
@@ -124,9 +146,9 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
       </section>}
 
       {visible.length ? <ul className="list-none divide-y divide-border pl-0" aria-label="용어 목록">
-        {visible.map(entry => <li key={entry.term} className="py-3 first:pt-0">
+        {visible.map(entry => <li key={entry.term} className="group py-3 first:pt-0">
           <div className="flex items-start gap-3">
-            <input type="checkbox" aria-label={`${entry.term} 비교 선택`} className="mt-1 h-4 w-4 shrink-0 accent-accent"
+            <input type="checkbox" aria-label={`${entry.term} 비교 선택`} className="term-compare-checkbox mt-1 h-4 w-4 shrink-0 accent-accent"
               checked={selected.includes(entry.term)} disabled={compared.length >= 3 && !selected.includes(entry.term)} onChange={() => toggle(entry.term)} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -141,6 +163,12 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
                 </button>}
               </div>
             </div>
+            <CopyButton
+              text={() => formatTerminologyEntryText(entry)}
+              label={`${entry.term} 복사`}
+              size="xs"
+              revealOnHover
+            />
           </div>
         </li>)}
       </ul> : <p className="py-6 text-center text-sm text-fg-secondary">일치하는 용어가 없어요. 영어 이름이나 다른 한국어 표현으로 찾아보세요.</p>}

@@ -5,6 +5,16 @@ import { S } from '@/lib/strings';
 const T = S.synthesis;
 const figureNumber = (raw: string | null | undefined) => raw?.match(/\d+/)?.[0] ?? null;
 
+export function resolveResultFigures(refs: SynthesisFigureRef[], figures: Figure[]) {
+  return refs
+    .map((ref) => {
+      const num = figureNumber(ref.figure_num);
+      const fig = num ? figures.find((f) => figureNumber(f.figure_num) === num) : undefined;
+      return { ref, num, fig };
+    })
+    .filter((r): r is { ref: SynthesisFigureRef; num: string; fig: Figure } => !!r.num && !!r.fig?.file_path);
+}
+
 /** 그림 참조 스트립. 원본 크기로 그리지 않고 그림 탭으로 보낸다(스펙 §3.4). */
 export function FigureStrip({
   refs,
@@ -15,13 +25,7 @@ export function FigureStrip({
   figures: Figure[];
   onOpenFigure: (anchor: string) => void;
 }) {
-  const rows = refs
-    .map((ref) => {
-      const num = figureNumber(ref.figure_num);
-      const fig = num ? figures.find((f) => figureNumber(f.figure_num) === num) : undefined;
-      return { ref, num, fig };
-    })
-    .filter((r): r is { ref: SynthesisFigureRef; num: string; fig: Figure } => !!r.num && !!r.fig?.file_path);
+  const rows = resolveResultFigures(refs, figures);
   if (rows.length === 0) return null;
   return (
     <div className="flex gap-3 overflow-x-auto pb-1">

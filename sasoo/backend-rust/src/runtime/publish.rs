@@ -788,7 +788,7 @@ impl AnalysisPublisher {
             let executions = tx.execute("UPDATE runtime_executions SET state='completed' WHERE execution_id=?1 AND current_attempt_id=?2 AND generation=?3 AND state='running'",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
             let runs = tx.execute("UPDATE analysis_runs SET status='completed',current_phase=NULL WHERE paper_id=?1 AND generation=?2 AND status='running'",params![scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
             if attempts != 1 || executions != 1 || runs != 1 { return Err(SasooError::FenceLost("Completion state changed".into())); }
-            tx.execute("UPDATE papers SET status=?1 WHERE id=?2 AND status='analyzing'", params![paper_status,scope.paper_id.0]).map_err(db_sql_error)?;
+            tx.execute("UPDATE papers SET status=?1, analyzed_at=CURRENT_TIMESTAMP WHERE id=?2 AND status='analyzing'", params![paper_status,scope.paper_id.0]).map_err(db_sql_error)?;
             for (path, stamp) in &stamps {
                 if file_stamp(path)? != *stamp { return Err(SasooError::Incomplete("Completion input changed during publication".into())); }
             }

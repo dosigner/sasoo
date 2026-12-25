@@ -155,8 +155,8 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
         relative overflow-hidden rounded-xl shadow-lg border
         w-96 max-w-full
         transition-[opacity,transform] duration-200 ease-out
-        ${isExiting ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0 animate-slide-in-right'}
-        toast-surface border-border/50
+        ${isExiting ? 'opacity-0 translate-y-2 motion-reduce:translate-y-0' : 'opacity-100 translate-y-0 animate-slide-up'}
+        toast-surface liquid-glass-pill border-border/50
       `}
     >
       {/* Content */}
@@ -180,7 +180,7 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
             {toast.action && (
               <button
                 onClick={handleActionClick}
-                className="mt-1.5 text-xs font-semibold text-accent hover:underline"
+                className="mt-1.5 text-xs font-semibold text-accent transition-transform hover:underline motion-safe:active:scale-[0.97] motion-reduce:transition-none"
               >
                 {toast.action.label}
               </button>
@@ -217,7 +217,13 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
 
 const MAX_TOASTS = 5;
 
-export function ToastProvider({ children }: { children: React.ReactNode }) {
+export function ToastProvider({
+  children,
+  avoidCornerLauncher = false,
+}: {
+  children: React.ReactNode;
+  avoidCornerLauncher?: boolean;
+}) {
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   const addToast = useCallback(
@@ -253,8 +259,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={contextValue}>
       {children}
 
-      {/* Toast container - bottom-right corner */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-3 pointer-events-none">
+      {/* Toast container - bottom-right corner (lifted above Workbench chat launcher orb) */}
+      <div
+        data-toast-container
+        className={`fixed z-50 flex flex-col gap-3 pointer-events-none transition-[bottom] duration-200 ease-out ${
+          avoidCornerLauncher
+            ? 'bottom-20 right-4 sm:right-5'
+            : 'bottom-6 right-6'
+        }`}
+      >
         {toasts.map((toast) => (
           <div key={toast.id} className="pointer-events-auto">
             <ToastItem toast={toast} onRemove={removeToast} />

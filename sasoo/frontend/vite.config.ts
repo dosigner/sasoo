@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 const rustProxy = process.env.SASOO_DEV_BACKEND === 'rust-synthetic'
   || (process.env.SASOO_DEV_BACKEND === 'rust' && process.env.SASOO_RUST_DEV_PORT !== undefined);
@@ -13,53 +13,33 @@ if (!Number.isInteger(BACKEND_PORT) || BACKEND_PORT < 1 || BACKEND_PORT > 65535)
 }
 const BACKEND_TARGET = `http://127.0.0.1:${BACKEND_PORT}`;
 
-function patchPdfViewerCss() {
+function embedPdfWasmAssets(): Plugin {
+  const wasmPath = path.resolve(
+    import.meta.dirname,
+    'node_modules/@embedpdf/snippet/dist/pdfium.wasm',
+  );
   return {
-    name: 'patch-pdf-viewer-css',
-    enforce: 'pre' as const,
-    transform(code: string, id: string) {
-      if (!id.endsWith('/pdf_viewer.css')) return null;
-      return code
-        .replace('url(images/altText_add.svg)', 'none')
-        .replace('url(images/altText_done.svg)', 'none');
-    },
-  };
-}
-
-function pdfWasmAssets(): Plugin {
-  const directory = path.resolve(import.meta.dirname, 'node_modules/pdfjs-dist/wasm');
-  const filenames = new Set(readdirSync(directory));
-  return {
-    name: 'pdf-wasm-assets',
+    name: 'embedpdf-wasm-assets',
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const pathname = new URL(request.url ?? '', 'http://localhost').pathname;
-        if (!pathname.startsWith('/pdfjs-wasm/')) return next();
-        const filename = pathname.slice('/pdfjs-wasm/'.length);
-        if (!filenames.has(filename)) {
-          response.statusCode = 404;
-          response.end();
-          return;
-        }
-        response.setHeader('Content-Type', filename.endsWith('.wasm')
-          ? 'application/wasm' : filename.endsWith('.js') ? 'text/javascript' : 'text/plain');
-        response.end(readFileSync(path.join(directory, filename)));
+        if (pathname !== '/embedpdf/pdfium.wasm') return next();
+        response.setHeader('Content-Type', 'application/wasm');
+        response.end(readFileSync(wasmPath));
       });
     },
     generateBundle() {
-      for (const filename of filenames) {
-        this.emitFile({
-          type: 'asset',
-          fileName: `pdfjs-wasm/${filename}`,
-          source: readFileSync(path.join(directory, filename)),
-        });
-      }
+      this.emitFile({
+        type: 'asset',
+        fileName: 'embedpdf/pdfium.wasm',
+        source: readFileSync(wasmPath),
+      });
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), patchPdfViewerCss(), pdfWasmAssets()],
+  plugins: [react(), embedPdfWasmAssets()],
   resolve: {
     alias: {
       // Vite 8이 __dirname을 쓰는 설정에 경고를 낸다. configLoader가 'native'로
@@ -115,14 +95,14 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('pdfjs-dist')) return 'pdf';
+            if (id.includes('@embedpdf') || id.includes('pdfjs-dist')) return 'pdf';
             if (
               id.includes('react-markdown') ||
               id.includes('remark-gfm') ||
               id.includes('remark-math') ||
               id.includes('rehype-highlight') ||
               id.includes('rehype-katex') ||
-              (id.includes('katex') && !id.includes('/mermaid/node_modules/'))
+              id.includes('katex')
             ) {
               return 'markdown';
             }
