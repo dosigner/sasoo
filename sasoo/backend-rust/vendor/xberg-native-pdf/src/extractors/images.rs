@@ -4104,6 +4104,9 @@ pub struct PdfImageHandle<'doc> {
     pub filter_chain: Vec<PdfFilter>,
     /// `true` if the image is an inline image (embedded in the content stream).
     pub is_inline: bool,
+    /// `true` if this handle was reached through another image's `/Mask` or
+    /// `/SMask` entry rather than painted by the content stream.
+    pub is_referenced_mask: bool,
     /// Zero-based index of this image among all images painted on the page,
     /// in content-stream paint order.
     pub paint_order: usize,
@@ -4449,6 +4452,7 @@ pub(crate) fn image_handle_from_xobject<'doc>(
         byte_size_compressed: byte_size,
         filter_chain,
         is_inline: false,
+        is_referenced_mask: false,
         paint_order,
         bbox,
         rotation_degrees,
@@ -4554,6 +4558,7 @@ pub(crate) fn image_handle_from_inline<'doc>(
         byte_size_compressed: byte_size,
         filter_chain,
         is_inline: true,
+        is_referenced_mask: false,
         paint_order,
         bbox,
         rotation_degrees,

@@ -477,31 +477,6 @@ impl Image {
     }
 }
 
-fn same_bbox(a: [f32; 4], b: [f32; 4]) -> bool {
-    a.iter()
-        .zip(b.iter())
-        .all(|(lhs, rhs)| (lhs - rhs).abs() <= 0.5)
-}
-
-/// `xberg-native-pdf`'s `page_image_handles` emits referenced `/Mask` and `/SMask`
-/// XObjects immediately after their parent handle using the exact same CTM (`bbox`),
-/// `DeviceGray`/`CalGray` color space, and `paint_order` (`+1` or `+2`).
-fn is_referenced_mask_handle(
-    handle: &xberg_native_pdf::PdfImageHandle<'_>,
-    handle_bbox: [f32; 4],
-    last_parent: Option<([f32; 4], usize)>,
-) -> bool {
-    use xberg_native_pdf::extractors::ColorSpace;
-    matches!(
-        handle.color_space,
-        ColorSpace::DeviceGray | ColorSpace::CalGray
-    ) && last_parent.is_some_and(|(parent_bbox, parent_order)| {
-        handle.paint_order > parent_order
-            && handle.paint_order <= parent_order + 2
-            && same_bbox(parent_bbox, handle_bbox)
-    })
-}
-
 /// Filters solid-color card backgrounds, decorative tint rectangles, and flat soft-mask
 /// fills whose interior (trimmed of 5% margins, minimum 2 px, to ignore antialiased
 /// rounded corners and soft drop-shadow halos) has max per-channel range `<= 24`.
@@ -628,10 +603,15 @@ pub(super) fn extract_images(
         .next()
         .filter(|_| captions.next().is_none())
         .map(|line| line.chars().take(1000).collect::<String>());
-    let mut last_parent: Option<([f32; 4], usize)> = None;
+    // A page caption is only safe when every figure on the page was examined and kept.
+    let mut complete = handles.len() <= 256;
     let mut page_images: Vec<Image> = Vec::new();
     for handle in handles.into_iter().take(256) {
+        if handle.is_referenced_mask {
+            continue;
+        }
         if images.len() + page_images.len() >= 64 || *remaining == 0 {
+            complete = false;
             break;
         }
         let b = handle.bbox;
@@ -639,14 +619,6 @@ pub(super) fn extract_images(
         if !bbox.iter().all(|v| v.is_finite()) {
             continue;
         }
-        // Skip referenced /Mask and /SMask followers without overwriting `last_parent`
-        // so both /Mask (+1) and /SMask (+2) are matched against their parent image.
-        if is_referenced_mask_handle(&handle, bbox, last_parent) {
-            continue;
-        }
-        // Record every non-mask parent before size/pixel filters so a skipped solid
-        // background still masks its immediately following /SMask handle.
-        last_parent = Some((bbox, handle.paint_order));
         if b.width < 32.
             || b.height < 32.
             || handle.width < 96
@@ -656,18 +628,21 @@ pub(super) fn extract_images(
             continue;
         }
         let Ok(img) = handle.decode() else {
+            complete = false;
             continue;
         };
         let bytes = match is_uniform_pdf_image(&img) {
             Some(true) => continue,
             Some(false) => {
                 let Ok(bytes) = img.to_png_bytes() else {
+                    complete = false;
                     continue;
                 };
                 bytes
             }
             None => {
                 let Ok(bytes) = img.to_png_bytes() else {
+                    complete = false;
                     continue;
                 };
                 if is_uniform_png_bytes(&bytes) {
@@ -677,6 +652,7 @@ pub(super) fn extract_images(
             }
         };
         if bytes.len() > 4 * 1024 * 1024 || bytes.len() > *remaining {
+            complete = false;
             continue;
         }
         *remaining -= bytes.len();
@@ -688,7 +664,8 @@ pub(super) fn extract_images(
             encoded: STANDARD.encode(&bytes),
         });
     }
-    if page_images.len() == 1
+    if complete
+        && page_images.len() == 1
         && let Some(cap) = single_caption
     {
         page_images[0].caption = Some(cap);
@@ -699,6 +676,12 @@ pub(super) fn extract_images(
 #[cfg(test)]
 mod image_filter_tests {
     use super::*;
+
+    fn same_bbox(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter()
+            .zip(b.iter())
+            .all(|(lhs, rhs)| (lhs - rhs).abs() <= 0.5)
+    }
 
     fn pdf_from_objects(objects: &[String]) -> PdfDocument {
         let size = objects.len() + 1;
@@ -830,6 +813,44 @@ mod image_filter_tests {
         assert_eq!(extracted.len(), 2);
         assert!(same_bbox(extracted[0].bbox, [50.0, 500.0, 170.0, 580.0]));
         assert!(same_bbox(extracted[1].bbox, [220.0, 500.0, 340.0, 580.0]));
+    }
+
+    fn two_figure_page(content: &str) -> PdfDocument {
+        let (w, h) = (120usize, 80usize);
+        pdf_from_objects(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 5 0 R /Im1 6 0 R >> >> /Contents 4 0 R >>".into(),
+            format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
+            pdf_image_stream(w, h, "/DeviceRGB", "", &patterned_rgb(w, h)),
+            pdf_image_stream(w, h, "/DeviceGray", "", &patterned_gray(w, h)),
+        ])
+    }
+
+    #[test]
+    fn unreferenced_gray_figure_on_the_same_box_is_kept() {
+        let doc = two_figure_page("q 120 0 0 80 50 500 cm /Im0 Do /Im1 Do Q");
+        let mut extracted = Vec::new();
+        let mut budget = 16 * 1024 * 1024;
+        extract_images(&doc, 0, "Two layers", &mut extracted, &mut budget);
+        assert_eq!(extracted.len(), 2);
+    }
+
+    #[test]
+    fn caption_is_not_assigned_when_the_budget_drops_a_figure() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let doc =
+            two_figure_page("q 120 0 0 80 50 500 cm /Im0 Do Q q 120 0 0 80 220 500 cm /Im1 Do Q");
+        let text = "Figure 1: Only one caption";
+        let mut extracted = Vec::new();
+        let mut budget = 16 * 1024 * 1024;
+        extract_images(&doc, 0, text, &mut extracted, &mut budget);
+        assert_eq!(extracted.len(), 2);
+        let mut budget = STANDARD.decode(&extracted[0].encoded).unwrap().len();
+        let mut limited = Vec::new();
+        extract_images(&doc, 0, text, &mut limited, &mut budget);
+        assert_eq!(limited.len(), 1);
+        assert_eq!(limited[0].caption, None);
     }
 
     #[test]

@@ -757,6 +757,7 @@ impl AnalysisPublisher {
                      AND (p.state='settled_known' OR (
                          p.provider='gemini' AND p.state='settled_usage_unknown' AND r.terminal='complete'
                          AND json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll')
+                         AND json_extract(r.spec_json,'$.spec.max_output_tokens')=1
                      )) THEN 1 END) FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.execution_id=?1",
                     params![scope.execution_id.0.to_string(),hex(&policy),scope.attempt_id.0.to_string()], |r| Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
                 if total == 0 || total != approved { return Err(SasooError::Incomplete("Live PDF requests have not settled under the approved policy".into())); }

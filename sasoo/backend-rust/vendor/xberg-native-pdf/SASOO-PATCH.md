@@ -3,8 +3,11 @@
 This is the published MIT xberg-native-pdf 1.3.10 source, not a new engine.
 SASOO-PROVENANCE.json records the crates.io archive checksum, base Git revision,
 and every copied original file hash. LICENSE and ATTRIBUTIONS.md are retained.
-Only src/document/spans_text.rs and src/document/columns.rs differ from those original files.
-SASOO-reading-order.patch is the exact change. The Cargo patch uses this directory;
+Only src/document/spans_text.rs, src/document/columns.rs, src/document/images.rs, and
+src/extractors/images.rs differ from those original files.
+SASOO-reading-order.patch is the exact text-layer change. SASOO-mask-flag.patch adds
+PdfImageHandle::is_referenced_mask, so figure extraction can skip /Mask and /SMask images
+without guessing from their placement. The Cargo patch uses this directory;
 the Cargo registry source/cache has not been modified.
 
 The glyph-walk assembly groups spans with up to 1.2 em baseline distance and then

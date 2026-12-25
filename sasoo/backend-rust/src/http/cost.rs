@@ -274,6 +274,7 @@ fn request_rows(conn: &Connection, summary: &mut Summary, period: &Period) -> Re
           CASE WHEN r.state='settled' AND r.terminal='complete' AND e.n=1
             AND json_valid(r.spec_json)
             AND json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll')
+            AND json_extract(r.spec_json,'$.spec.max_output_tokens')=1
             AND EXISTS (
               SELECT 1 FROM runtime_permits p WHERE p.request_id=r.request_id
                 AND p.provider='gemini' AND p.state='settled_usage_unknown'
@@ -720,8 +721,7 @@ mod tests {
             ("upload", "gemini_files_upload"),
             ("poll", "gemini_files_poll"),
         ] {
-            let spec =
-                json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":op}});
+            let spec = json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":op,"max_output_tokens":1}});
             db.execute(
                 "INSERT INTO runtime_requests(request_id,paper_id,state,terminal,spec_json,created_at_ms) VALUES(?1,1,'settled','complete',?2,unixepoch('2026-12-01 00:00:00')*1000)",
                 rusqlite::params![id, spec.to_string()],
@@ -745,7 +745,7 @@ mod tests {
         assert_eq!(report["totals"]["total_cost_usd"], 0.002);
 
         // Fail closed when a Gemini files operation is not cleanly complete.
-        let bad_spec = json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":"gemini_files_upload"}});
+        let bad_spec = json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":"gemini_files_upload","max_output_tokens":1}});
         db.execute(
             "INSERT INTO runtime_requests(request_id,paper_id,state,terminal,spec_json,created_at_ms) VALUES('bad-upload',1,'settled','failed',?1,unixepoch('2026-12-01 00:00:00')*1000)",
             [bad_spec.to_string()],
@@ -764,6 +764,26 @@ mod tests {
         let report = summary(&mut db, Period::default()).unwrap();
         assert_eq!(report["totals"]["unknown_cost_count"], 1);
         assert!(report["totals"]["total_cost_usd"].is_null());
+
+        // An inference request that carries the same instruction string stays counted.
+        let inference = json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":"gemini_files_poll","max_output_tokens":24000}});
+        db.execute(
+            "INSERT INTO runtime_requests(request_id,paper_id,state,terminal,spec_json,created_at_ms) VALUES('look-alike',1,'settled','complete',?1,unixepoch('2026-12-01 00:00:00')*1000)",
+            [inference.to_string()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms) VALUES('look-alike','gemini','live_validation','1.75','v1','settled_usage_unknown',1)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO runtime_usage_events VALUES('look-alike','look-alike','hash','{\"usage\":{\"state\":\"unknown\"}}','unknown',1)",
+            [],
+        )
+        .unwrap();
+        let report = summary(&mut db, Period::default()).unwrap();
+        assert_eq!(report["totals"]["unknown_cost_count"], 2);
     }
 
     #[test]

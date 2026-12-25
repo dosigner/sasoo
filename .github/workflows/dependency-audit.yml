@@ -99,7 +99,10 @@ jobs:
           PYTHONUTF8: "1"
         run: |
           set +e
-          out=$(python -m pip_audit --progress-spinner=off -r backend/requirements.txt -r backend/requirements-test.txt 2>&1)
+          # GHSA-rr9w-vmjp-9cg9(CVE-2026-137940)는 Pillow 13.0.0까지 해당하고 고친 릴리스가 아직 없다.
+          # ImageMath의 나눗셈·나머지에서만 터지며 이 저장소는 ImageMath를 쓰지 않는다.
+          # 13.0.0 다음 릴리스가 나오면 이 예외를 지운다.
+          out=$(python -m pip_audit --progress-spinner=off -r backend/requirements.txt -r backend/requirements-test.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9 2>&1)
           code=$?
           echo "$out"
           {
