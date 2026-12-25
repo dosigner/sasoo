@@ -5,16 +5,28 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  postcss@<=8.5.22: 8.5.35
-  js-yaml@>=4.0.0 <4.3.1: 4.3.3
-  global-agent@^3.0.0: 4.1.11
-  form-data@>=4.0.0 <4.0.6: 4.0.7
-  brace-expansion@>=2.0.0 <2.1.7: 2.1.8
-  brace-expansion@<1.1.21: 1.1.22
   '@xmldom/xmldom@<=0.8.14': 0.9.12
+  brace-expansion@<1.1.21: 1.1.22
+  brace-expansion@>=2.0.0 <2.1.7: 2.1.8
+  brace-expansion@>=4.0.0 <5.0.12: 5.0.12
+  form-data@>=4.0.0 <4.0.6: 4.0.7
+  js-yaml@>=4.0.0 <4.3.1: 4.3.3
+  lodash@<=4.17.23: 4.18.1
+  minimatch@<10.2.5: 10.2.6
+  minimatch@<3.1.4: 3.1.5
+  minimatch@>=5.0.0 <5.1.8: 5.1.9
+  minimatch@>=9.0.0 <9.0.7: 9.0.9
+  nanoid@<3.3.18: 3.3.18
+  postcss@<=8.5.22: 8.5.35
+  shell-quote@>=1.8.4 <1.11.0: 1.11.0
+  tar@<7.5.21: 7.5.22
+  tmp@<0.2.7: 0.2.7
+  source-map-js@>=1.0.0 <1.2.2: 1.2.2
+  http-cache-semantics@<=4.2.0: 4.3.0
+  global-agent@^3.0.0: 4.1.11
   vite@>=8.0.0 <8.1.7: 8.1.7
   semver@>=7.0.0 <7.8.6: 7.8.6
-  undici@>=6.0.0 <6.29.1: 6.29.2
+  undici@<6.29.1: 6.29.2
   undici@>=7.0.0 <7.30.1: 7.30.5
   fast-uri@>=3.0.0 <3.1.9: 3.1.9
   minimatch@>=7.0.0 <11.0.10: 11.0.23
