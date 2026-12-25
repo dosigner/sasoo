@@ -34,7 +34,8 @@ pub(super) fn read(conn: &Connection, paper: PaperId, execution: &str) -> Result
         SELECT r.state,r.terminal,p.state,
           CASE WHEN json_valid(r.spec_json) THEN json_object(
             'model',json_extract(r.spec_json,'$.spec.model'),
-            'operation',json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll'),
+            'operation',json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll')
+              AND json_extract(r.spec_json,'$.spec.max_output_tokens')=1,
             'cached_input_usd_per_million',json_extract(r.spec_json,'$.cached_input_usd_per_million'),
             'input_usd_per_million',json_extract(r.spec_json,'$.input_usd_per_million'),
             'output_usd_per_million',json_extract(r.spec_json,'$.output_usd_per_million')) END,

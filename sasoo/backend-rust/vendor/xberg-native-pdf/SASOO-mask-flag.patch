@@ -1,0 +1,43 @@
+diff --color -ru a/src/document/images.rs b/src/document/images.rs
+--- a/src/document/images.rs
++++ b/src/document/images.rs
+@@ -521,8 +521,9 @@
+             if mask_dict.get("Subtype").and_then(Object::as_name) != Some("Image") {
+                 continue;
+             }
+-            if let Some(handle) = image_handle_from_xobject(self, mask_ref, mask_dict, ctm, *paint_order, color_spaces)
++            if let Some(mut handle) = image_handle_from_xobject(self, mask_ref, mask_dict, ctm, *paint_order, color_spaces)
+             {
++                handle.is_referenced_mask = true;
+                 handles.push(handle);
+                 *paint_order += 1;
+             }
+diff --color -ru a/src/extractors/images.rs b/src/extractors/images.rs
+--- a/src/extractors/images.rs
++++ b/src/extractors/images.rs
+@@ -4104,6 +4104,9 @@
+     pub filter_chain: Vec<PdfFilter>,
+     /// `true` if the image is an inline image (embedded in the content stream).
+     pub is_inline: bool,
++    /// `true` if this handle was reached through another image's `/Mask` or
++    /// `/SMask` entry rather than painted by the content stream.
++    pub is_referenced_mask: bool,
+     /// Zero-based index of this image among all images painted on the page,
+     /// in content-stream paint order.
+     pub paint_order: usize,
+@@ -4449,6 +4452,7 @@
+         byte_size_compressed: byte_size,
+         filter_chain,
+         is_inline: false,
++        is_referenced_mask: false,
+         paint_order,
+         bbox,
+         rotation_degrees,
+@@ -4554,6 +4558,7 @@
+         byte_size_compressed: byte_size,
+         filter_chain,
+         is_inline: true,
++        is_referenced_mask: false,
+         paint_order,
+         bbox,
+         rotation_degrees,
