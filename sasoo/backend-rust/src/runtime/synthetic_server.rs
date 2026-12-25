@@ -723,16 +723,10 @@ mod approval_tests {
         db.execute_batch(r#"CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT);
         INSERT INTO settings VALUES ('research_context','reader-context-fixture'),('default_explanation_level','undergrad'),('research_areas','["optics"]'),('agent_overrides','{"general":{"visual":"visual-only-fixture","deep_dive":"deep-only-fixture"}}'),('unrelated','do-not-forward');"#).unwrap();
         let reader = crate::http::library::LibraryReader::open(&root).unwrap();
-        let fixture = live_analysis::prepare(
-            &reader.db,
-            &root,
-            PaperId(1),
-            &path,
-            &receipt,
-            &document,
-        )
-        .unwrap()
-        .unwrap();
+        let fixture =
+            live_analysis::prepare(&reader.db, &root, PaperId(1), &path, &receipt, &document)
+                .unwrap()
+                .unwrap();
         use crate::analysis::{graph::AnalysisPhase, pipeline_driver::RealDriver};
         let frozen = fixture.config.snapshot();
         assert_eq!(frozen.frozen_agent_catalog.len(), 5);
@@ -835,16 +829,10 @@ mod approval_tests {
             INSERT INTO papers VALUES (1, '{"chips":["reproduction","theory","ignored_key"],"note":"수식 유도 중심으로 설명해줘","secret":"drop"}', 'phd');
         "#).unwrap();
         let reader = crate::http::library::LibraryReader::open(&root).unwrap();
-        let fixture = live_analysis::prepare(
-            &reader.db,
-            &root,
-            PaperId(1),
-            &path,
-            &receipt,
-            &document,
-        )
-        .unwrap()
-        .unwrap();
+        let fixture =
+            live_analysis::prepare(&reader.db, &root, PaperId(1), &path, &receipt, &document)
+                .unwrap()
+                .unwrap();
         use crate::analysis::{graph::AnalysisPhase, pipeline_driver::RealDriver, prompts};
         let frozen = fixture.config.snapshot();
         assert_eq!(

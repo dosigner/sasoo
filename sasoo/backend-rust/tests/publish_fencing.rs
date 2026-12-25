@@ -627,13 +627,12 @@ fn completed_analysis_core_atomically_promotes_valid_article_and_review_only() {
         );
         let (status, analyzed_at): (String, Option<String>) = db
             .blocking_call(|c| {
-                Ok(c
-                    .query_row(
-                        "SELECT status, analyzed_at FROM papers WHERE id=1",
-                        [],
-                        |r| Ok((r.get(0)?, r.get(1)?)),
-                    )
-                    .unwrap())
+                Ok(c.query_row(
+                    "SELECT status, analyzed_at FROM papers WHERE id=1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap())
             })
             .unwrap();
         assert_eq!(status, if review { "completed" } else { "error" });
