@@ -252,11 +252,14 @@ jobs:
       # 주석도 없으면 locale 인코딩으로 폴백한다. Windows 런너는 cp1252라서
       # requirements.txt의 한글 주석에서 UnicodeDecodeError가 났다(run 33502266262).
       # UTF-8 모드는 locale.getpreferredencoding()이 무조건 utf-8을 반환하게 만든다.
+      # GHSA-rr9w-vmjp-9cg9(CVE-2026-137940)는 Pillow 13.0.0까지 해당하고 고친 릴리스가 아직 없다.
+      # ImageMath의 나눗셈·나머지에서만 터지며 이 저장소는 ImageMath를 쓰지 않는다.
+      # 13.0.0 다음 릴리스가 나오면 이 예외를 지운다.
       - name: Audit backend Python dependencies
         shell: pwsh
         env:
           PYTHONUTF8: "1"
-        run: python -m pip_audit --progress-spinner=off -r backend/requirements.txt -r backend/requirements-test.txt
+        run: python -m pip_audit --progress-spinner=off -r backend/requirements.txt -r backend/requirements-test.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Build unsigned Windows artifact
         shell: pwsh
