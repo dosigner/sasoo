@@ -345,6 +345,7 @@ async fn files_upload_active_polling_honors_gemini_files_transport_budget_and_le
     ]));
     let budget = LiveBudget {
         one_shot_epoch: None,
+        production: false,
         policy_version: "b".repeat(64),
         config_sha256: [7; 32],
         source_sha256: sha,

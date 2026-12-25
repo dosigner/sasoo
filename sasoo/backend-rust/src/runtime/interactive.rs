@@ -92,11 +92,6 @@ impl Approval {
             && let Ok((context, limit, input, output, _)) =
                 super::validation_input::model_budget_spec(self.provider, &self.model)
         {
-            let input = if self.provider == ProviderId::OpenAi && self.model == "gpt-6-luna" {
-                "0.25"
-            } else {
-                input
-            };
             return (self.model.clone(), context, limit, input, output);
         }
         let (model, context, limit, input, output) = development_model(self.provider);

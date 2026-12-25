@@ -70,7 +70,7 @@ jobs:
         run: cargo clippy --locked --features pdf-xberg-native --all-targets -- -D warnings
 
       - name: Run Rust production runtime tests
-        run: cargo test --locked --features pdf-xberg-native --test production_runtime
+        run: cargo test --locked --features pdf-xberg-native --test production_runtime -- --test-threads=1
 
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:

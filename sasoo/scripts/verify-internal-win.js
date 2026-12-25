@@ -19,7 +19,7 @@ const resources = path.join(install, 'resources');
 const rust = path.join(resources, 'backend-rust', 'sasoo-backend.exe');
 const staged = path.join(root, 'backend-rust/target/internal/sasoo-backend.exe');
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-fs.mkdirSync(receipts);
+fs.mkdirSync(receipts, { recursive: true });
 const steps = [];
 const failures = [];
 

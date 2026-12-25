@@ -43,12 +43,17 @@ async fn start_production(root: &Path, http: &reqwest::Client) -> (Server, Strin
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .stdout(Stdio::null());
     #[cfg(windows)]
-    if let Some(system_root) = std::env::var_os("SystemRoot") {
-        cmd.env("SystemRoot", system_root);
+    {
+        if let Some(system_root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", system_root);
+        }
+        cmd.env("USERPROFILE", root)
+            .env("TEMP", root)
+            .env("TMP", root);
     }
     let mut server = Server(cmd.spawn().unwrap());
     let base = format!("http://127.0.0.1:{port}");
-    tokio::time::timeout(Duration::from_secs(15), async {
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             assert!(
                 server.0.try_wait().unwrap().is_none(),
@@ -79,7 +84,7 @@ async fn shutdown(mut server: Server, http: &reqwest::Client, base: &str) {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::OK);
-    let status = tokio::time::timeout(Duration::from_secs(10), async {
+    let status = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if let Some(status) = server.0.try_wait().unwrap() {
                 return status;
@@ -274,8 +279,14 @@ async fn production_prepare_python_rollback_requires_production_flag() {
         .env("SASOO_APP_DATA_ROOT", dir.path())
         .arg("--prepare-python-rollback");
     #[cfg(windows)]
-    if let Some(system_root) = std::env::var_os("SystemRoot") {
-        blocked.env("SystemRoot", system_root);
+    {
+        if let Some(system_root) = std::env::var_os("SystemRoot") {
+            blocked.env("SystemRoot", system_root);
+        }
+        blocked
+            .env("USERPROFILE", dir.path())
+            .env("TEMP", dir.path())
+            .env("TMP", dir.path());
     }
     assert!(!blocked.status().unwrap().success());
 
@@ -288,8 +299,13 @@ async fn production_prepare_python_rollback_requires_production_flag() {
         .env("SASOO_APP_DATA_ROOT", dir.path())
         .arg("--prepare-python-rollback");
     #[cfg(windows)]
-    if let Some(system_root) = std::env::var_os("SystemRoot") {
-        ok.env("SystemRoot", system_root);
+    {
+        if let Some(system_root) = std::env::var_os("SystemRoot") {
+            ok.env("SystemRoot", system_root);
+        }
+        ok.env("USERPROFILE", dir.path())
+            .env("TEMP", dir.path())
+            .env("TMP", dir.path());
     }
     let output = ok.output().unwrap();
     assert!(

@@ -180,6 +180,7 @@ pub(super) fn wrap(
         output_usd_per_million: "0.50".parse().unwrap(),
         max_usd: "0.001".parse().unwrap(),
         one_shot_epoch: Some(epoch),
+        production: false,
     };
     let credentials = Arc::new(CredentialManager::for_db(
         Arc::new(OsKeyStore),

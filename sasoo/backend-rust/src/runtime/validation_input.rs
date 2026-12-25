@@ -59,7 +59,8 @@ pub(crate) fn model_budget_spec(
     model: &str,
 ) -> Result<(u64, u32, &'static str, &'static str, &'static str)> {
     match (provider, model) {
-        (ProviderId::OpenAi, "gpt-6-luna") => Ok((1_050_000, 128_000, "0.20", "0.75", "15.00")),
+        // Long-context GPT cache writes can cost 2 x 0.125 per million.
+        (ProviderId::OpenAi, "gpt-6-luna") => Ok((1_050_000, 128_000, "0.25", "0.75", "15.00")),
         (ProviderId::OpenAi, "gpt-6.1-terra") => Ok((1_050_000, 128_000, "2.00", "7.50", "25.00")),
         (ProviderId::Gemini, crate::providers::gemini::HELIUM) => Ok((
             1_048_576,
@@ -326,6 +327,7 @@ pub(super) fn load_validation_input_with_mode(
     }
     let budget = LiveBudget {
         one_shot_epoch: None,
+        production,
         policy_version: hex(&expected_manifest_sha256),
         config_sha256: snapshot.sha256(),
         source_sha256: actual_source,
@@ -414,6 +416,12 @@ mod budget_spec_tests {
             assert!(output.parse::<rust_decimal::Decimal>().unwrap() > rust_decimal::Decimal::ZERO);
             assert!(cap.parse::<rust_decimal::Decimal>().unwrap() > rust_decimal::Decimal::ZERO);
         }
+        assert_eq!(
+            model_budget_spec(ProviderId::OpenAi, "gpt-6-luna")
+                .unwrap()
+                .2,
+            "0.25"
+        );
         assert!(model_budget_spec(ProviderId::OpenAi, "gemini-4-hydrogen").is_err());
         assert!(model_budget_spec(ProviderId::Gemini, "unknown-model").is_err());
     }
