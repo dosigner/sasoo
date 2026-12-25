@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AnalysisStatus } from '@/lib/api';
+import { S } from '@/lib/strings';
 import { useAnalysis } from './useAnalysis';
 import { useWorkbenchAnalysisControls } from './useWorkbenchAnalysisControls';
 
@@ -202,4 +203,271 @@ it('loads saved Rust edits only for the active visualization run and falls back 
   saved.items = [];
   await act(() => analysis.refreshSynthesis());
   expect(analysis.mermaid?.mermaid_code).toBe('flowchart TD');
+});
+
+it('preserves pending status and reports approval error when /run returns 402', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const pending: AnalysisStatus = {
+    ...status('pending'),
+    execution_id: null,
+    overall_status: 'pending',
+    progress_pct: 0,
+    phases: status('pending').phases.map((phase) => ({ ...phase, status: 'pending' })),
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/run') && init?.method === 'POST') {
+      return {
+        ok: false,
+        status: 402,
+        json: async () => ({ detail: 'No offline provider cassette is available for this PDF' }),
+      };
+    }
+    const payload = url.endsWith('/status') ? pending : { paper_id: 1, status: pending, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let analysis!: ReturnType<typeof useAnalysis>;
+  function Probe() { analysis = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(analysis.status?.runtime_state).toBe('pending');
+  expect(analysis.statusLoadFailed).toBe(false);
+
+  let started = true;
+  await act(async () => { started = await analysis.startAnalysis(); });
+  expect(started).toBe(false);
+  expect(analysis.status?.runtime_state).toBe('pending');
+  expect(analysis.statusLoadFailed).toBe(false);
+  expect(analysis.isRunning).toBe(false);
+  expect(analysis.error).toBe(S.error.analysisApprovalRequired);
+  expect(analysis.getLastStartError()).toBe(S.error.analysisApprovalRequired);
+  warn.mockRestore();
+});
+
+it('preserves completed results, recipe, synthesis, and visualizations when re-analyze /run returns 402', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const completed: AnalysisStatus = {
+    ...status('completed'),
+    execution_id: 'fixture-run',
+    overall_status: 'completed',
+    analysis_core_status: 'completed',
+    progress_pct: 100,
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/run') && init?.method === 'POST') {
+      return {
+        ok: false,
+        status: 402,
+        json: async () => ({ detail: 'Budget blocked' }),
+      };
+    }
+    const payload = url.endsWith('/status') ? completed : {
+      paper_id: 1,
+      status: completed,
+      current_results: {
+        screening: { summary: 'current checkpoint' },
+        recipe: { title: 'current recipe' },
+        deep_dive: null,
+        citation: null,
+        visual: null,
+        visualization: { total_count: 1, items: [{ id: 1, tool: 'mermaid', title: 'current flowchart' }] },
+        synthesis: {
+          problem_sentence: 'current synthesis',
+          method_sentence: 'method',
+          key_metrics: [],
+          equations: [],
+          result_figures: [],
+          key_parameters: [],
+          equation_count: 0,
+          dropped: {},
+        },
+      },
+    };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let analysis!: ReturnType<typeof useAnalysis>;
+  function Probe() { analysis = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(analysis.results?.screening?.summary).toBe('current checkpoint');
+  expect(analysis.recipe?.recipe.title).toBe('current recipe');
+  expect(analysis.synthesis?.problem_sentence).toBe('current synthesis');
+  expect(analysis.visualizations?.items[0].title).toBe('current flowchart');
+
+  let started = true;
+  await act(async () => { started = await analysis.startAnalysis(); });
+  expect(started).toBe(false);
+  expect(analysis.status?.runtime_state).toBe('completed');
+  expect(analysis.statusLoadFailed).toBe(false);
+  expect(analysis.isRunning).toBe(false);
+  expect(analysis.results?.screening?.summary).toBe('current checkpoint');
+  expect(analysis.recipe?.recipe.title).toBe('current recipe');
+  expect(analysis.synthesis?.problem_sentence).toBe('current synthesis');
+  expect(analysis.visualizations?.items[0].title).toBe('current flowchart');
+  expect(analysis.error).toBe(S.error.analysisApprovalRequired);
+  expect(analysis.getLastStartError()).toBe(S.error.analysisApprovalRequired);
+  warn.mockRestore();
+});
+
+it('keeps statusLoadFailed false and surfaces server detail when /run returns 400 on a 404 paper', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/run') && init?.method === 'POST') {
+      return {
+        ok: false,
+        status: 400,
+        json: async () => ({ detail: 'Credential unavailable' }),
+      };
+    }
+    return {
+      ok: false,
+      status: 404,
+      json: async () => ({ detail: 'No analysis found' }),
+    };
+  }));
+  let analysis!: ReturnType<typeof useAnalysis>;
+  function Probe() { analysis = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(analysis.status).toBeNull();
+  expect(analysis.statusLoadFailed).toBe(false);
+
+  let started = true;
+  await act(async () => { started = await analysis.startAnalysis(); });
+  expect(started).toBe(false);
+  expect(analysis.status).toBeNull();
+  expect(analysis.statusLoadFailed).toBe(false);
+  expect(analysis.isRunning).toBe(false);
+  expect(analysis.error).toBe('Credential unavailable');
+  expect(analysis.getLastStartError()).toBe('Credential unavailable');
+  warn.mockRestore();
+});
+
+it('sets statusLoadFailed on 503 status error and clears it after refresh succeeds', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let failStatus = true;
+  const pending: AnalysisStatus = {
+    ...status('pending'),
+    execution_id: null,
+    overall_status: 'pending',
+    progress_pct: 0,
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/status') && failStatus) {
+      return {
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: 'Storage busy' }),
+      };
+    }
+    const payload = url.endsWith('/status') ? pending : { paper_id: 1, status: pending, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let analysis!: ReturnType<typeof useAnalysis>;
+  function Probe() { analysis = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(analysis.status).toBeNull();
+  expect(analysis.statusLoadFailed).toBe(true);
+  expect(analysis.error).toBe(S.error.loadAnalysisFailed);
+
+  failStatus = false;
+  await act(async () => { await analysis.refresh(); });
+  expect(analysis.status?.runtime_state).toBe('pending');
+  expect(analysis.statusLoadFailed).toBe(false);
+  expect(analysis.error).toBeNull();
+  warn.mockRestore();
+});
+
+it('keeps error null when core analysis completed and only visualization is missing', async () => {
+  const snapshot: AnalysisStatus = {
+    ...status('completed'),
+    execution_id: 'fixture-run',
+    overall_status: 'error',
+    analysis_core_status: 'completed',
+    progress_pct: 100,
+    completion_checks: [
+      {
+        stage: 'screening',
+        label: 'Screening',
+        status: 'completed',
+        reason: 'ok',
+        required: [],
+        result_id: 1,
+      },
+      {
+        stage: 'visualization',
+        label: 'Visualization',
+        status: 'missing',
+        reason: '저장된 산출물이 없습니다.',
+        required: [],
+        result_id: null,
+      },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const payload = url.endsWith('/status') ? snapshot : { paper_id: 1, status: snapshot, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let observed: ReturnType<typeof useAnalysis> | undefined;
+  function Probe() { observed = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  await act(async () => { await observed?.refresh(); });
+  expect(observed?.status?.overall_status).toBe('error');
+  expect(observed?.error).toBeNull();
+});
+
+it('still surfaces the exact error message for a failed phase or incomplete core check', async () => {
+  let snapshot: AnalysisStatus = {
+    ...status('failed'),
+    execution_id: 'fixture-run',
+    overall_status: 'error',
+    analysis_core_status: 'completed',
+    progress_pct: 60,
+    phases: status('failed').phases.map((phase) =>
+      phase.phase === 'deep_dive'
+        ? { ...phase, status: 'error', error_message: '심층 분석 단계 오류' }
+        : phase,
+    ),
+    completion_checks: [
+      {
+        stage: 'visualization',
+        label: 'Visualization',
+        status: 'missing',
+        reason: '저장된 산출물이 없습니다.',
+        required: [],
+        result_id: null,
+      },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const payload = url.endsWith('/status') ? snapshot : { paper_id: 1, status: snapshot, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let observed: ReturnType<typeof useAnalysis> | undefined;
+  function Probe() { observed = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  await act(async () => { await observed?.refresh(); });
+  expect(observed?.error).toBe('심층 분석 단계 오류');
+
+  snapshot = {
+    ...status('partial'),
+    execution_id: 'fixture-run',
+    overall_status: 'error',
+    analysis_core_status: 'incomplete',
+    progress_pct: 80,
+    completion_checks: [
+      {
+        stage: 'synthesis',
+        label: 'Synthesis',
+        status: 'missing',
+        reason: '핵심 요약 산출물이 없습니다.',
+        required: [],
+        result_id: null,
+      },
+    ],
+  };
+  await act(async () => { await observed?.refresh(); });
+  expect(observed?.error).toBe('핵심 요약 산출물이 없습니다.');
 });

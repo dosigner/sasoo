@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Markdown, type MarkdownCitationOptions } from './Markdown';
+import { SUMMARY_EMPHASIS_LIMITS, SECONDARY_EMPHASIS_LIMITS } from '@/lib/rehypeHighlightMark';
 import { buildDeepDiveNarrative, readInputCoverage, readSummaryExtensions } from '@/lib/summaryContent';
 import { S } from '@/lib/strings';
 import { focusReadingTarget } from '@/lib/readingNavigation';
 import { detectCitations } from '@/lib/citations';
 import { withRoJosa } from '@/lib/josa';
+import { CopyButton } from '@/components/ui';
+import { formatDeepDiveText, formatSectionAnswerText, formatTransferCheckText } from '@/lib/copyFormatters';
 
 interface DeepDiveSummaryProps {
   readonly data: Record<string, unknown>;
@@ -16,9 +19,9 @@ function SourceReferences({ refs, citations }: {
   readonly citations?: MarkdownCitationOptions;
 }) {
   return (
-    <div data-summary-sources className="text-sm text-fg-secondary">
-      <span>{S.deepDive.sourceRefs}</span>
-      <p>{refs.map((ref, index) => {
+    <div data-summary-sources className="mt-2 flex flex-wrap items-baseline gap-x-1.5 text-xs text-fg-muted">
+      <span className="shrink-0">{S.deepDive.sourceRefs}</span>
+      <p className="m-0 inline text-xs text-fg-muted">{refs.map((ref, index) => {
         const match = detectCitations(ref).find((candidate) =>
           candidate.start === 0 && candidate.end === ref.length && candidate.type !== 'page',
         );
@@ -61,7 +64,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
     const panel = articleRef.current?.closest<HTMLElement>('[data-analysis-scroll]');
     if (!panel) return;
     const updateCurrentSection = () => {
-      const threshold = panel.getBoundingClientRect().top + (navRef.current?.getBoundingClientRect().height ?? 0) + 12;
+      const threshold = panel.getBoundingClientRect().top + (navRef.current?.getBoundingClientRect().height ?? 0) + 28;
       let current = 'main';
       for (const [target] of links) {
         const element = articleRef.current?.querySelector<HTMLElement>(`[data-summary-anchor="${target}"]`);
@@ -80,14 +83,18 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
 
   return (
     <article className="reading-prose" ref={articleRef} data-deep-dive-summary>
-      <nav ref={navRef} aria-label={S.deepDive.navigation} className="sticky top-0 z-10 mb-4 flex flex-wrap gap-x-4 gap-y-1 border-b border-border/45 bg-surface/95 py-1 text-sm backdrop-blur-sm">
+      <nav ref={navRef} aria-label={S.deepDive.navigation} className="sticky top-0 z-10 -mx-2 mb-6 flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-border/50 bg-surface px-2 py-2 text-sm">
         {links.filter(([target]) => target === 'main' || extensions.kind === 'current').map(([target, label]) => (
           <button
             key={target}
             type="button"
             data-summary-link={target}
             aria-current={currentSection === target ? 'location' : undefined}
-            className="inline-flex min-h-8 items-center border-b-2 border-transparent text-fg-secondary hover:text-accent focus-visible:outline-2 focus-visible:outline-accent aria-current:border-accent aria-current:text-accent"
+            className={`inline-flex min-h-8 items-center border-b-2 transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              currentSection === target
+                ? 'border-accent font-semibold text-fg'
+                : 'border-transparent text-fg-secondary hover:text-fg'
+            }`}
             onClick={() => {
               const element = articleRef.current?.querySelector<HTMLElement>(`[data-summary-anchor="${target}"]`);
               if (element) {
@@ -99,6 +106,13 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
             {label}
           </button>
         ))}
+        <CopyButton
+          text={() => formatDeepDiveText(data)}
+          label="심층 분석 전체 복사"
+          textLabel="전체 복사"
+          size="xs"
+          className="ml-auto self-center"
+        />
       </nav>
       {data.skipped !== true && (
         <aside
@@ -117,56 +131,90 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
           {coverage.kind === 'partial' && coverage.missing.length === 0 && <p>{S.deepDive.unknownMissing}</p>}
         </aside>
       )}
-      <section id={`${id}-main`} data-summary-anchor="main" tabIndex={-1} aria-label={S.deepDive.main}>
-        <Markdown headingAnchors codeTools citations={citations}>{narrative.main}</Markdown>
+      <section id={`${id}-main`} data-summary-anchor="main" tabIndex={-1} aria-label={S.deepDive.main} className="scroll-mt-16">
+        <Markdown headingAnchors codeTools citations={citations} emphasisLimits={SUMMARY_EMPHASIS_LIMITS}>{narrative.main}</Markdown>
       </section>
 
       {extensions.kind === 'legacy' && data.skipped !== true && <p className="text-sm text-fg-secondary">{S.deepDive.legacy}</p>}
       {extensions.kind === 'invalid' && <p role="alert" className="text-danger">{extensions.message}</p>}
       {extensions.kind === 'current' && (
         <>
-          <section aria-labelledby={`${id}-answers`}>
-            <h3 id={`${id}-answers`} data-summary-anchor="answers" tabIndex={-1}>{S.deepDive.answers}</h3>
-            {extensions.sectionAnswers.length === 0 && <p data-summary-empty>{S.deepDive.empty}</p>}
-            {extensions.sectionAnswers.map((answer, index) => (
-              <article key={index} data-summary-answer={index} className="my-5">
-                <h4 tabIndex={-1}>{answer.section_title}</h4>
-                <div className="font-[650]"><Markdown codeTools citations={sourceCitations}>{answer.question}</Markdown></div>
-                <Markdown codeTools citations={sourceCitations}>{answer.answer}</Markdown>
-                <details>
-                  <summary className="min-h-8 cursor-pointer py-1 text-sm text-fg-secondary focus-visible:outline-2 focus-visible:outline-accent">
-                    {S.deepDive.explanation}
-                  </summary>
-                  {answer.explanation && <Markdown codeTools citations={sourceCitations}>{answer.explanation}</Markdown>}
-                  <SourceReferences refs={answer.source_refs} citations={sourceCitations} />
-                </details>
-              </article>
-            ))}
+          <section className="reading-section-block" aria-labelledby={`${id}-answers`}>
+            <h3 id={`${id}-answers`} data-summary-anchor="answers" tabIndex={-1} className="reading-section-title scroll-mt-16">{S.deepDive.answers}</h3>
+            {extensions.sectionAnswers.length === 0 && <p data-summary-empty className="mt-3 text-sm text-fg-muted">{S.deepDive.empty}</p>}
+            {extensions.sectionAnswers.length > 0 && (
+              <div className="reading-hairline-list">
+                {extensions.sectionAnswers.map((answer, index) => (
+                  <article key={index} data-summary-answer={index} className="reading-hairline-row">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h4 tabIndex={-1} className="m-0 min-w-0 flex-1 text-xs font-medium text-fg-muted">{answer.section_title}</h4>
+                      <CopyButton
+                        text={() => formatSectionAnswerText(answer)}
+                        label={`${answer.section_title} 복사`}
+                        size="xs"
+                      />
+                    </div>
+                    <div className="mt-1 mb-1.5 font-[650] text-fg"><Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.question}</Markdown></div>
+                    <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.answer}</Markdown>
+                    <details className="reading-details mt-2">
+                      <summary className="focus-visible:outline-2 focus-visible:outline-accent">
+                        {S.deepDive.explanation}
+                      </summary>
+                      <div className="reading-details-body">
+                        {answer.explanation && <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.explanation}</Markdown>}
+                        <SourceReferences refs={answer.source_refs} citations={sourceCitations} />
+                      </div>
+                    </details>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
-          <section aria-labelledby={`${id}-transfer`}>
-            <h3 id={`${id}-transfer`} data-summary-anchor="transfer" tabIndex={-1}>{S.deepDive.transfer}</h3>
-            {extensions.transferChecks.length === 0 && <p data-summary-empty>{S.deepDive.empty}</p>}
-            {extensions.transferChecks.map((check, index) => (
-              <article key={index} className="my-5">
-                <h4>{check.item}</h4>
-                <p className="text-sm text-fg-secondary">{S.deepDive.basis[check.condition_basis]}</p>
-                <Markdown codeTools citations={sourceCitations}>{check.paper_condition}</Markdown>
-                <p className="font-[650]">{S.deepDive.transferSuggestion}</p>
-                <Markdown codeTools>{check.check_before_transfer}</Markdown>
-                {check.source_refs.length > 0 && (
-                  <SourceReferences refs={check.source_refs} citations={sourceCitations} />
-                )}
-              </article>
-            ))}
+          <section className="reading-section-block" aria-labelledby={`${id}-transfer`}>
+            <h3 id={`${id}-transfer`} data-summary-anchor="transfer" tabIndex={-1} className="reading-section-title scroll-mt-16">{S.deepDive.transfer}</h3>
+            {extensions.transferChecks.length === 0 && <p data-summary-empty className="mt-3 text-sm text-fg-muted">{S.deepDive.empty}</p>}
+            {extensions.transferChecks.length > 0 && (
+              <div className="reading-hairline-list">
+                {extensions.transferChecks.map((check, index) => (
+                  <article key={index} className="reading-hairline-row">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <h4 className="m-0 min-w-0 flex-1 text-[15px] font-[650] leading-snug text-fg">{check.item}</h4>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className={`reading-basis-label reading-basis-${check.condition_basis}`}>
+                          {S.deepDive.basis[check.condition_basis]}
+                        </span>
+                        <CopyButton
+                          text={() => formatTransferCheckText(check)}
+                          label={`${check.item} 복사`}
+                          size="xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-1.5">
+                      <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{check.paper_condition}</Markdown>
+                    </div>
+                    <div className="mt-2.5">
+                      <p className="mb-1 text-xs font-semibold text-fg-secondary">→ {S.deepDive.transferSuggestion}</p>
+                      <Markdown codeTools emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{check.check_before_transfer}</Markdown>
+                    </div>
+                    {check.source_refs.length > 0 && (
+                      <SourceReferences refs={check.source_refs} citations={sourceCitations} />
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         </>
       )}
       {narrative.additional && (
-        <details data-summary-additional className="mt-6">
-          <summary className="min-h-8 cursor-pointer py-1 font-[650] focus-visible:outline-2 focus-visible:outline-accent">
+        <details data-summary-additional className="reading-details reading-section-block">
+          <summary className="text-sm font-[650] text-fg focus-visible:outline-2 focus-visible:outline-accent">
             {S.deepDive.additional}
           </summary>
-          <Markdown headingAnchors codeTools citations={citations}>{narrative.additional}</Markdown>
+          <div className="reading-details-body">
+            <Markdown headingAnchors codeTools citations={citations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{narrative.additional}</Markdown>
+          </div>
         </details>
       )}
     </article>

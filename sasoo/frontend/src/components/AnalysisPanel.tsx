@@ -25,6 +25,7 @@ import {
   type Figure,
   type Table,
 } from '@/lib/api';
+import { analysisNeedsReconciliation } from '@/lib/analysisRuntime';
 import { artifactsUnsettled, buildPhaseSummary, buildWorkbenchStatusSummary, PHASE_LABELS } from '@/lib/workbenchSummaries';
 import { S } from '@/lib/strings';
 import { getSummaryDisplayStatus, readInputCoverage, readSummaryExtensions } from '@/lib/summaryContent';
@@ -41,7 +42,8 @@ import ReviewMapView from './ReviewMapView';
 import TerminologyTab from './TerminologyTab';
 import { DeepDiveSummary } from './DeepDiveSummary';
 import ReportExport from './ReportExport';
-import { ContentState } from '@/components/ui';
+import { ContentState, CopyButton } from '@/components/ui';
+import { formatDeepDiveText } from '@/lib/copyFormatters';
 import { AppIcon } from '@/components/icons';
 import { SynthesisView } from './synthesis/SynthesisView';
 import ProgressTracker from './ProgressTracker';
@@ -158,12 +160,12 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
 } {
   switch (phaseStatus) {
     case 'partial':
-      return { icon: <AlertCircle className="w-3.5 h-3.5 text-fg-muted" />, label: 'Partial' };
+      return { icon: <AlertCircle className="w-3.5 h-3.5 text-fg-muted" />, label: '부분 완료' };
     case 'skipped':
       return { icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />, label: S.status.skipped };
     case 'completed':
       return {
-        icon: <AppIcon name="success" className="w-3.5 h-3.5 text-success" />,
+        icon: <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />,
         label: S.status.complete,
       };
     case 'running':
@@ -205,6 +207,7 @@ interface PhaseSectionProps {
   children?: React.ReactNode;
   /** 있으면 본문 마크다운의 "Fig. 3" 같은 참조를 인용 칩으로 치환한다. */
   citations?: MarkdownCitationOptions;
+  copyText?: string | (() => string);
 }
 
 function PhaseSection({
@@ -222,6 +225,7 @@ function PhaseSection({
   tone = 'muted',
   children,
   citations,
+  copyText,
 }: PhaseSectionProps) {
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const expanded = controlledExpanded ?? internalExpanded;
@@ -253,7 +257,7 @@ function PhaseSection({
   return (
     <div
       data-phase={phaseName}
-      className={`phase-section border-b last:border-b-0 ${
+      className={`phase-section relative border-b last:border-b-0 ${
         phaseStatus === 'running'
           ? 'border-accent/16'
           : phaseStatus === 'completed'
@@ -265,7 +269,9 @@ function PhaseSection({
     >
       <button
         onClick={toggleExpanded}
-        className={`w-full flex items-center gap-3 px-0 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+        className={`w-full flex items-center gap-3.5 px-0 py-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+          copyText && hasContent ? 'pr-8' : ''
+        } ${
           hasContent
             ? 'hover:text-fg cursor-pointer'
             : 'cursor-default opacity-60'
@@ -308,11 +314,11 @@ function PhaseSection({
             </div>
           )}
           {expanded && metaItems.length > 0 && (
-            <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-3">
+            <div className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2">
               {metaItems.map((m) => (
                 <div key={m.label}>
                   <div className="text-[10px] font-medium text-fg-muted">{m.label}</div>
-                  <div className={`text-[13px] font-[650] tabular-nums ${m.accent ? 'text-accent' : 'text-fg'}`}>
+                  <div className={`mt-0.5 whitespace-nowrap text-[13px] font-[650] tabular-nums ${m.accent ? 'text-accent' : 'text-fg'}`}>
                     {m.value}
                   </div>
                 </div>
@@ -338,11 +344,19 @@ function PhaseSection({
 
         <span className="text-fg-muted shrink-0">
           <AppIcon
-            name="chevron-right"
-            className={`w-4 h-4 transition-transform duration-200 ease-out ${expanded ? 'rotate-90' : ''}`}
+            name="chevron-down"
+            className={`w-4 h-4 transition-transform duration-200 ease-out ${expanded ? 'rotate-180' : ''}`}
           />
         </span>
       </button>
+      {copyText && hasContent && (
+        <CopyButton
+          text={copyText}
+          label={`${meta.label} 복사`}
+          size="xs"
+          className="absolute right-0 top-4"
+        />
+      )}
 
       {phaseStatus === 'error' && errorMessage && !hasContent && (
         <p role="alert" className="mb-3 break-keep text-sm leading-5 text-danger-fg">{errorMessage}</p>
@@ -350,7 +364,7 @@ function PhaseSection({
 
       {hasContent && (
         // hidden이 풀리는 순간 CSS 애니메이션이 다시 시작되므로, 펼칠 때마다 짧게 나타난다.
-        <div className="phase-section-body pb-5" hidden={!expanded}>
+        <div className="phase-section-body pb-7" hidden={!expanded}>
           {phaseStatus === 'running' && !content && (
             <div className="flex items-center gap-2 py-4" role="status" aria-busy="true">
               <Loader2 className="w-4 h-4 text-accent animate-spin" />
@@ -726,8 +740,10 @@ export default function AnalysisPanel({
   terminalState,
 }: AnalysisPanelProps) {
   const stepsRegionId = useId();
+  const detailsRegionId = useId();
   const stepsToggle = useRef<HTMLButtonElement>(null);
   const [stepsExpanded, setStepsExpanded] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState<'summary' | 'review' | 'synthesis' | 'guide' | 'terminology' | 'figures' | 'tables' | 'recipe'>('summary');
   const [deepDiveExpanded, setDeepDiveExpanded] = useState(true);
   const [screeningExpanded, setScreeningExpanded] = useState(true);
@@ -790,6 +806,7 @@ export default function AnalysisPanel({
   useLayoutEffect(() => {
     setActiveTab('summary');
     setStepsExpanded(false);
+    setDetailsExpanded(false);
     // 리셋이 자동 열림보다 늦게 와도 리뷰 지도 탭을 다시 열 수 있게 기록을 지운다.
     reviewOpenedFor.current = null;
     setDeepDiveExpanded(true);
@@ -847,9 +864,12 @@ export default function AnalysisPanel({
   }, [selectTab]);
 
   useLayoutEffect(() => {
-    if (activeTab !== 'summary') return;
+    if (activeTab !== 'summary') {
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      return;
+    }
+    if (scrollRef.current) scrollRef.current.scrollTop = summaryScrollTop.current;
     if (!summaryFocus || handledSummaryToken.current === summaryFocus.token) {
-      if (scrollRef.current) scrollRef.current.scrollTop = summaryScrollTop.current;
       return;
     }
     const frame = requestAnimationFrame(() => {
@@ -945,6 +965,27 @@ export default function AnalysisPanel({
   const skippedPhases = status?.phases.filter((phase) => phase.status === 'skipped') ?? [];
   const runningPhases = status?.phases.filter((phase) => phase.status === 'running') ?? [];
   const failedPhases = status?.phases.filter((phase) => phase.status === 'error') ?? [];
+  const screeningContent = getPhaseContent('screening');
+  const citationContent = getPhaseContent('citation');
+  const deepDiveCopyText = deepDiveData ? () => formatDeepDiveText(deepDiveData) : undefined;
+  const hasAnySummaryCopy = Boolean(screeningContent || deepDiveData || citationContent);
+  const failedPhasesText = failedPhases
+    .map((phase) =>
+      phase.error_message
+        ? `${PHASE_LABELS[phase.phase]} — ${phase.error_message}`
+        : PHASE_LABELS[phase.phase],
+    )
+    .join(', ');
+  const buildFullSummaryCopyText = () => {
+    const sections: string[] = [];
+    if (screeningContent) sections.push(`## ${PHASE_META.screening.label}\n\n${screeningContent}`);
+    if (deepDiveData) {
+      const dd = formatDeepDiveText(deepDiveData);
+      if (dd) sections.push(`## ${PHASE_META.deep_dive.label}\n\n${dd}`);
+    }
+    if (citationContent) sections.push(`## ${PHASE_META.citation.label}\n\n${citationContent}`);
+    return sections.join('\n\n');
+  };
   const hasIncompleteChecks = Boolean(
     status?.completion_checks?.some(
       (check) => check.status === 'missing' || check.status === 'partial' || check.status === 'error',
@@ -965,6 +1006,22 @@ export default function AnalysisPanel({
   const isActiveRun =
     (status?.overall_status === 'running' || status?.overall_status === 'analyzing')
     && terminalState !== 'cancelled';
+  const showInlineNextAction = isActiveRun || failedPhases.length > 0 || status?.overall_status === 'pending';
+  const hasRuntimeDetails = Boolean(
+    status?.runtime_state !== undefined
+    || status?.completion_checks?.length
+    || !showInlineNextAction,
+  );
+  const inlineUsageUnknown = status?.runtime_state !== undefined && (
+    analysisNeedsReconciliation(status)
+    || status.usage_unknown === true
+    || status.total_cost_usd == null
+    || status.total_tokens_in == null
+    || status.total_tokens_out == null
+  );
+  const inlineCostSummary = status?.runtime_state !== undefined
+    ? inlineUsageUnknown ? '비용 미확인' : `$${status.total_cost_usd!.toFixed(4)}`
+    : null;
   const hasPhaseSteps = Boolean(status && status.overall_status !== 'pending' && status.phases.length > 0);
   const activeWorkLabel = runningPhases.length > 1
     ? `${runningPhases.map((phase) => PHASE_LABELS[phase.phase]).join(', ')} (${runningPhases.length}개 동시)`
@@ -987,23 +1044,48 @@ export default function AnalysisPanel({
   ];
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="sticky top-0 z-20 flex max-h-[55%] flex-col border-b border-border/45 bg-surface/95 backdrop-blur-sm">
-        <div className={`min-h-0 overflow-y-auto overscroll-contain px-5 ${compactCompleted ? 'pt-2.5' : 'pt-3'}`}>
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <div className="sticky top-0 z-20 flex max-h-[55%] flex-col border-b border-border/70 bg-bg">
+        <div className={`min-h-0 overflow-y-auto overscroll-contain px-6 ${compactCompleted ? 'pt-2 pb-1' : 'pt-2.5 pb-1'}`}>
           {compactCompleted ? (
-            <div data-status-compact className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-secondary">
-              <AppIcon name="success" className="motion-success h-3.5 w-3.5 text-success" />
-              <span className="font-semibold text-fg">{workbenchStatus.runStateLabel}</span>
-              <span className="tabular-nums">완료 {workbenchStatus.completedCount}{skippedPhases.length > 0 ? `, 건너뜀 ${skippedPhases.length}` : ''}</span>
-              {skippedPhases.length > 0 && (
-                <details className="relative text-fg-muted">
-                  <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-accent">건너뛴 단계 보기</summary>
-                  <ul className="mt-1 break-words rounded-surface border border-border bg-surface p-3">
-                    {skippedPhases.map((phase) => (
-                      <li key={phase.phase}>{PHASE_META[phase.phase].label}: {phase.error_message || S.status.skipped}</li>
-                    ))}
-                  </ul>
-                </details>
+            <div data-status-compact className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-fg-secondary">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <AppIcon name="success" className="motion-success h-3.5 w-3.5 text-success" />
+                <span className="font-semibold text-fg">{workbenchStatus.runStateLabel}</span>
+                <span className="tabular-nums">완료 {workbenchStatus.completedCount}{skippedPhases.length > 0 ? `, 건너뜀 ${skippedPhases.length}` : ''}</span>
+                {inlineCostSummary && (
+                  <>
+                    <span className="text-border" aria-hidden="true">·</span>
+                    <span className="tabular-nums text-fg-muted">{inlineCostSummary}</span>
+                  </>
+                )}
+                {skippedPhases.length > 0 && (
+                  <details className="relative text-fg-muted">
+                    <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-accent">건너뛴 단계 보기</summary>
+                    <ul className="mt-1 break-words rounded-surface border border-border bg-surface p-3">
+                      {skippedPhases.map((phase) => (
+                        <li key={phase.phase}>{PHASE_META[phase.phase].label}: {phase.error_message || S.status.skipped}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+              {hasRuntimeDetails && (status?.runtime_state !== undefined || status?.completion_checks?.length) && (
+                <button
+                  type="button"
+                  data-status-details-toggle
+                  aria-expanded={detailsExpanded}
+                  aria-controls={detailsRegionId}
+                  onClick={() => setDetailsExpanded((prev) => !prev)}
+                  className="analysis-status-toggle"
+                >
+                  <span>{detailsExpanded ? '상세 접기' : '상세'}</span>
+                  <AppIcon
+                    name="chevron-down"
+                    className={`h-3 w-3 transition-transform duration-150 ${detailsExpanded ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
               )}
             </div>
           ) : (
@@ -1018,49 +1100,83 @@ export default function AnalysisPanel({
                   ) : workbenchStatus.statusTone === 'success' ? (
                     <AppIcon name="success" className="h-3.5 w-3.5 shrink-0 text-success" />
                   ) : (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-border" aria-hidden="true" />
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                   )}
-                  <h3 className="whitespace-nowrap text-sm font-semibold text-fg">
+                  <h3 className="whitespace-nowrap text-[13px] font-semibold text-fg">
                     {isActiveRun ? '분석 중' : workbenchStatus.displayStatusLabel}
                   </h3>
                   {workbenchStatus.totalCount > 0 && (
-                    <span className="text-[13px] text-fg-secondary tabular-nums">
+                    <span className="text-xs text-fg-secondary tabular-nums">
                       {workbenchStatus.completedCount}/{workbenchStatus.totalCount}
-                      {skippedPhases.length > 0 ? `, 건너뜀 ${skippedPhases.length}` : ''}
+                      {workbenchStatus.skippedCount > 0 ? `, 건너뜀 ${workbenchStatus.skippedCount}` : ''}
                     </span>
                   )}
                   {isActiveRun && (
                     <span
                       data-status-current-work
-                      className="min-w-0 truncate text-[13px] text-fg-secondary"
+                      className="min-w-0 truncate text-xs text-fg-secondary"
                     >
                       {activeWorkLabel}
                     </span>
                   )}
+                  {inlineCostSummary && (
+                    <>
+                      <span className="text-border" aria-hidden="true">·</span>
+                      <span className="text-xs text-fg-muted tabular-nums">{inlineCostSummary}</span>
+                    </>
+                  )}
                 </div>
 
-                {hasPhaseSteps && (
-                  <button
-                    type="button"
-                    ref={stepsToggle}
-                    data-status-steps-toggle
-                    aria-expanded={stepsExpanded}
-                    aria-controls={stepsExpanded ? stepsRegionId : undefined}
-                    onClick={() => setStepsExpanded((prev) => !prev)}
-                    className="analysis-status-toggle"
-                  >
-                    <span>{stepsExpanded ? '단계 접기' : '단계 보기'}</span>
-                    <AppIcon
-                      name="chevron-down"
-                      className={`h-3.5 w-3.5 transition-transform duration-150 ${stepsExpanded ? 'rotate-180' : ''}`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                )}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {retry && status?.execution_id && (
+                    <button
+                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium"
+                      type="button"
+                      onClick={() => setRetryId(status.execution_id ?? null)}
+                    >
+                      {retry.label}만 다시 시도
+                    </button>
+                  )}
+                  {hasRuntimeDetails && (
+                    <button
+                      type="button"
+                      data-status-details-toggle
+                      aria-expanded={detailsExpanded}
+                      aria-controls={detailsRegionId}
+                      onClick={() => setDetailsExpanded((prev) => !prev)}
+                      className="analysis-status-toggle"
+                    >
+                      <span>{detailsExpanded ? '상세 접기' : '상세'}</span>
+                      <AppIcon
+                        name="chevron-down"
+                        className={`h-3 w-3 transition-transform duration-150 ${detailsExpanded ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                  {hasPhaseSteps && (
+                    <button
+                      type="button"
+                      ref={stepsToggle}
+                      data-status-steps-toggle
+                      aria-expanded={stepsExpanded}
+                      aria-controls={stepsExpanded ? stepsRegionId : undefined}
+                      onClick={() => setStepsExpanded((prev) => !prev)}
+                      className="analysis-status-toggle"
+                    >
+                      <span>{stepsExpanded ? '단계 접기' : '단계 보기'}</span>
+                      <AppIcon
+                        name="chevron-down"
+                        className={`h-3 w-3 transition-transform duration-150 ${stepsExpanded ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div
-                className="mt-2 h-[3px] rounded-full bg-border"
+                className="mt-2 h-[2px] rounded-full bg-border"
                 role="progressbar"
                 aria-label={S.workbench.statusRailTitle}
                 aria-valuemin={0}
@@ -1068,7 +1184,7 @@ export default function AnalysisPanel({
                 aria-valuenow={Math.round(workbenchStatus.progressRatio * workbenchStatus.totalCount)}
               >
                 <div
-                  className={`h-[3px] rounded-full transition-[width] duration-500 ease-out ${
+                  className={`h-[2px] rounded-full transition-[width] duration-500 ease-out ${
                     workbenchStatus.statusTone === 'danger' ? 'bg-danger' : 'bg-accent'
                   }`}
                   style={{ width: `${Math.round(workbenchStatus.progressRatio * 100)}%` }}
@@ -1076,28 +1192,24 @@ export default function AnalysisPanel({
               </div>
 
               {failedPhases.length > 0 && (
-                <p
+                <div
                   role="alert"
                   data-status-failure
-                  className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-snug text-danger-fg"
+                  className="mt-1.5 flex items-start gap-1.5 text-xs leading-snug text-danger-fg"
                 >
                   <AppIcon name="error" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
-                  <span className="min-w-0 break-words">
-                    실패:{' '}
-                    {failedPhases
-                      .map((phase) =>
-                        phase.error_message
-                          ? `${PHASE_LABELS[phase.phase]} — ${phase.error_message}`
-                          : PHASE_LABELS[phase.phase],
-                      )
-                      .join(', ')}
+                  <span className="min-w-0 flex-1 break-words">
+                    실패: {failedPhasesText}
                   </span>
-                </p>
+                  <CopyButton text={`실패: ${failedPhasesText}`} label="오류 메시지 복사" size="xs" />
+                </div>
               )}
 
-              <p data-status-next-action className="mt-1 text-[13px] leading-snug text-fg-muted">
-                {workbenchStatus.nextActionLabel}
-              </p>
+              {showInlineNextAction && (
+                <p data-status-next-action className="mt-1.5 text-xs leading-snug text-fg-muted">
+                  {workbenchStatus.nextActionLabel}
+                </p>
+              )}
 
               {hasPhaseSteps && stepsExpanded && status && (
                 <div id={stepsRegionId} data-status-steps-panel className="analysis-status-steps-panel">
@@ -1107,49 +1219,61 @@ export default function AnalysisPanel({
             </div>
           )}
 
-          <AnalysisRuntimeDetails status={status} results={results} />
           {retry && status?.execution_id && (
-            <>
-              <button className="btn-ghost mt-1 px-2 py-1 text-xs" type="button"
-                onClick={() => setRetryId(status.execution_id ?? null)}>
-                {retry.label}만 다시 시도
-              </button>
-              <Modal open={retryId === status.execution_id} onClose={() => setRetryId(null)} title={`${retry.label} 재시도`}>
-                <p className="mb-4 text-sm text-fg-secondary">{retry.label} 단계만 실행해요. 성공한 다른 결과는 유지돼요. 모델 호출 비용이 발생할 수 있어요.</p>
-                <div className="flex gap-2">
-                  <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => {
-                    setRetryId(null);
-                    void onRetryStage?.(retry.stage);
-                  }}>다시 시도</button>
-                  <button type="button" className="btn-ghost flex-1 py-2 text-sm" onClick={() => setRetryId(null)}>취소</button>
-                </div>
-              </Modal>
-            </>
-          )}
-
-          {Boolean(status?.completion_checks?.length) && (
-            <details className="completion-checks mt-2 rounded-surface border border-border/60 px-3 py-2 text-xs">
-              <summary className="cursor-pointer text-fg-secondary focus-visible:outline-2 focus-visible:outline-accent">
-                단계별 산출물 확인 ({status?.completion_checks?.filter((check) => check.status === 'completed' || check.status === 'skipped').length}/{status?.completion_checks?.length})
-              </summary>
-              <div className="completion-check-content">
-              <p className="mt-2 text-fg-muted">저장된 결과의 필수 항목과 파일을 확인합니다. 과학적 정확성은 원문과 별도로 검토해 주세요.</p>
-              <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-accent" aria-label="단계별 산출물 상태" tabIndex={0}>
-                {status?.completion_checks?.map((check) => (
-                  <li key={check.stage} className="min-w-0 break-words">
-                    <span className="font-medium text-fg">{check.label}: {(status?.runtime_state !== undefined
-                      ? { completed: 'Completed', skipped: 'Skipped', partial: 'Partial', missing: 'Missing', error: 'Failed', unsupported: 'Unsupported' }
-                      : { completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패', unsupported: 'Unsupported' })[check.status]}</span>
-                    <p className="mt-0.5 text-fg-muted">{check.reason}</p>
-                  </li>
-                ))}
-              </ul>
+            <Modal open={retryId === status.execution_id} onClose={() => setRetryId(null)} title={`${retry.label} 재시도`}>
+              <p className="mb-4 text-sm text-fg-secondary">{retry.label} 단계만 실행해요. 성공한 다른 결과는 유지돼요. 모델 호출 비용이 발생할 수 있어요.</p>
+              <div className="flex gap-2">
+                <button type="button" className="btn-primary flex-1 py-2 text-sm" onClick={() => {
+                  setRetryId(null);
+                  void onRetryStage?.(retry.stage);
+                }}>다시 시도</button>
+                <button type="button" className="btn-ghost flex-1 py-2 text-sm" onClick={() => setRetryId(null)}>취소</button>
               </div>
-            </details>
+            </Modal>
           )}
 
+          {hasRuntimeDetails && (
+            <div
+              id={detailsRegionId}
+              data-status-details-panel
+              hidden={!detailsExpanded}
+              className="mt-2.5 mb-1.5 space-y-2.5 rounded-surface border border-border/60 bg-surface px-4 py-3"
+            >
+              {!compactCompleted && !showInlineNextAction && (
+                <p data-status-next-action className="text-xs leading-relaxed text-fg-secondary">
+                  {workbenchStatus.nextActionLabel}
+                </p>
+              )}
+              <AnalysisRuntimeDetails status={status} results={results} />
+              {Boolean(status?.completion_checks?.length) && (
+                <details className="completion-checks rounded-surface border border-border/60 px-3 py-2 text-xs">
+                  <summary className="cursor-pointer text-fg-secondary focus-visible:outline-2 focus-visible:outline-accent">
+                    {(() => {
+                      const checks = status?.completion_checks ?? [];
+                      const completedChecks = checks.filter((check) => check.status === 'completed').length;
+                      const skippedChecks = checks.filter((check) => check.status === 'skipped').length;
+                      return skippedChecks > 0
+                        ? `단계별 산출물 확인 (완료 ${completedChecks} · 건너뜀 ${skippedChecks} / ${checks.length})`
+                        : `단계별 산출물 확인 (${completedChecks}/${checks.length})`;
+                    })()}
+                  </summary>
+                  <div className="completion-check-content">
+                    <p className="mt-2 text-fg-muted">저장된 결과의 필수 항목과 파일을 확인합니다. 과학적 정확성은 원문과 별도로 검토해 주세요.</p>
+                    <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-accent" aria-label="단계별 산출물 상태" tabIndex={0}>
+                      {status?.completion_checks?.map((check) => (
+                        <li key={check.stage} className="min-w-0 break-words">
+                          <span className="font-medium text-fg">{check.label}: {({ completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패', unsupported: '미지원' })[check.status]}</span>
+                          <p className="mt-0.5 text-fg-muted">{check.reason}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
         </div>
-        <div className="mt-2 shrink-0 px-5">
+        <div className="shrink-0 px-6">
           <AnalysisTabs tabs={tabs} activeKey={activeTab} onSelect={selectTab} />
         </div>
       </div>
@@ -1157,22 +1281,30 @@ export default function AnalysisPanel({
       <div
         ref={scrollRef}
         data-analysis-scroll
-        className="reading-panel min-h-0 flex-1 overflow-y-auto scroll-stable"
+        className="reading-panel min-h-0 flex-1 overflow-y-auto bg-surface scroll-stable"
         onScroll={(event) => {
           if (activeTab === 'summary') summaryScrollTop.current = event.currentTarget.scrollTop;
         }}
       >
-          <div key={paperId} ref={summaryRef} data-summary-panel hidden={activeTab !== 'summary'} className="reading-panel-content space-y-5">
+          <div key={paperId} ref={summaryRef} data-summary-panel hidden={activeTab !== 'summary'} className="reading-panel-content space-y-6">
             <div className="workbench-tab-heading">
               <h2 className="text-lg font-semibold text-fg">{S.workbench.summaryTab}</h2>
+              {hasAnySummaryCopy && (
+                <CopyButton
+                  text={buildFullSummaryCopyText}
+                  label="요약 전체 복사"
+                  textLabel="전체 복사"
+                  className="ml-auto"
+                />
+              )}
             </div>
 
-            <div className="space-y-0">
+            <div className="space-y-2">
               <PhaseSection
                 phaseName="screening"
                 phaseStatus={getPhaseStatus('screening')}
                 errorMessage={getPhaseErrorMessage('screening')}
-                content={getPhaseContent('screening')}
+                content={screeningContent}
                 defaultExpanded={true}
                 expanded={screeningExpanded}
                 onExpandedChange={setScreeningExpanded}
@@ -1182,6 +1314,7 @@ export default function AnalysisPanel({
                 metaItems={screeningSummary.metaItems}
                 tone={screeningSummary.tone}
                 citations={summaryCitations}
+                copyText={screeningContent ?? undefined}
               />
 
               <PhaseSection
@@ -1197,6 +1330,7 @@ export default function AnalysisPanel({
                 expandedMeta={deepDiveSummary.expandedMeta}
                 tone={deepDiveSummary.tone}
                 citations={summaryCitations}
+                copyText={deepDiveCopyText}
               >
                 {deepDiveData && <DeepDiveSummary data={deepDiveData} citations={summaryCitations} />}
               </PhaseSection>
@@ -1205,7 +1339,7 @@ export default function AnalysisPanel({
                 phaseName="citation"
                 phaseStatus={getPhaseStatus('citation')}
                 errorMessage={getPhaseErrorMessage('citation')}
-                content={getPhaseContent('citation')}
+                content={citationContent}
                 defaultExpanded={false}
                 expanded={citationExpanded}
                 onExpandedChange={setCitationExpanded}
@@ -1214,6 +1348,7 @@ export default function AnalysisPanel({
                 expandedMeta={citationSummary.expandedMeta}
                 tone={citationSummary.tone}
                 citations={summaryCitations}
+                copyText={citationContent ?? undefined}
               />
             </div>
             {paperId && results && <ReportExport key={paperId} paperId={paperId} supported={canInteract} />}
@@ -1352,7 +1487,7 @@ export default function AnalysisPanel({
                 <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
               </div>
               {status?.runtime_state !== undefined && !status.local_experiment_plan ? (
-                <p className="text-sm text-fg-muted">Unsupported: 이 실행 모드에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
+                <p className="text-sm text-fg-muted">현재 실행 환경에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
               ) : recipeReady && paperId ? (
                 <ExperimentPlanTab key={paperId} paperId={paperId} recipeAvailable={recipeReady} localRecipe={status?.local_experiment_plan} />
               ) : (

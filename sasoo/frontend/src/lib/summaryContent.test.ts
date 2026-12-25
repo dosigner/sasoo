@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDeepDiveNarrative, findSectionAnswerIndex, getSummaryDisplayStatus, readInputCoverage, readSummaryExtensions } from './summaryContent';
+import { buildDeepDiveNarrative, findSectionAnswerIndex, formatReadableProseParagraphs, getSummaryDisplayStatus, readInputCoverage, readSummaryExtensions } from './summaryContent';
 import type { AnalysisStatus } from './api';
 
 describe('readInputCoverage', () => {
@@ -188,4 +188,29 @@ it('marks a skipped deep dive neutrally without changing active stages', () => {
     .toBe('skipped');
   expect(getSummaryDisplayStatus({ ...status, phases: [{ ...status.phases[0], status: 'running' }] },
     { skipped: true })?.phases[0].status).toBe('running');
+});
+
+describe('formatReadableProseParagraphs', () => {
+  it('splits a 4-sentence Korean prose wall into 2-sentence paragraphs while preserving abbreviations and parentheses', () => {
+    const wall = [
+      '핵심 아이디어는 기존 모델을 그대로 쓰는 대신 처음부터 공동 학습해(Fig. 2 참고. 약 1.5배).',
+      '여기에 단방향 마스크를 적용해 추론 시 불필요한 비용을 줄였어.',
+      '또한 같은 백본에 가치 추정기를 붙여 task-level(1–2 s)과 motion-level(250 ms) 추론을 분리해.',
+      '마지막으로 장기 텍스트 메모리를 결합해 추론 깊이와 실시간 반응성을 동시에 잡았어.',
+    ].join(' ');
+    const expected = [
+      '핵심 아이디어는 기존 모델을 그대로 쓰는 대신 처음부터 공동 학습해(Fig. 2 참고. 약 1.5배). 여기에 단방향 마스크를 적용해 추론 시 불필요한 비용을 줄였어.',
+      '또한 같은 백본에 가치 추정기를 붙여 task-level(1–2 s)과 motion-level(250 ms) 추론을 분리해. 마지막으로 장기 텍스트 메모리를 결합해 추론 깊이와 실시간 반응성을 동시에 잡았어.',
+    ].join('\n\n');
+    expect(formatReadableProseParagraphs(wall)).toBe(expected);
+  });
+
+  it('leaves short prose, existing blank-line paragraphs, and markdown lists unchanged', () => {
+    const twoSentences = '첫 번째 문장이야. 두 번째 문장이야.';
+    const alreadyBroken = '첫 문단이야. 둘째 문장이야.\n\n셋째 문장이야. 넷째 문장이야.';
+    const listText = '- 항목 하나야.\n- 항목 둘이야.\n- 항목 셋이야.\n- 항목 넷이야.';
+    expect(formatReadableProseParagraphs(twoSentences)).toBe(twoSentences);
+    expect(formatReadableProseParagraphs(alreadyBroken)).toBe(alreadyBroken);
+    expect(formatReadableProseParagraphs(listText)).toBe(listText);
+  });
 });

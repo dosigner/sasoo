@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import type { Components } from 'react-markdown';
 import { ArrowRight } from 'lucide-react';
 import type { SynthesisResult } from '@/lib/api';
 import { formatMetricValue } from '@/lib/synthesisBlocks';
 import { S } from '@/lib/strings';
+import { CopyButton } from '@/components/ui';
+import { Markdown } from '@/components/Markdown';
+import { hasActiveTextSelection } from '@/lib/clipboard';
 
 const T = S.synthesis;
 
@@ -11,11 +15,13 @@ export function BlockSection({
   icon,
   title,
   meta,
+  action,
   children,
 }: {
   icon: ReactNode;
   title: string;
   meta?: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -23,29 +29,60 @@ export function BlockSection({
       <header className="flex items-center gap-2">
         {icon}
         <h3 className="text-sm font-semibold text-fg">{title}</h3>
-        {meta && <span className="ml-auto text-2xs text-fg-muted tabular-nums">{meta}</span>}
+        {(meta || action) && (
+          <div className="ml-auto flex items-center gap-1.5">
+            {meta && <span className="text-2xs text-fg-muted tabular-nums">{meta}</span>}
+            {action}
+          </div>
+        )}
       </header>
       {children}
     </section>
   );
 }
 
+const PROBLEM_MARKDOWN_COMPONENTS: Components = {
+  p: ({ children }) => <span className="block">{children}</span>,
+  strong: ({ children }) => <strong className="font-semibold text-fg">{children}</strong>,
+  mark: ({ children }) => (
+    <mark className="box-decoration-clone rounded-[3px] bg-[rgb(254_240_138/0.56)] px-0.5 py-px font-medium text-fg dark:bg-[rgb(250_204_21/0.18)]">
+      {children}
+    </mark>
+  ),
+  u: ({ children }) => (
+    <u className="text-fg underline decoration-accent/42 decoration-[1.5px] underline-offset-[3px] dark:decoration-accent/48">
+      {children}
+    </u>
+  ),
+};
+
 function ClampText({
   text,
   lines,
   className = '',
+  markdown = false,
 }: {
   text: string;
   lines: 2 | 3;
   className?: string;
+  markdown?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const clampClass = `cursor-text ${open ? '' : lines === 2 ? 'line-clamp-2' : 'line-clamp-3'} ${className}`;
+  const onClick = () => {
+    if (hasActiveTextSelection()) return;
+    setOpen((v) => !v);
+  };
+  const title = open ? T.less : T.more;
+  if (markdown) {
+    return (
+      <div className={clampClass} onClick={onClick} title={title}>
+        <Markdown components={PROBLEM_MARKDOWN_COMPONENTS}>{text}</Markdown>
+      </div>
+    );
+  }
   return (
-    <p
-      className={`cursor-text ${open ? '' : lines === 2 ? 'line-clamp-2' : 'line-clamp-3'} ${className}`}
-      onClick={() => setOpen((v) => !v)}
-      title={open ? T.less : T.more}
-    >
+    <p className={clampClass} onClick={onClick} title={title}>
       {text}
     </p>
   );
@@ -95,9 +132,12 @@ export function ProblemBlock({ deepDive }: { deepDive: Record<string, unknown> |
           { label: T.toBe, text: toBe },
         ].map(({ label, text }) => (
           <div key={label} className="card">
-            <p className="mb-1 text-2xs tracking-[0.06em] text-fg-muted">{label}</p>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <p className="text-2xs tracking-[0.06em] text-fg-muted">{label}</p>
+              {text && <CopyButton text={text} label={`${label} 복사`} size="xs" />}
+            </div>
             {text ? (
-              <ClampText text={text} lines={3} className="text-xs leading-relaxed text-fg-secondary" />
+              <ClampText text={text} lines={3} markdown className="text-xs leading-relaxed text-fg-secondary" />
             ) : (
               <p className="text-xs text-fg-muted">-</p>
             )}
@@ -107,7 +147,7 @@ export function ProblemBlock({ deepDive }: { deepDive: Record<string, unknown> |
       {solution && (
         <div className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-fg-secondary">
           <span className="shrink-0 font-medium text-fg">{T.solution}</span>
-          <ClampText text={solution} lines={2} className="min-w-0 flex-1" />
+          <ClampText text={solution} lines={2} markdown className="min-w-0 flex-1" />
         </div>
       )}
     </div>
