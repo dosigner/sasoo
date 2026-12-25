@@ -723,9 +723,16 @@ mod approval_tests {
         db.execute_batch(r#"CREATE TABLE settings (key TEXT PRIMARY KEY,value TEXT);
         INSERT INTO settings VALUES ('research_context','reader-context-fixture'),('default_explanation_level','undergrad'),('research_areas','["optics"]'),('agent_overrides','{"general":{"visual":"visual-only-fixture","deep_dive":"deep-only-fixture"}}'),('unrelated','do-not-forward');"#).unwrap();
         let reader = crate::http::library::LibraryReader::open(&root).unwrap();
-        let fixture = live_analysis::prepare(&reader.db, &root, &path, &receipt, &document)
-            .unwrap()
-            .unwrap();
+        let fixture = live_analysis::prepare(
+            &reader.db,
+            &root,
+            PaperId(1),
+            &path,
+            &receipt,
+            &document,
+        )
+        .unwrap()
+        .unwrap();
         use crate::analysis::{graph::AnalysisPhase, pipeline_driver::RealDriver};
         let frozen = fixture.config.snapshot();
         assert_eq!(frozen.frozen_agent_catalog.len(), 5);
@@ -762,7 +769,7 @@ mod approval_tests {
         live_analysis::verify_approval(&run, fixture.config.snapshot(), &parsed).unwrap();
         assert!(!pending.exists());
         assert!(
-            live_analysis::prepare(&reader.db, &root, &path, &receipt, &document)
+            live_analysis::prepare(&reader.db, &root, PaperId(1), &path, &receipt, &document)
                 .unwrap()
                 .is_none()
         );
@@ -770,5 +777,87 @@ mod approval_tests {
         assert!(live_analysis::verify_approval(&run, fixture.config.snapshot(), &parsed).is_err());
         assert!(materialize(&root, &fixture, Uuid::new_v4()).is_err());
         assert_eq!(validation_input::hex(&hash), receipt.source_sha256);
+    }
+
+    #[test]
+    fn live_analysis_applies_per_paper_focus_and_explanation_level() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let source = include_bytes!("../../tests/fixtures/stage/synthetic-figure.pdf");
+        let path = root.join("source.pdf");
+        fs::write(&path, source).unwrap();
+        let hash = Sha256::digest(source);
+        let options = native_options();
+        let document = extract_document(
+            &PdfInput {
+                path: path.clone(),
+                source_sha256: hash.into(),
+            },
+            &options,
+            &tokio_util::sync::CancellationToken::new(),
+        )
+        .unwrap();
+        let receipt = VersionReceipt {
+            version: "native-v1".into(),
+            source_sha256: format!("{hash:x}"),
+            document_sha256: crate::pdf::artifacts::hash(&serde_json::to_vec(&document).unwrap()),
+            options,
+            settings_bytes: String::new(),
+            text_state: "ready".into(),
+            pages_with_text: 1,
+            physical_pages: 1,
+            visual_ready: false,
+            analysis_state: "pending".into(),
+            metadata_state: "unknown".into(),
+            page_evidence: "unverified".into(),
+        };
+        let mut config: ConfigInput = serde_json::from_slice(include_bytes!(
+            "../../../../docs/validation/rust-backend/remaining-work-20261117/task-d/config-openai-epoch1.json"
+        )).unwrap();
+        config.pdf_identity.source_sha256 = hash.into();
+        let grant = json!({"approval_id":Uuid::new_v4(), "config":config,
+            "max_requests":6,"max_output_tokens":24000,"max_usd":"2"});
+        let pending = child_dir(&root, "live-analysis", true)
+            .unwrap()
+            .join(format!("{hash:x}.json"));
+        fs::write(&pending, grant.to_string()).unwrap();
+        fs::create_dir(root.join("library")).unwrap();
+        fs::write(
+            root.join(".sasoo-rust-isolated-fixture"),
+            "synthetic-only\n",
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+        db.execute_batch(r#"
+            CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+            INSERT INTO settings VALUES ('default_explanation_level', 'undergrad');
+            CREATE TABLE papers (id INTEGER PRIMARY KEY, analysis_focus TEXT, explanation_level TEXT);
+            INSERT INTO papers VALUES (1, '{"chips":["reproduction","theory","ignored_key"],"note":"수식 유도 중심으로 설명해줘","secret":"drop"}', 'phd');
+        "#).unwrap();
+        let reader = crate::http::library::LibraryReader::open(&root).unwrap();
+        let fixture = live_analysis::prepare(
+            &reader.db,
+            &root,
+            PaperId(1),
+            &path,
+            &receipt,
+            &document,
+        )
+        .unwrap()
+        .unwrap();
+        use crate::analysis::{graph::AnalysisPhase, pipeline_driver::RealDriver, prompts};
+        let frozen = fixture.config.snapshot();
+        assert_eq!(
+            frozen.focus,
+            json!({"chips": ["reproduction", "theory"], "note": "수식 유도 중심으로 설명해줘"})
+        );
+        assert_eq!(frozen.profile["explanation_level"], "phd");
+        let prompt = RealDriver::instruction(frozen, AnalysisPhase::DeepDive, &[]);
+        assert!(prompt.contains("재현 방법"));
+        assert!(prompt.contains("수식·이론"));
+        assert!(prompt.contains("수식 유도 중심으로 설명해줘"));
+        assert!(prompt.contains(prompts::explanation_level("phd")));
+        assert!(!prompt.contains("ignored_key"));
+        assert!(!prompt.contains("drop"));
     }
 }
