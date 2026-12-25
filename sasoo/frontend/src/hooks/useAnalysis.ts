@@ -425,12 +425,28 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
       }
 
       if (s.overall_status === 'error') {
-          const errorPhase = s.phases.find(
-            (p: PhaseInfo) => p.status === 'error'
-          );
+        const errorPhase = s.phases.find(
+          (p: PhaseInfo) => p.status === 'error'
+        );
+        const blockingChecks = (s.completion_checks ?? []).filter(
+          (check) => !['completed', 'skipped'].includes(check.status)
+        );
+        if (
+          !errorPhase &&
+          s.analysis_core_status === 'completed' &&
+          blockingChecks.length > 0 &&
+          blockingChecks.every(
+            (check) =>
+              check.stage === 'visualization' &&
+              (check.status === 'missing' || check.status === 'unsupported')
+          )
+        ) {
+          setError(null);
+        } else {
           setError(
-            errorPhase?.error_message || s.completion_checks?.find((check) => !['completed', 'skipped'].includes(check.status))?.reason || S.error.occurred
+            errorPhase?.error_message || blockingChecks[0]?.reason || S.error.occurred
           );
+        }
       } else {
         setError(null);
       }

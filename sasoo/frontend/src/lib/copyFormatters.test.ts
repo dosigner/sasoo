@@ -106,14 +106,14 @@ describe('copyFormatters', () => {
     expect(formatChatTranscriptText(items)).toBe('사용자: 이 논문의 핵심은?\n\n사수: 핵심은 **X**예요.');
   });
 
-  it('strips ==highlight== and ++underline++ syntax in deep-dive clipboard exports while keeping C++ and inline code intact', () => {
+  it('strips ==highlight== and ++underline++ syntax including single plus signs while keeping C++ and inline code intact', () => {
     const exported = formatDeepDiveText({
-      solution: '이 구조는 ==추론 비용을 줄여요==. ++단방향 조건++에서 C++과 G++ 및 `==keep==` `++code++`를 그대로 둬요.',
+      solution: '이 구조는 ==추론 비용을 줄여요==. ++a + b 조건++에서 C++과 G++ 및 `==keep==` `++code++`를 그대로 둬요.',
     });
     expect(exported).toContain('이 구조는 추론 비용을 줄여요.');
-    expect(exported).toContain('단방향 조건에서 C++과 G++');
+    expect(exported).toContain('a + b 조건에서 C++과 G++');
     expect(exported).not.toContain('==추론 비용을 줄여요==');
-    expect(exported).not.toContain('++단방향 조건++');
+    expect(exported).not.toContain('++a + b 조건++');
     expect(exported).toContain('`==keep==`');
     expect(exported).toContain('`++code++`');
   });

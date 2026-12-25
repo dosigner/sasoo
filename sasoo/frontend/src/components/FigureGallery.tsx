@@ -91,6 +91,25 @@ function getFigureImageUrl(figure: Figure): string {
   return getLibraryAssetUrl(figure.file_path);
 }
 
+function compareFiguresNaturally(a: Figure, b: Figure): number {
+  const numA = a.figure_num?.trim() ?? '';
+  const numB = b.figure_num?.trim() ?? '';
+  if (numA !== numB) {
+    if (!numA) return 1;
+    if (!numB) return -1;
+    const cmp = numA.localeCompare(numB, undefined, { numeric: true, sensitivity: 'base' });
+    if (cmp !== 0) return cmp;
+  }
+
+  const pageA = typeof a.page_number === 'number' ? a.page_number : Number.POSITIVE_INFINITY;
+  const pageB = typeof b.page_number === 'number' ? b.page_number : Number.POSITIVE_INFINITY;
+  if (pageA !== pageB) return pageA - pageB;
+
+  const idA = typeof a.id === 'number' ? a.id : Number.POSITIVE_INFINITY;
+  const idB = typeof b.id === 'number' ? b.id : Number.POSITIVE_INFINITY;
+  return idA - idB;
+}
+
 function buildFigureGroups(figures: Figure[]): FigureGroup[] {
   const byId = new Map<number, Figure>();
   const childMap = new Map<number, Figure[]>();
@@ -112,10 +131,13 @@ function buildFigureGroups(figures: Figure[]): FigureGroup[] {
     rootFigures.push(figure);
   }
 
-  return rootFigures.map((parent) => ({
-    parent,
-    children: typeof parent.id === 'number' ? childMap.get(parent.id) ?? [] : [],
-  }));
+  rootFigures.sort(compareFiguresNaturally);
+
+  return rootFigures.map((parent) => {
+    const children = typeof parent.id === 'number' ? childMap.get(parent.id) ?? [] : [];
+    children.sort(compareFiguresNaturally);
+    return { parent, children };
+  });
 }
 
 // ---------------------------------------------------------------------------
