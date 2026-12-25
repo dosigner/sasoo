@@ -377,3 +377,97 @@ it('sets statusLoadFailed on 503 status error and clears it after refresh succee
   expect(analysis.error).toBeNull();
   warn.mockRestore();
 });
+
+it('keeps error null when core analysis completed and only visualization is missing', async () => {
+  const snapshot: AnalysisStatus = {
+    ...status('completed'),
+    execution_id: 'fixture-run',
+    overall_status: 'error',
+    analysis_core_status: 'completed',
+    progress_pct: 100,
+    completion_checks: [
+      {
+        stage: 'screening',
+        label: 'Screening',
+        status: 'completed',
+        reason: 'ok',
+        required: [],
+        result_id: 1,
+      },
+      {
+        stage: 'visualization',
+        label: 'Visualization',
+        status: 'missing',
+        reason: '저장된 산출물이 없습니다.',
+        required: [],
+        result_id: null,
+      },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const payload = url.endsWith('/status') ? snapshot : { paper_id: 1, status: snapshot, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let observed: ReturnType<typeof useAnalysis> | undefined;
+  function Probe() { observed = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  await act(async () => { await observed?.refresh(); });
+  expect(observed?.status?.overall_status).toBe('error');
+  expect(observed?.error).toBeNull();
+});
+
+it('still surfaces the exact error message for a failed phase or incomplete core check', async () => {
+  let snapshot: AnalysisStatus = {
+    ...status('failed'),
+    execution_id: 'fixture-run',
+    overall_status: 'error',
+    analysis_core_status: 'completed',
+    progress_pct: 60,
+    phases: status('failed').phases.map((phase) =>
+      phase.phase === 'deep_dive'
+        ? { ...phase, status: 'error', error_message: '심층 분석 단계 오류' }
+        : phase,
+    ),
+    completion_checks: [
+      {
+        stage: 'visualization',
+        label: 'Visualization',
+        status: 'missing',
+        reason: '저장된 산출물이 없습니다.',
+        required: [],
+        result_id: null,
+      },
+    ],
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const payload = url.endsWith('/status') ? snapshot : { paper_id: 1, status: snapshot, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let observed: ReturnType<typeof useAnalysis> | undefined;
+  function Probe() { observed = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  await act(async () => { await observed?.refresh(); });
+  expect(observed?.error).toBe('심층 분석 단계 오류');
+
+  snapshot = {
+    ...status('partial'),
+    execution_id: 'fixture-run',
+    overall_status: 'error',
+    analysis_core_status: 'incomplete',
+    progress_pct: 80,
+    completion_checks: [
+      {
+        stage: 'synthesis',
+        label: 'Synthesis',
+        status: 'missing',
+        reason: '핵심 요약 산출물이 없습니다.',
+        required: [],
+        result_id: null,
+      },
+    ],
+  };
+  await act(async () => { await observed?.refresh(); });
+  expect(observed?.error).toBe('핵심 요약 산출물이 없습니다.');
+});

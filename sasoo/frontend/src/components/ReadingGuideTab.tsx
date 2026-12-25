@@ -342,13 +342,13 @@ export default function ReadingGuideTab({
     return (
       <>
         {confirmModal}
-        <div className="reading-prose workbench-tab-heading">
+        <div className="workbench-tab-heading">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <AppIcon name="library" className="h-4 w-4 text-accent" />
               <h3 className="text-lg font-semibold text-fg">{S.readingGuide.title}</h3>
             </div>
-            <p className="mt-1 font-normal text-fg">{S.readingGuide.intro}</p>
+            <p className="mt-1 text-sm text-fg-secondary">{S.readingGuide.intro}</p>
           </div>
           <button type="button" onClick={() => setConfirmOpen(true)} disabled={!paperId || !generationSupported}
             className="btn-primary shrink-0 px-3 py-1.5 text-xs">{S.readingGuide.generate}</button>
@@ -371,7 +371,7 @@ export default function ReadingGuideTab({
     : null;
 
   return (
-    <div className="reading-prose space-y-5">
+    <div className="space-y-5">
       {confirmModal}
 
       <div className="workbench-tab-heading">
@@ -410,6 +410,7 @@ export default function ReadingGuideTab({
         </div>
       </div>
 
+      <div className="reading-prose space-y-5">
       {!guide.parsed ? (
         <div>
           <Markdown codeTools>{guide.raw}</Markdown>
@@ -436,6 +437,7 @@ export default function ReadingGuideTab({
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

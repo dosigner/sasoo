@@ -68,6 +68,9 @@ describe('AnalysisPanel review map', () => {
       '발전 흐름', '경험 모델에서 물리 모델로', '읽는 법', '앞으로의 과제', '장거리 실험', '읽는 순서', '분야 입문', 'p.3']) {
       expect(text).toContain(expected);
     }
+    const heading = container.querySelector('.workbench-tab-heading');
+    expect(heading).not.toBeNull();
+    expect(heading?.closest('.reading-prose')).toBeNull();
   });
 
   it('hides the tab for article papers and explains a failed review map', async () => {
