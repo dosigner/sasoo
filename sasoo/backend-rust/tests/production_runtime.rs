@@ -44,12 +44,12 @@ async fn start_production(root: &Path, http: &reqwest::Client) -> (Server, Strin
         .stdout(Stdio::null());
     #[cfg(windows)]
     {
-        if let Some(system_root) = std::env::var_os("SystemRoot") {
-            cmd.env("SystemRoot", system_root);
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                cmd.env(key, val);
+            }
         }
-        cmd.env("USERPROFILE", root)
-            .env("TEMP", root)
-            .env("TMP", root);
+        cmd.env("TEMP", root).env("TMP", root);
     }
     let mut server = Server(cmd.spawn().unwrap());
     let base = format!("http://127.0.0.1:{port}");
@@ -122,8 +122,10 @@ async fn upload_synthetic_pdf(http: &reqwest::Client, base: &str) -> i64 {
         .send()
         .await
         .unwrap();
-    assert_eq!(res.status(), StatusCode::CREATED);
-    let body: Value = res.json().await.unwrap();
+    let status = res.status();
+    let text = res.text().await.unwrap();
+    assert_eq!(status, StatusCode::CREATED, "upload failed: {text}");
+    let body: Value = serde_json::from_str(&text).unwrap();
     body["id"].as_i64().unwrap()
 }
 
@@ -280,13 +282,12 @@ async fn production_prepare_python_rollback_requires_production_flag() {
         .arg("--prepare-python-rollback");
     #[cfg(windows)]
     {
-        if let Some(system_root) = std::env::var_os("SystemRoot") {
-            blocked.env("SystemRoot", system_root);
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                blocked.env(key, val);
+            }
         }
-        blocked
-            .env("USERPROFILE", dir.path())
-            .env("TEMP", dir.path())
-            .env("TMP", dir.path());
+        blocked.env("TEMP", dir.path()).env("TMP", dir.path());
     }
     assert!(!blocked.status().unwrap().success());
 
@@ -300,12 +301,12 @@ async fn production_prepare_python_rollback_requires_production_flag() {
         .arg("--prepare-python-rollback");
     #[cfg(windows)]
     {
-        if let Some(system_root) = std::env::var_os("SystemRoot") {
-            ok.env("SystemRoot", system_root);
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                ok.env(key, val);
+            }
         }
-        ok.env("USERPROFILE", dir.path())
-            .env("TEMP", dir.path())
-            .env("TMP", dir.path());
+        ok.env("TEMP", dir.path()).env("TMP", dir.path());
     }
     let output = ok.output().unwrap();
     assert!(

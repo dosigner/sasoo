@@ -53,6 +53,7 @@ fn failure(error: SasooError) -> Response {
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     let message = if status == StatusCode::INTERNAL_SERVER_ERROR {
+        eprintln!("[pdf-candidate] internal error: {error}");
         "PDF operation failed; incomplete files were not published".into()
     } else {
         error.to_string()
