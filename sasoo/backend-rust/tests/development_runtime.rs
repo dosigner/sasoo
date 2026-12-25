@@ -699,6 +699,27 @@ async fn development_upload_completes_and_survives_normal_restart() {
         retry["execution_id"].as_str().unwrap(),
     )
     .await;
+    let focus = json!({"chips": ["theory"], "note": "offline paper focus"});
+    let (status, updated) = request(
+        http.patch(format!("{base}/api/papers/{id}"))
+            .json(&json!({"analysis_focus": focus, "explanation_level": "phd"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    let (status, started) = request(http.post(format!("{base}{api}/run"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let execution_id = started["execution_id"].as_str().unwrap();
+    let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
+    let config_bytes: Vec<u8> = db
+        .query_row(
+            "SELECT config_bytes FROM runtime_executions WHERE execution_id=?1",
+            [execution_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let config: Value = serde_json::from_slice(&config_bytes).unwrap();
+    assert_eq!(config["focus"], focus);
+    assert_eq!(config["profile"]["explanation_level"], "phd");
     stop(&http, &base, server).await;
 }
 

@@ -59,6 +59,10 @@ interface ActiveEvidenceAnno {
   id: string;
 }
 
+type PdfRequest =
+  | { kind: 'navigation'; request: PdfNavigationRequest }
+  | { kind: 'search'; request: PdfSearchRequest };
+
 const DISABLED_CATEGORIES = [
   'document-open',
   'document-close',
@@ -103,8 +107,8 @@ export default function PdfViewer({
   const evidenceAnnoRef = useRef<ActiveEvidenceAnno | null>(null);
   const firedNullRef = useRef(true);
   const selectionSeqRef = useRef(0);
-  const pendingNavRef = useRef<PdfNavigationRequest | null>(null);
-  const pendingSearchRef = useRef<PdfSearchRequest | null>(null);
+  const pendingRequestRef = useRef<PdfRequest | null>(null);
+  const requestSequenceRef = useRef(0);
   const onPageChangeRef = useRef(onPageChange);
   const onTextSelectedRef = useRef(onTextSelected);
   const unsubscribersRef = useRef<Array<() => void>>([]);
@@ -258,10 +262,11 @@ export default function PdfViewer({
 
   const applyNavigation = useCallback(
     (req: PdfNavigationRequest) => {
+      requestSequenceRef.current += 1;
       const registry = registryRef.current;
       const docId = activeDocIdRef.current;
       if (!registry || !docId || !layoutReadyRef.current) {
-        pendingNavRef.current = req;
+        pendingRequestRef.current = { kind: 'navigation', request: req };
         return;
       }
 
@@ -316,15 +321,16 @@ export default function PdfViewer({
   );
 
   const applySearch = useCallback((req: PdfSearchRequest) => {
+    const term = req.term.trim();
+    if (!term) return;
+
+    const sequence = ++requestSequenceRef.current;
     const registry = registryRef.current;
     const docId = activeDocIdRef.current;
     if (!registry || !docId || !layoutReadyRef.current) {
-      pendingSearchRef.current = req;
+      pendingRequestRef.current = { kind: 'search', request: req };
       return;
     }
-
-    const term = req.term.trim();
-    if (!term) return;
 
     const searchCap = registry.getPlugin<SearchPlugin>('search')?.provides();
     const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
@@ -349,6 +355,7 @@ export default function PdfViewer({
       .searchAllPages(term)
       .toPromise()
       .then((res) => {
+        if (sequence !== requestSequenceRef.current) return;
         if (!res?.results?.length) return;
         let targetIndex = 0;
         if (typeof req.page === 'number') {
@@ -361,6 +368,13 @@ export default function PdfViewer({
       .catch(() => {
         // 검색 도중 문서가 바뀌거나 취소된 경우 조용히 무시한다.
       });
+  }, []);
+
+  const setActiveDocument = useCallback((docId: string | null) => {
+    if (activeDocIdRef.current === docId) return;
+    activeDocIdRef.current = docId;
+    layoutReadyRef.current = false;
+    requestSequenceRef.current += 1;
   }, []);
 
   const handleInit = useCallback(
@@ -379,25 +393,23 @@ export default function PdfViewer({
       // 이전 구독 정리
       unsubscribersRef.current.forEach((unsub) => unsub());
       unsubscribersRef.current = [];
+      if (registryRef.current !== registry) setActiveDocument(null);
       registryRef.current = registry;
 
       const docManager = registry.getPlugin<DocumentManagerPlugin>('document-manager')?.provides();
       const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
       const selectionCap = registry.getPlugin<SelectionPlugin>('selection')?.provides();
 
-      const existingDocId = docManager?.getActiveDocumentId() ?? null;
-      if (existingDocId) {
-        activeDocIdRef.current = existingDocId;
-      }
+      setActiveDocument(docManager?.getActiveDocumentId() ?? null);
 
       if (docManager) {
         unsubscribersRef.current.push(
           docManager.onDocumentOpened((docState) => {
-            activeDocIdRef.current = docState.id;
+            setActiveDocument(docState.id);
             setLoadError(null);
           }),
           docManager.onActiveDocumentChanged((evt) => {
-            activeDocIdRef.current = evt.currentDocumentId;
+            setActiveDocument(evt.currentDocumentId);
           }),
           docManager.onDocumentError((err) => {
             setLoadError(err.message || 'PDF 문서를 불러오지 못했어요.');
@@ -408,20 +420,16 @@ export default function PdfViewer({
       if (scrollCap) {
         unsubscribersRef.current.push(
           scrollCap.onLayoutReady((evt) => {
-            activeDocIdRef.current = evt.documentId;
+            const activeDocument = docManager?.getActiveDocumentId();
+            if (activeDocument && activeDocument !== evt.documentId) return;
+            setActiveDocument(evt.documentId);
             layoutReadyRef.current = true;
             setViewerReady(true);
 
-            const queuedNav = pendingNavRef.current;
-            if (queuedNav) {
-              pendingNavRef.current = null;
-              applyNavigation(queuedNav);
-            }
-            const queuedSearch = pendingSearchRef.current;
-            if (queuedSearch) {
-              pendingSearchRef.current = null;
-              applySearch(queuedSearch);
-            }
+            const pending = pendingRequestRef.current;
+            pendingRequestRef.current = null;
+            if (pending?.kind === 'navigation') applyNavigation(pending.request);
+            if (pending?.kind === 'search') applySearch(pending.request);
           }),
           scrollCap.onPageChange((evt) => {
             onPageChangeRef.current?.(evt.pageNumber);
@@ -451,7 +459,7 @@ export default function PdfViewer({
         );
       }
     },
-    [applyNavigation, applySearch, emitCurrentSelection, emitNullSelection],
+    [applyNavigation, applySearch, emitCurrentSelection, emitNullSelection, setActiveDocument],
   );
 
   useEffect(() => {
@@ -466,6 +474,8 @@ export default function PdfViewer({
 
   useEffect(() => {
     return () => {
+      requestSequenceRef.current += 1;
+      pendingRequestRef.current = null;
       clearEvidenceAnnotation();
       unsubscribersRef.current.forEach((unsub) => unsub());
       unsubscribersRef.current = [];

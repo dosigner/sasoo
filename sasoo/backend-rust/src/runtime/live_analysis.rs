@@ -9,10 +9,8 @@ use crate::{
     },
     types::{PaperId, ProviderId},
 };
-use rusqlite::{OptionalExtension, params};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use uuid::Uuid;
@@ -31,84 +29,6 @@ struct Approval {
 
 fn invalid() -> SasooError {
     SasooError::BudgetBlocked("Invalid or mismatched live analysis approval".into())
-}
-
-fn paper_analysis_overrides(
-    db: &crate::storage::db::Db,
-    paper: PaperId,
-) -> Result<(Option<Value>, Option<String>)> {
-    db.blocking_call(move |conn| {
-        let has_papers: bool = conn
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='papers')",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(crate::storage::db::db_sql_error)?;
-        if !has_papers {
-            return Ok((None, None));
-        }
-        let row: Option<(Option<String>, Option<String>)> = conn
-            .query_row(
-                "SELECT analysis_focus, explanation_level FROM papers WHERE id = ?1",
-                params![paper.0],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .map_err(crate::storage::db::db_sql_error)?;
-        let Some((raw_focus, raw_level)) = row else {
-            return Ok((None, None));
-        };
-        let focus = raw_focus
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .and_then(|s| serde_json::from_str::<Value>(s).ok())
-            .and_then(|value| {
-                let mut chips: Vec<String> = Vec::new();
-                if let Some(items) = value.get("chips").and_then(Value::as_array) {
-                    for item in items {
-                        if let Some(key) = item.as_str().map(str::trim)
-                            && matches!(
-                                key,
-                                "reproduction"
-                                    | "contribution"
-                                    | "limitations"
-                                    | "theory"
-                                    | "related_work"
-                            )
-                            && !chips.iter().any(|existing| existing == key)
-                        {
-                            chips.push(key.to_owned());
-                        }
-                    }
-                }
-                let note: String = value
-                    .get("note")
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or("")
-                    .chars()
-                    .take(2000)
-                    .collect();
-                if chips.is_empty() && note.is_empty() {
-                    None
-                } else {
-                    Some(json!({ "chips": chips, "note": note }))
-                }
-            });
-        let level = raw_level
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| {
-                matches!(
-                    *s,
-                    "elementary" | "middle" | "high" | "undergrad" | "masters" | "phd"
-                )
-            })
-            .map(str::to_owned);
-        Ok((focus, level))
-    })
 }
 
 pub(super) fn prepare(
@@ -160,15 +80,7 @@ pub(super) fn prepare(
     }
     let serialized = serde_json::to_vec(document).map_err(|_| invalid())?;
     input.profile = crate::analysis::agents::reader_settings(db)?;
-    let (paper_focus, paper_level) = paper_analysis_overrides(db, paper)?;
-    if let Some(focus) = paper_focus {
-        input.focus = focus;
-    }
-    if let Some(level) = paper_level
-        && let Some(profile) = input.profile.as_object_mut()
-    {
-        profile.insert("explanation_level".into(), json!(level));
-    }
+    super::development::apply_paper_analysis_options(db, paper, &mut input)?;
     input.frozen_agent_catalog = crate::analysis::agents::catalog(root)?
         .into_values()
         .map(|entry| entry.frozen)
