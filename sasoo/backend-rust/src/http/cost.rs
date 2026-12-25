@@ -270,12 +270,23 @@ fn request_rows(conn: &Connection, summary: &mut Summary, period: &Period) -> Re
               AND p.class IN ('interactive','live_validation') AND p.state IN ('settled_known','over_budget')
           ))) AND e.n=1 AND u.usage_state='reported' AND json_valid(u.payload_json)
             THEN json_extract(u.payload_json,'$.usage') END,
-          CASE WHEN json_valid(u.payload_json) THEN u.payload_json -> '$.content.cost_usd' END
+          CASE WHEN json_valid(u.payload_json) THEN u.payload_json -> '$.content.cost_usd' END,
+          CASE WHEN r.state='settled' AND r.terminal='complete' AND e.n=1
+            AND json_valid(r.spec_json)
+            AND json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll')
+            AND EXISTS (
+              SELECT 1 FROM runtime_permits p WHERE p.request_id=r.request_id
+                AND p.provider='gemini' AND p.state='settled_usage_unknown'
+            ) THEN 1 ELSE 0 END
         FROM runtime_requests r LEFT JOIN events e ON e.request_id=r.request_id
         LEFT JOIN runtime_usage_events u ON u.event_id=e.event
         WHERE r.state!='prepared'").map_err(db_sql_error)?;
     let rows = stmt
         .query_map([], |r| {
+            let is_free_gemini_files_op = r.get::<_, i64>(5)? == 1;
+            if is_free_gemini_files_op {
+                return Ok(None);
+            }
             let parse = |i| {
                 r.get::<_, Option<String>>(i)
                     .ok()
@@ -310,7 +321,7 @@ fn request_rows(conn: &Connection, summary: &mut Summary, period: &Period) -> Re
                         || spec["purpose"].is_string()
                 })
                 .map(|u| (u.tokens_in, u.tokens_out));
-            Ok(Entry {
+            Ok(Some(Entry {
                 paper: r.get(0)?,
                 month: r.get(1)?,
                 provider: provider.into(),
@@ -318,11 +329,13 @@ fn request_rows(conn: &Connection, summary: &mut Summary, period: &Period) -> Re
                 phase: spec["purpose"].as_str().unwrap_or("analysis").into(),
                 cost,
                 tokens,
-            })
+            }))
         })
         .map_err(db_sql_error)?;
     for row in rows {
-        let row = row.map_err(db_sql_error)?;
+        let Some(row) = row.map_err(db_sql_error)? else {
+            continue;
+        };
         if period.includes(&row.month) {
             summary.record(row)?
         }
@@ -697,6 +710,60 @@ mod tests {
         assert_eq!(report["totals"]["known_cost_usd"], 0.028);
         assert_eq!(report["totals"]["unknown_cost_count"], 1);
         assert_eq!(report["totals"]["total_tokens_in"], 4000);
+    }
+
+    #[test]
+    fn settled_gemini_files_operations_do_not_poison_cost_totals() {
+        let mut db = database();
+        add(&db, "inference", "settled", json!("1.5"), "Gemini");
+        for (id, op) in [
+            ("upload", "gemini_files_upload"),
+            ("poll", "gemini_files_poll"),
+        ] {
+            let spec =
+                json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":op}});
+            db.execute(
+                "INSERT INTO runtime_requests(request_id,paper_id,state,terminal,spec_json,created_at_ms) VALUES(?1,1,'settled','complete',?2,unixepoch('2026-12-01 00:00:00')*1000)",
+                rusqlite::params![id, spec.to_string()],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms) VALUES(?1,'gemini','live_validation','0','v1','settled_usage_unknown',1)",
+                [id],
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO runtime_usage_events VALUES(?1,?1,'hash','{\"usage\":{\"state\":\"unknown\"}}','unknown',1)",
+                [id],
+            )
+            .unwrap();
+        }
+        let report = summary(&mut db, Period::default()).unwrap();
+        assert_eq!(report["accounting_state"], "known");
+        assert_eq!(report["totals"]["unknown_cost_count"], 0);
+        assert_eq!(report["totals"]["calls"], 1);
+        assert_eq!(report["totals"]["total_cost_usd"], 0.002);
+
+        // Fail closed when a Gemini files operation is not cleanly complete.
+        let bad_spec = json!({"spec":{"provider":"Gemini","model":"gemini-helium","instructions":"gemini_files_upload"}});
+        db.execute(
+            "INSERT INTO runtime_requests(request_id,paper_id,state,terminal,spec_json,created_at_ms) VALUES('bad-upload',1,'settled','failed',?1,unixepoch('2026-12-01 00:00:00')*1000)",
+            [bad_spec.to_string()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms) VALUES('bad-upload','gemini','live_validation','0','v1','settled_usage_unknown',1)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO runtime_usage_events VALUES('bad-upload','bad-upload','hash','{\"usage\":{\"state\":\"unknown\"}}','unknown',1)",
+            [],
+        )
+        .unwrap();
+        let report = summary(&mut db, Period::default()).unwrap();
+        assert_eq!(report["totals"]["unknown_cost_count"], 1);
+        assert!(report["totals"]["total_cost_usd"].is_null());
     }
 
     #[test]

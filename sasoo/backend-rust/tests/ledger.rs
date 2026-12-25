@@ -1143,4 +1143,431 @@ mod gateway_tests {
         ));
         assert!(requests(&f.db).is_empty());
     }
+
+    fn helium_budget(max_requests: u32, max_usd: &str) -> LiveBudget {
+        LiveBudget {
+            one_shot_epoch: None,
+            policy_version: "b".repeat(64),
+            config_sha256: [7; 32],
+            source_sha256: [7; 32],
+            provider: ProviderId::Gemini,
+            model: gemini::HELIUM.into(),
+            max_requests,
+            max_input_tokens: gemini::HELIUM_CONTEXT,
+            max_output_tokens: 24_000,
+            input_usd_per_million: "1.5".parse().unwrap(),
+            output_usd_per_million: "7.5".parse().unwrap(),
+            max_usd: max_usd.parse().unwrap(),
+        }
+    }
+
+    fn helium_request(max_output_tokens: u32) -> NewRequestSpec {
+        let mut req = request(true);
+        req.provider = ProviderId::Gemini;
+        req.model = gemini::HELIUM.into();
+        req.max_output_tokens = Some(max_output_tokens);
+        req
+    }
+
+    fn known_cached(tokens_in: u64, tokens_cached: Option<u64>, tokens_out: u64) -> UsageState {
+        UsageState::Known(KnownUsage {
+            tokens_in,
+            tokens_out,
+            tokens_cached,
+            tokens_cache_write: None,
+            output_modalities: None,
+        })
+    }
+
+    #[tokio::test]
+    async fn gemini_files_upload_and_poll_reserve_zero_and_allow_subsequent_inference_within_ceiling()
+     {
+        let f = fixture();
+        let (mut gw, transport) = gateway(&f, vec![Some(200), Some(200)]);
+        let policy = helium_budget(4, "2.00");
+        gw.live_budget = Some(policy.clone());
+        let scope = gw.scope.clone();
+        let owner = gw.owner_id.clone();
+        let instance = gw.worker_instance_id;
+        let files = GeminiFilesTransport::new(Arc::new(gw), 2, 2).unwrap();
+
+        files
+            .send(HttpRequest {
+                method: "POST".into(),
+                url: gemini::UPLOAD_URL.into(),
+                headers: vec![],
+                body: vec![],
+            })
+            .await
+            .unwrap();
+        files
+            .send(HttpRequest {
+                method: "GET".into(),
+                url: format!("{}/abc", gemini::FILES_URL),
+                headers: vec![],
+                body: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(transport.calls.load(Ordering::SeqCst), 2);
+
+        let permits: Vec<(String, String)> =
+            f.db.blocking_call(|c| {
+                let mut stmt = c
+                    .prepare("SELECT state,reservation_decimal FROM runtime_permits ORDER BY rowid")
+                    .map_err(sasoo_backend::storage::db::db_sql_error)?;
+                let rows = stmt
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(sasoo_backend::storage::db::db_sql_error)?
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .map_err(sasoo_backend::storage::db::db_sql_error)?;
+                Ok(rows)
+            })
+            .unwrap();
+        assert_eq!(
+            permits,
+            vec![
+                ("settled_usage_unknown".into(), "0".into()),
+                ("settled_usage_unknown".into(), "0".into()),
+            ]
+        );
+
+        let admitted = f
+            .ledger
+            .prepare_admit_live(
+                &scope,
+                &owner,
+                instance,
+                helium_request(24_000),
+                &policy,
+                [2; 32],
+            )
+            .unwrap();
+        let reserve: String =
+            f.db.blocking_call({
+                let req_id = admitted.spec.id.0.to_string();
+                move |c| {
+                    c.query_row(
+                        "SELECT reservation_decimal FROM runtime_permits WHERE request_id=?1",
+                        [req_id],
+                        |r| r.get(0),
+                    )
+                    .map_err(sasoo_backend::storage::db::db_sql_error)
+                }
+            })
+            .unwrap();
+        assert_eq!(
+            reserve.parse::<Decimal>().unwrap(),
+            "1.752864".parse::<Decimal>().unwrap()
+        );
+
+        // Request count ceiling still counts upload + poll.
+        let f2 = fixture();
+        let (mut gateway2, _) = gateway(&f2, vec![Some(200), Some(200)]);
+        let policy2 = helium_budget(2, "2.00");
+        gateway2.live_budget = Some(policy2.clone());
+        let scope2 = gateway2.scope.clone();
+        let owner2 = gateway2.owner_id.clone();
+        let instance2 = gateway2.worker_instance_id;
+        let files2 = GeminiFilesTransport::new(Arc::new(gateway2), 2, 2).unwrap();
+        files2
+            .send(HttpRequest {
+                method: "POST".into(),
+                url: gemini::UPLOAD_URL.into(),
+                headers: vec![],
+                body: vec![],
+            })
+            .await
+            .unwrap();
+        files2
+            .send(HttpRequest {
+                method: "GET".into(),
+                url: format!("{}/abc", gemini::FILES_URL),
+                headers: vec![],
+                body: vec![],
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            f2.ledger.prepare_admit_live(
+                &scope2,
+                &owner2,
+                instance2,
+                helium_request(24_000),
+                &policy2,
+                [3; 32],
+            ),
+            Err(SasooError::BudgetBlocked(_))
+        ));
+    }
+
+    #[test]
+    fn settled_known_requests_charge_actual_cost_allowing_multi_stage_run_within_ceiling() {
+        let f = fixture();
+        let (gateway, _) = gateway(&f, vec![]);
+        let policy = helium_budget(5, "2.00");
+
+        // Stage 1: (20_000 * 1.5 + 80_000 * 0.075 + 2_000 * 7.5) / 1e6 = $0.051
+        let s1 = f
+            .ledger
+            .prepare_admit_live(
+                &gateway.scope,
+                &gateway.owner_id,
+                gateway.worker_instance_id,
+                helium_request(24_000),
+                &policy,
+                [1; 32],
+            )
+            .unwrap();
+        f.ledger
+            .settle_live_permit(
+                s1.spec.id,
+                &outcome(
+                    "s1",
+                    RequestOutcome::Completed,
+                    known_cached(100_000, Some(80_000), 2_000),
+                ),
+                &policy,
+            )
+            .unwrap();
+
+        // Stage 2 fits: 0.051 + 1.752864 = 1.803864 <= 2.00
+        // Settle at: (100_000 * 1.5 + 6_000 * 7.5) / 1e6 = $0.195 (total $0.246)
+        let s2 = f
+            .ledger
+            .prepare_admit_live(
+                &gateway.scope,
+                &gateway.owner_id,
+                gateway.worker_instance_id,
+                helium_request(24_000),
+                &policy,
+                [2; 32],
+            )
+            .unwrap();
+        f.ledger
+            .settle_live_permit(
+                s2.spec.id,
+                &outcome(
+                    "s2",
+                    RequestOutcome::Completed,
+                    known_cached(100_000, Some(0), 6_000),
+                ),
+                &policy,
+            )
+            .unwrap();
+
+        // Stage 3 fits: 0.246 + 1.752864 = 1.998864 <= 2.00
+        // Settle at: (1_000 * 1.5 + 100 * 7.5) / 1e6 = $0.00225 (total $0.24825)
+        let s3 = f
+            .ledger
+            .prepare_admit_live(
+                &gateway.scope,
+                &gateway.owner_id,
+                gateway.worker_instance_id,
+                helium_request(24_000),
+                &policy,
+                [3; 32],
+            )
+            .unwrap();
+        f.ledger
+            .settle_live_permit(
+                s3.spec.id,
+                &outcome("s3", RequestOutcome::Completed, known(1_000, 100)),
+                &policy,
+            )
+            .unwrap();
+
+        // Stage 4 exceeds ceiling: 0.24825 + 1.752864 = 2.001114 > 2.00
+        assert!(matches!(
+            f.ledger.prepare_admit_live(
+                &gateway.scope,
+                &gateway.owner_id,
+                gateway.worker_instance_id,
+                helium_request(24_000),
+                &policy,
+                [4; 32],
+            ),
+            Err(SasooError::BudgetBlocked(_))
+        ));
+    }
+
+    #[test]
+    fn settled_known_image_modalities_charge_image_rate_at_least_thirty() {
+        let f = fixture();
+        let (gateway, _) = gateway(&f, vec![]);
+        let policy = helium_budget(3, "2.00");
+
+        // 1_000 input ($0.0015) + 100 text ($0.00075) + 50 thought ($0.000375) + 8_200 image @ $30/M ($0.246) = $0.248625
+        // Total with next reservation: 0.248625 + 1.752864 = 2.001489 > 2.00 (whereas @ $7.50/M it would be $0.064125 and fit!).
+        let s1 = f
+            .ledger
+            .prepare_admit_live(
+                &gateway.scope,
+                &gateway.owner_id,
+                gateway.worker_instance_id,
+                helium_request(24_000),
+                &policy,
+                [1; 32],
+            )
+            .unwrap();
+        let image_usage = UsageState::Known(KnownUsage {
+            tokens_in: 1_000,
+            tokens_out: 8_350,
+            tokens_cached: None,
+            tokens_cache_write: None,
+            output_modalities: Some(sasoo_backend::analysis::pricing::OutputModalityUsage {
+                total_output_tokens: 8_300,
+                thought_tokens: 50,
+                text_tokens: 100,
+                image_tokens: 8_200,
+            }),
+        });
+        f.ledger
+            .settle_live_permit(
+                s1.spec.id,
+                &outcome("img", RequestOutcome::Completed, image_usage),
+                &policy,
+            )
+            .unwrap();
+        assert!(matches!(
+            f.ledger.prepare_admit_live(
+                &gateway.scope,
+                &gateway.owner_id,
+                gateway.worker_instance_id,
+                helium_request(24_000),
+                &policy,
+                [2; 32],
+            ),
+            Err(SasooError::BudgetBlocked(_))
+        ));
+    }
+
+    #[test]
+    fn corrupt_or_missing_usage_on_settled_known_fails_closed_to_reservation() {
+        let cases = [
+            "DELETE FROM runtime_usage_events",
+            "UPDATE runtime_usage_events SET payload_json='{'",
+            "UPDATE runtime_usage_events SET payload_json=json_set(payload_json,'$.request_id','other')",
+            "UPDATE runtime_usage_events SET payload_json=json_set(payload_json,'$.terminal','incomplete')",
+            "UPDATE runtime_usage_events SET usage_state='conflicting'",
+            "INSERT INTO runtime_usage_events SELECT 'dup',request_id,'other_hash',payload_json,usage_state,1 FROM runtime_usage_events",
+            "UPDATE runtime_requests SET spec_json=json_remove(spec_json,'$.input_usd_per_million')",
+            "UPDATE runtime_requests SET spec_json=json_remove(spec_json,'$.cached_input_usd_per_million')",
+            "UPDATE runtime_requests SET spec_json=json_remove(spec_json,'$.spec.model')",
+            "UPDATE runtime_usage_events SET payload_json=json_set(payload_json,'$.usage.output_modalities',json('{\"total_output_tokens\":999,\"thought_tokens\":0,\"text_tokens\":1,\"image_tokens\":0}'))",
+        ];
+        for sql in cases {
+            let f = fixture();
+            let (gateway, _) = gateway(&f, vec![]);
+            let policy = helium_budget(3, "2.00");
+            let s1 = f
+                .ledger
+                .prepare_admit_live(
+                    &gateway.scope,
+                    &gateway.owner_id,
+                    gateway.worker_instance_id,
+                    helium_request(24_000),
+                    &policy,
+                    [1; 32],
+                )
+                .unwrap();
+            f.ledger
+                .settle_live_permit(
+                    s1.spec.id,
+                    &outcome(
+                        "s1",
+                        RequestOutcome::Completed,
+                        known_cached(1_000, Some(500), 100),
+                    ),
+                    &policy,
+                )
+                .unwrap();
+            f.db.blocking_call(move |c| {
+                c.execute_batch(sql)
+                    .map_err(sasoo_backend::storage::db::db_sql_error)
+            })
+            .unwrap();
+            assert!(
+                matches!(
+                    f.ledger.prepare_admit_live(
+                        &gateway.scope,
+                        &gateway.owner_id,
+                        gateway.worker_instance_id,
+                        helium_request(24_000),
+                        &policy,
+                        [2; 32],
+                    ),
+                    Err(SasooError::BudgetBlocked(_))
+                ),
+                "expected BudgetBlocked for SQL mutation: {sql}"
+            );
+        }
+    }
+
+    #[test]
+    fn inference_admission_rejects_zero_reservation_spoofing_via_files_instructions() {
+        for op in ["gemini_files_upload", "gemini_files_poll"] {
+            let f = fixture();
+            let (gateway, _) = gateway(&f, vec![]);
+            let policy = helium_budget(3, "2.00");
+            let mut spoof = helium_request(1);
+            spoof.schema = None;
+            spoof.effort = None;
+            spoof.service_tier = None;
+            spoof.instructions = Some(op.into());
+            let prepared = f
+                .ledger
+                .prepare_admit_live(
+                    &gateway.scope,
+                    &gateway.owner_id,
+                    gateway.worker_instance_id,
+                    spoof,
+                    &policy,
+                    [1; 32],
+                )
+                .unwrap();
+            let reserve: String =
+                f.db.blocking_call({
+                    let req_id = prepared.spec.id.0.to_string();
+                    move |c| {
+                        c.query_row(
+                            "SELECT reservation_decimal FROM runtime_permits WHERE request_id=?1",
+                            [req_id],
+                            |r| r.get(0),
+                        )
+                        .map_err(sasoo_backend::storage::db::db_sql_error)
+                    }
+                })
+                .unwrap();
+            assert_eq!(
+                reserve.parse::<Decimal>().unwrap(),
+                "1.752864".parse::<Decimal>().unwrap(),
+                "{op} must never reserve zero through prepare_admit_live"
+            );
+            f.ledger
+                .settle_live_permit(
+                    prepared.spec.id,
+                    &outcome(
+                        op,
+                        RequestOutcome::Completed,
+                        UsageState::Unknown {
+                            reason: "files_api_usage_not_reported".into(),
+                        },
+                    ),
+                    &policy,
+                )
+                .unwrap();
+            assert!(matches!(
+                f.ledger.prepare_admit_live(
+                    &gateway.scope,
+                    &gateway.owner_id,
+                    gateway.worker_instance_id,
+                    helium_request(24_000),
+                    &policy,
+                    [2; 32],
+                ),
+                Err(SasooError::BudgetBlocked(_))
+            ));
+        }
+    }
 }
