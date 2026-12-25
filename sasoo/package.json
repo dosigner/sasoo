@@ -1,6 +1,6 @@
 {
   "name": "sasoo",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "sasooRustPublicDefault": true,
   "description": "Sasoo - AI-powered academic paper analysis tool",
   "private": true,

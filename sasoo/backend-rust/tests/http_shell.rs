@@ -318,10 +318,17 @@ async fn captured_python_document_bodies_remain_byte_identical() {
             case["response"]["status"].as_u64().unwrap() as u16
         );
         if id == "openapi" {
-            // Captured from GET /openapi.json on FastAPI 0.165.2 after main PR #149.
+            // Captured from GET /openapi.json on FastAPI 0.165.2 after main PR #149 (at v1.3.0).
+            // Verify info.version matches the crate version and all other bytes remain identical.
             use sha2::{Digest, Sha256};
+            let parsed: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(parsed["info"]["version"], env!("CARGO_PKG_VERSION"));
+            let text = std::str::from_utf8(&body).unwrap();
+            let current_version = format!("\"version\":\"{}\"", env!("CARGO_PKG_VERSION"));
+            assert_eq!(text.matches(&current_version).count(), 1);
+            let normalized = text.replacen(&current_version, "\"version\":\"1.3.0\"", 1);
             assert_eq!(
-                format!("{:x}", Sha256::digest(&body)),
+                format!("{:x}", Sha256::digest(normalized.as_bytes())),
                 "cebdce02240c5eb9f70c7ab3c2678ac4c61c15c525907d8539ff69e0c709d224",
                 "{id} wire body"
             );
