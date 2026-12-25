@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Markdown, type MarkdownCitationOptions } from './Markdown';
+import { SUMMARY_EMPHASIS_LIMITS, SECONDARY_EMPHASIS_LIMITS } from '@/lib/rehypeHighlightMark';
 import { buildDeepDiveNarrative, readInputCoverage, readSummaryExtensions } from '@/lib/summaryContent';
 import { S } from '@/lib/strings';
 import { focusReadingTarget } from '@/lib/readingNavigation';
@@ -82,7 +83,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
 
   return (
     <article className="reading-prose" ref={articleRef} data-deep-dive-summary>
-      <nav ref={navRef} aria-label={S.deepDive.navigation} className="sticky top-0 z-10 -mx-2 mb-6 flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-border/50 bg-surface/95 px-2 py-2 text-sm backdrop-blur-sm">
+      <nav ref={navRef} aria-label={S.deepDive.navigation} className="sticky top-0 z-10 -mx-2 mb-6 flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-border/50 bg-surface px-2 py-2 text-sm">
         {links.filter(([target]) => target === 'main' || extensions.kind === 'current').map(([target, label]) => (
           <button
             key={target}
@@ -131,7 +132,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
         </aside>
       )}
       <section id={`${id}-main`} data-summary-anchor="main" tabIndex={-1} aria-label={S.deepDive.main} className="scroll-mt-16">
-        <Markdown headingAnchors codeTools citations={citations}>{narrative.main}</Markdown>
+        <Markdown headingAnchors codeTools citations={citations} emphasisLimits={SUMMARY_EMPHASIS_LIMITS}>{narrative.main}</Markdown>
       </section>
 
       {extensions.kind === 'legacy' && data.skipped !== true && <p className="text-sm text-fg-secondary">{S.deepDive.legacy}</p>}
@@ -153,14 +154,14 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
                         size="xs"
                       />
                     </div>
-                    <div className="mt-1 mb-1.5 font-[650] text-fg"><Markdown codeTools citations={sourceCitations}>{answer.question}</Markdown></div>
-                    <Markdown codeTools citations={sourceCitations}>{answer.answer}</Markdown>
+                    <div className="mt-1 mb-1.5 font-[650] text-fg"><Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.question}</Markdown></div>
+                    <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.answer}</Markdown>
                     <details className="reading-details mt-2">
                       <summary className="focus-visible:outline-2 focus-visible:outline-accent">
                         {S.deepDive.explanation}
                       </summary>
                       <div className="reading-details-body">
-                        {answer.explanation && <Markdown codeTools citations={sourceCitations}>{answer.explanation}</Markdown>}
+                        {answer.explanation && <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.explanation}</Markdown>}
                         <SourceReferences refs={answer.source_refs} citations={sourceCitations} />
                       </div>
                     </details>
@@ -190,11 +191,11 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
                       </div>
                     </div>
                     <div className="mt-1.5">
-                      <Markdown codeTools citations={sourceCitations}>{check.paper_condition}</Markdown>
+                      <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{check.paper_condition}</Markdown>
                     </div>
                     <div className="mt-2.5">
                       <p className="mb-1 text-xs font-semibold text-fg-secondary">→ {S.deepDive.transferSuggestion}</p>
-                      <Markdown codeTools>{check.check_before_transfer}</Markdown>
+                      <Markdown codeTools emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{check.check_before_transfer}</Markdown>
                     </div>
                     {check.source_refs.length > 0 && (
                       <SourceReferences refs={check.source_refs} citations={sourceCitations} />
@@ -212,7 +213,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
             {S.deepDive.additional}
           </summary>
           <div className="reading-details-body">
-            <Markdown headingAnchors codeTools citations={citations}>{narrative.additional}</Markdown>
+            <Markdown headingAnchors codeTools citations={citations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{narrative.additional}</Markdown>
           </div>
         </details>
       )}

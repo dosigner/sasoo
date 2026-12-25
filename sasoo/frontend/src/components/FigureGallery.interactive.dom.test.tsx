@@ -73,3 +73,17 @@ it('does not start a stream for a read-only paper', async () => {
   expect(container.textContent).not.toContain('Unsupported');
   expect(api.generateFigureExplanation).not.toHaveBeenCalled();
 });
+
+it('sorts figures in natural numeric order', async () => {
+  const unsorted: Figure[] = ['Image 1', 'Image 10', 'Image 11', 'Image 2'].map((figure_num, idx) => ({
+    ...figure,
+    id: 100 + idx,
+    figure_num,
+    page_number: 1,
+  }));
+  await act(async () => root.render(
+    <FigureGallery figures={unsorted} paperId="7" visualState="ready" />,
+  ));
+  const titles = [...container.querySelectorAll('h4')].map((el) => el.textContent?.trim());
+  expect(titles).toEqual(['Image 1', 'Image 2', 'Image 10', 'Image 11']);
+});

@@ -31,7 +31,7 @@ import { S } from '@/lib/strings';
 
 const CODE_SPAN_SPLIT = /(```[\s\S]*?```|`[^`\n]*`)/g;
 const HIGHLIGHT_SYNTAX =
-  /==([^=\r\n](?:[^=\r\n]|=(?!=))*?)==|(?<![A-Za-z0-9_+])\+\+(?!\+)([^+\s\r\n](?:[^+\r\n]*?[^+\s\r\n])?)\+\+(?!\+)/g;
+  /==([^=\r\n](?:[^=\r\n]|=(?!=))*?)==|(?<![A-Za-z0-9_+])\+\+(?!\+)([^+\s\r\n](?:(?:[^+\r\n]|\+(?!\+))*?[^+\s\r\n])?)\+\+(?!\+)/g;
 
 function stripHighlightSyntax(text: string): string {
   return text

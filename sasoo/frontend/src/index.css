@@ -1689,12 +1689,12 @@
 
   .reading-panel-content {
     min-inline-size: 0;
-    padding: 1.75rem 2rem 3rem;
+    padding: 1.75rem 2rem 5.5rem;
   }
 
   @container reading-panel (width < 28rem) {
     .reading-panel-content {
-      padding: 1.25rem 1.25rem 2.5rem;
+      padding: 1.25rem 1.25rem 5rem;
     }
   }
 
@@ -3122,8 +3122,8 @@
   backdrop-filter: none;
 }
 
-.platform-darwin:not(.dark) .app-sidebar {
-  /* Muted text needs more contrast on the light macOS material. */
+.platform-darwin .app-sidebar {
+  /* Muted text needs more contrast on the macOS vibrancy material. */
   --fg-muted: var(--fg-secondary);
   --color-fg-muted: rgb(var(--fg-muted));
 }

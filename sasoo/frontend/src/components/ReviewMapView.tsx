@@ -11,7 +11,7 @@ const CARD = 'border border-border/45 bg-surface/40 px-3.5';
 const CARD_STYLE = { borderRadius: 'var(--radius-surface)' } as const;
 
 function Title({ children }: { children: string }) {
-  return <h3 className="mb-2 font-[650] text-fg">{children}</h3>;
+  return <h3 className="mt-0 mb-2 border-t-0 pt-0 font-[650] text-fg">{children}</h3>;
 }
 
 function Field({ label, text }: { label: string; text: string }) {
@@ -37,14 +37,14 @@ export default function ReviewMapView({
   const paths = Array.isArray(reviewMap.reading_paths) ? reviewMap.reading_paths : [];
 
   return (
-    <div className="reading-prose space-y-5">
+    <div className="space-y-5">
       <div className="workbench-tab-heading">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <AppIcon name="library" className="h-4 w-4 text-accent" />
             <h3 className="text-lg font-semibold text-fg">{S.reviewMap.tabLabel}</h3>
           </div>
-          <p className="mt-1 text-xs text-fg-muted">{S.reviewMap.intro}</p>
+          <p className="mt-1 text-sm text-fg-secondary">{S.reviewMap.intro}</p>
         </div>
         <CopyButton
           text={() => formatReviewMapText(reviewMap)}
@@ -53,12 +53,13 @@ export default function ReviewMapView({
         />
       </div>
 
-      {typeof reviewMap.field_overview === 'string' && reviewMap.field_overview.trim() && (
-        <section>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="font-[650] text-fg">{S.reviewMap.fieldTitle}</h3>
-            <CopyButton text={reviewMap.field_overview} label="대분야 개요 복사" size="xs" />
-          </div>
+      <div className="reading-prose space-y-5">
+        {typeof reviewMap.field_overview === 'string' && reviewMap.field_overview.trim() && (
+          <section>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 className="mt-0 mb-0 border-t-0 pt-0 font-[650] text-fg">{S.reviewMap.fieldTitle}</h3>
+              <CopyButton text={reviewMap.field_overview} label="대분야 개요 복사" size="xs" />
+            </div>
           <div className={`${CARD} py-3 [&_p:last-child]:mb-0`} style={CARD_STYLE}>
             <Markdown>{reviewMap.field_overview}</Markdown>
           </div>
@@ -160,6 +161,7 @@ export default function ReviewMapView({
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 }

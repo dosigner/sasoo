@@ -9,7 +9,7 @@ import 'katex/dist/katex.min.css';
 
 import { normalizeMathDelimiters } from '@/lib/mathDelimiters';
 import { rehypeHeadingIds } from '@/lib/rehypeHeadingIds';
-import { rehypeHighlightMark } from '@/lib/rehypeHighlightMark';
+import { rehypeHighlightMark, type EmphasisLimits } from '@/lib/rehypeHighlightMark';
 import { detectCitations, type CitationTarget } from '@/lib/citations';
 import { withRoJosa } from '@/lib/josa';
 import { ReadingCodeBlock } from './ReadingCodeBlock';
@@ -22,15 +22,7 @@ import Tooltip from './ui/Tooltip';
 // remark-cjk-friendly: 닫는 ** 안쪽이 괄호·문장부호이고 바깥이 한글이면 CommonMark가 강조를
 // 인식하지 않아 모델 답변의 "**Flow Matching(FM)**이라는"이 별표째 노출된다.
 const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkCjkFriendly];
-const REHYPE_PLUGINS = [rehypeKatex, rehypeHighlightMark];
-
-// id는 katex가 헤딩 안 수식을 span 더미로 바꾸기 전에 붙여야 한다. 순서를 뒤집으면
-// rehypeHeadingIds가 katex 렌더 결과(mathml 텍스트 등)를 읽어 extractOutline의 slug와
-// 어긋난다(ToC 클릭이 조용히 무반응이 됨).
-const REHYPE_PLUGINS_WITH_IDS = [rehypeHeadingIds, rehypeKatex, rehypeHighlightMark];
 const READING_HIGHLIGHT = [rehypeHighlight, { detect: false }] satisfies [typeof rehypeHighlight, { detect: boolean }];
-const READING_REHYPE_PLUGINS = [...REHYPE_PLUGINS, READING_HIGHLIGHT];
-const READING_REHYPE_PLUGINS_WITH_IDS = [...REHYPE_PLUGINS_WITH_IDS, READING_HIGHLIGHT];
 const READING_COMPONENTS: Components = {
   pre: ({ node: _node, ...props }) => <ReadingCodeBlock {...props} />,
 };
@@ -107,6 +99,7 @@ interface MarkdownProps {
   citations?: MarkdownCitationOptions;
   codeTools?: boolean;
   terminology?: boolean;
+  emphasisLimits?: EmphasisLimits;
 }
 
 export const Markdown = memo(function Markdown({
@@ -117,6 +110,7 @@ export const Markdown = memo(function Markdown({
   citations,
   codeTools = false,
   terminology = true,
+  emphasisLimits,
 }: MarkdownProps) {
   const source = normalizeMathDelimiters(children);
   const dictionary = useContext(TerminologyContext);
@@ -170,13 +164,22 @@ export const Markdown = memo(function Markdown({
     };
   }, [citations, components, codeTools, terms]);
 
-  const basePlugins = codeTools
-    ? headingAnchors ? READING_REHYPE_PLUGINS_WITH_IDS : READING_REHYPE_PLUGINS
-    : headingAnchors ? REHYPE_PLUGINS_WITH_IDS : REHYPE_PLUGINS;
   const rehypePlugins = useMemo(() => {
-    const termPlugin = [rehypeTerminology, terms] satisfies [typeof rehypeTerminology, typeof terms];
-    return terms.length ? [...basePlugins, termPlugin] : basePlugins;
-  }, [basePlugins, terms]);
+    const highlightPlugin = emphasisLimits
+      ? ([rehypeHighlightMark, emphasisLimits] satisfies [typeof rehypeHighlightMark, EmphasisLimits])
+      : rehypeHighlightMark;
+    // id는 katex가 헤딩 안 수식을 span 더미로 바꾸기 전에 붙여야 한다. 순서를 뒤집으면
+    // rehypeHeadingIds가 katex 렌더 결과(mathml 텍스트 등)를 읽어 extractOutline의 slug와
+    // 어긋난다(ToC 클릭이 조용히 무반응이 됨).
+    const plugins = [
+      ...(headingAnchors ? [rehypeHeadingIds] : []),
+      rehypeKatex,
+      highlightPlugin,
+      ...(codeTools ? [READING_HIGHLIGHT] : []),
+      ...(terms.length ? [[rehypeTerminology, terms] satisfies [typeof rehypeTerminology, typeof terms]] : []),
+    ];
+    return plugins;
+  }, [codeTools, emphasisLimits, headingAnchors, terms]);
 
   const markdown = (
     <ReactMarkdown
