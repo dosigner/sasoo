@@ -1,13 +1,15 @@
 //! Isolated development server with native uploads and opt-in, PDF-bound provider access.
 use super::calculator_live::{self, Approval};
-use super::synthetic_server::{FixtureSource, child_dir, open_queue, read_file, read_fixture};
+use super::synthetic_server::{
+    FixtureSource, child_dir, open_queue, open_queue_with_mode, read_file, read_fixture,
+};
 use crate::{
     analysis::config::ConfigInput,
     error::{Result, SasooError},
     http::analysis::AnalysisService,
     storage::{
         db::{Db, db_sql_error},
-        migrations::{create_backup, migrate_owned_db},
+        migrations::{create_backup, create_backup_in, migrate_owned_db},
     },
     types::PaperId,
 };
@@ -231,6 +233,95 @@ pub fn open(
     });
     Ok((
         open_queue(root, db, executable, admit, shutdown, false)?,
+        pdf,
+    ))
+}
+
+pub fn open_production(
+    paths: crate::storage::paths::RuntimePaths,
+    executable: PathBuf,
+    shutdown: watch::Receiver<bool>,
+) -> Result<(Arc<AnalysisService>, Arc<crate::pdf::import::PdfCandidate>)> {
+    use crate::pdf::{import::PdfCandidate, process::Policy};
+
+    fs::create_dir_all(&paths.app_data_root)?;
+    fs::create_dir_all(&paths.default_library_root)?;
+    initialize_database(&paths.app_data_root)?;
+    let pdf = Arc::new(
+        PdfCandidate::open_production(&paths)?
+            .with_execution(Policy::new(executable.clone(), Duration::from_secs(90))),
+    );
+    let db = pdf.db.clone();
+    let initialized = db.blocking_call(|conn| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='runtime_server_state')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(db_sql_error)
+    })?;
+    if !initialized {
+        let backup = create_backup_in(
+            &db,
+            &paths
+                .app_data_root
+                .join(format!("before-runtime-{}.sqlite", Uuid::new_v4())),
+            true,
+        )?;
+        migrate_owned_db(&db, &backup)?;
+    }
+    crate::storage::discussion::ensure_discussion_context_in(&db, true)?;
+
+    let prepare_pdf = pdf.clone();
+    let prepare_db = db.clone();
+    let root = paths.app_data_root.clone();
+    let admit: FixtureSource = Arc::new(move |paper| {
+        let (path, receipt, document) = prepare_pdf.analysis_source(paper)?;
+        let fixture = super::live_analysis::prepare_production(
+            &prepare_db,
+            &root,
+            paper,
+            &path,
+            &receipt,
+            &document,
+        )?;
+        let version = fixture.extraction_version.clone();
+        let sha = fixture.config.snapshot().pdf_identity.source_sha256;
+        prepare_db.blocking_call(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(db_sql_error)?;
+            let current: String = tx
+                .query_row(
+                    "SELECT version FROM pdf_candidate_current WHERE paper_id=?1",
+                    [paper.0],
+                    |r| r.get(0),
+                )
+                .map_err(db_sql_error)?;
+            if current != version {
+                return Err(SasooError::Conflict(
+                    "Extraction changed before analysis admission".into(),
+                ));
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO runtime_paper_epochs(paper_id,paper_epoch,source_sha256) VALUES(?1,0,?2)",
+                params![paper.0, sha.as_slice()],
+            )
+            .map_err(db_sql_error)?;
+            tx.commit().map_err(db_sql_error)
+        })?;
+        Ok(Arc::new(fixture))
+    });
+    Ok((
+        open_queue_with_mode(
+            paths.app_data_root,
+            db,
+            executable,
+            admit,
+            shutdown,
+            false,
+            true,
+        )?,
         pdf,
     ))
 }

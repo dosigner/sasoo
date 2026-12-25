@@ -299,7 +299,14 @@ async fn generate(
         evidence.model_material
     ));
     let (tx, mut rx) = mpsc::channel(16);
-    let task = interactive::call(&reader.db, &reader.root, request, cancel.clone(), Some(tx));
+    let task = interactive::call_for(
+        &reader.db,
+        &reader.root,
+        reader.production,
+        request,
+        cancel.clone(),
+        Some(tx),
+    );
     tokio::pin!(task);
     let usage = loop {
         tokio::select! {
@@ -357,7 +364,8 @@ async fn chat(reader: &LibraryReader, paper: PaperId, req: &mut Request) -> Resu
     let cancel = CancellationToken::new();
     let before_response = cancel.clone().drop_guard();
     let evidence = context(reader, paper, &q, &cancel).await?;
-    let live = interactive::enabled(&reader.root, paper.0, "chat");
+    let live =
+        interactive::enabled_for(&reader.db, &reader.root, reader.production, paper.0, "chat");
     let metadata = json!({"sources":evidence.sources,"phase_states":evidence.phase_states,"mode":if live{"provider"}else{"local-source"}});
     // Preserve the selected words in the question for follow-ups, without saving surrounding PDF passages.
     if let Some(selection) = &q.selection

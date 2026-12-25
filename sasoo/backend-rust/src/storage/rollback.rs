@@ -2,7 +2,7 @@
 use super::{
     db::{Db, DbAccess, db_sql_error, open_db},
     durability::{sync_directory, sync_file},
-    migrations::{create_backup, inspect_schema},
+    migrations::{create_backup_in, inspect_schema},
     paths::RuntimePaths,
 };
 use crate::error::{Result, SasooError};
@@ -22,18 +22,7 @@ fn refused() -> SasooError {
     SasooError::Forbidden("Backend switch requires a contained isolated development root".into())
 }
 
-fn paths(root: &Path) -> Result<RuntimePaths> {
-    if !root.symlink_metadata()?.is_dir() {
-        return Err(refused());
-    }
-    let root = crate::http::papers::validate_isolated_root(root)?;
-    if !root.join(DEV).symlink_metadata()?.is_file()
-        || fs::read(root.join(DEV))? != b"isolated-replay-v1\n"
-        || !root.join("library").symlink_metadata()?.is_dir()
-        || !root.join("sasoo.db").symlink_metadata()?.is_file()
-    {
-        return Err(refused());
-    }
+fn validate_db_files(root: &Path) -> Result<()> {
     for name in [
         "sasoo.db",
         "sasoo.db-wal",
@@ -59,6 +48,45 @@ fn paths(root: &Path) -> Result<RuntimePaths> {
             Err(e) => return Err(e.into()),
         }
     }
+    Ok(())
+}
+
+fn production_paths(root: &Path) -> Result<RuntimePaths> {
+    if !root.is_absolute() || !root.symlink_metadata()?.is_dir() {
+        return Err(refused());
+    }
+    let root = root.canonicalize()?;
+    if !root.join("library").symlink_metadata()?.is_dir()
+        || !root.join("sasoo.db").symlink_metadata()?.is_file()
+    {
+        return Err(refused());
+    }
+    validate_db_files(&root)?;
+    let library = root.join("library").canonicalize()?;
+    Ok(RuntimePaths {
+        db_path: root.join("sasoo.db"),
+        config_path: root.join("config.json"),
+        default_library_root: library.clone(),
+        library_root: library.clone(),
+        library_search_roots: vec![library],
+        owner_lock_path: root.join("sasoo.db.runtime-owner.lock"),
+        app_data_root: root,
+    })
+}
+
+fn paths(root: &Path) -> Result<RuntimePaths> {
+    if !root.symlink_metadata()?.is_dir() {
+        return Err(refused());
+    }
+    let root = crate::http::papers::validate_isolated_root(root)?;
+    if !root.join(DEV).symlink_metadata()?.is_file()
+        || fs::read(root.join(DEV))? != b"isolated-replay-v1\n"
+        || !root.join("library").symlink_metadata()?.is_dir()
+        || !root.join("sasoo.db").symlink_metadata()?.is_file()
+    {
+        return Err(refused());
+    }
+    validate_db_files(&root)?;
     let library = root.join("library");
     Ok(RuntimePaths {
         db_path: root.join("sasoo.db"),
@@ -170,11 +198,11 @@ fn assets(root: &Path, destination: Option<&Path>) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn snapshot(db: &Db, root: &Path, target: &str) -> Result<String> {
+fn snapshot(db: &Db, root: &Path, target: &str, production: bool) -> Result<String> {
     let id = Uuid::new_v4();
     let staged = root.join(format!(".switch-incomplete-{id}"));
     private_dir(&staged)?;
-    let backup = create_backup(db, &staged.join("sasoo.db"))?;
+    let backup = create_backup_in(db, &staged.join("sasoo.db"), production)?;
     let archived =
         Connection::open_with_flags(&backup.destination, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(db_sql_error)?;
@@ -254,29 +282,47 @@ fn already_selected(root: &Path, target: &str) -> bool {
 }
 
 pub fn backup_before_rust(db: &Db) -> Result<()> {
+    backup_before_rust_in(db, false)
+}
+
+pub fn backup_before_rust_in(db: &Db, production: bool) -> Result<()> {
     db.owner_id()?;
     let root = db.path().parent().ok_or_else(refused)?;
-    if paths(root)?.db_path != db.path() {
+    let checked = if production {
+        production_paths(root)?
+    } else {
+        paths(root)?
+    };
+    if checked.db_path != db.path() {
         return Err(refused());
     }
     if already_selected(root, "rust") {
         return Ok(());
     }
     let _frozen = freeze(db)?;
-    select(root, &snapshot(db, root, "rust")?)
+    select(root, &snapshot(db, root, "rust", production)?)
 }
 
 pub fn prepare_python_from_env() -> Result<()> {
-    if env::var("SASOO_ENV").as_deref() == Ok("production") {
-        return Err(refused());
-    }
-    let root = PathBuf::from(env::var_os("SASOO_RUST_ISOLATED_ROOT").ok_or_else(refused)?);
-    let paths = paths(&root)?;
-    if let Some(other) = env::var_os("SASOO_APP_DATA_ROOT")
-        && PathBuf::from(other).canonicalize()? != paths.app_data_root
-    {
-        return Err(refused());
-    }
+    let production = env::var("SASOO_ENV").as_deref() == Ok("production")
+        && env::var("SASOO_RUST_PRODUCTION").as_deref() == Ok("1");
+    let paths = if production {
+        let resolved = super::paths::resolve_production_paths_from_env()?;
+        production_paths(&resolved.app_data_root)?;
+        resolved
+    } else {
+        if env::var("SASOO_ENV").as_deref() == Ok("production") {
+            return Err(refused());
+        }
+        let root = PathBuf::from(env::var_os("SASOO_RUST_ISOLATED_ROOT").ok_or_else(refused)?);
+        let paths = paths(&root)?;
+        if let Some(other) = env::var_os("SASOO_APP_DATA_ROOT")
+            && PathBuf::from(other).canonicalize()? != paths.app_data_root
+        {
+            return Err(refused());
+        }
+        paths
+    };
     let db = open_db(&paths, DbAccess::ServerOwner)?;
     let frozen = freeze(&db)?;
     let schema = inspect_schema(&db)?;
@@ -307,21 +353,23 @@ pub fn prepare_python_from_env() -> Result<()> {
             .prepare("SELECT id,title,folder_name FROM papers LIMIT 0")
             .map_err(db_sql_error)?;
     }
-    let mut stmt = frozen.prepare("SELECT value FROM settings WHERE key IN ('library_path','library_path_darwin','library_path_win32','library_path_linux')").map_err(db_sql_error)?;
-    for row in stmt
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(db_sql_error)?
-    {
-        let path = row.map_err(db_sql_error)?;
-        if !path.trim().is_empty() && Path::new(path.trim()) != paths.library_root {
-            return Err(refused());
+    if !production {
+        let mut stmt = frozen.prepare("SELECT value FROM settings WHERE key IN ('library_path','library_path_darwin','library_path_win32','library_path_linux')").map_err(db_sql_error)?;
+        for row in stmt
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(db_sql_error)?
+        {
+            let path = row.map_err(db_sql_error)?;
+            if !path.trim().is_empty() && Path::new(path.trim()) != paths.library_root {
+                return Err(refused());
+            }
         }
+        drop(stmt);
     }
     if already_selected(&paths.app_data_root, "python") {
         return Ok(());
     }
-    drop(stmt);
-    let name = snapshot(&db, &paths.app_data_root, "python")?;
+    let name = snapshot(&db, &paths.app_data_root, "python", production)?;
     drop(frozen);
     if schema.runtime_revision.is_some() {
         super::python_results::publish_for_python(&db)?;

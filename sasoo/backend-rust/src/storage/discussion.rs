@@ -204,17 +204,22 @@ pub fn active_context(db: &Db, paper: PaperId) -> Result<Vec<Message>> {
 
 /// Add discussion metadata only after backing up the development database.
 pub fn ensure_discussion_context(db: &Db) -> Result<()> {
+    ensure_discussion_context_in(db, false)
+}
+
+pub fn ensure_discussion_context_in(db: &Db, production: bool) -> Result<()> {
     require_owner(db)?;
     if !db.blocking_call(|conn| has_context_column(conn))? {
         let root = db
             .path()
             .parent()
             .ok_or_else(|| SasooError::InvalidInput("Missing discussion root".into()))?;
-        let backup = super::migrations::create_backup(
+        let backup = super::migrations::create_backup_in(
             db,
             &root.join(format!("before-discussion-{}.sqlite", uuid::Uuid::new_v4())),
+            production,
         )?;
-        super::migrations::migrate_discussion_context(db, &backup)?;
+        super::migrations::migrate_discussion_context_in(db, &backup, production)?;
     }
     Ok(())
 }

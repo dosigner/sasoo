@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     analysis::{
-        pricing::{legacy_rates, price},
+        pricing::{price, rates_for_model},
         visualization::IMAGE_MODEL,
     },
     error::{Result, SasooError},
@@ -87,14 +87,25 @@ fn blocked() -> SasooError {
 
 impl Approval {
     // Long-context GPT cache writes can cost 2 x 0.125 per million.
-    fn limits(&self) -> (&'static str, u64, u32, &'static str, &'static str) {
+    fn limits(&self) -> (String, u64, u32, &'static str, &'static str) {
+        if self.purpose != "image"
+            && let Ok((context, limit, input, output, _)) =
+                super::validation_input::model_budget_spec(self.provider, &self.model)
+        {
+            let input = if self.provider == ProviderId::OpenAi && self.model == "gpt-6-luna" {
+                "0.25"
+            } else {
+                input
+            };
+            return (self.model.clone(), context, limit, input, output);
+        }
         let (model, context, limit, input, output) = development_model(self.provider);
         let input = if self.provider == ProviderId::OpenAi {
             "0.25"
         } else {
             input
         };
-        (model, context, limit, input, output)
+        (model.to_owned(), context, limit, input, output)
     }
 
     pub fn reservation(&self) -> Result<Decimal> {
@@ -165,12 +176,91 @@ fn approval(root: &Path, paper_id: i64, purpose: &str) -> Result<Approval> {
     Ok(policy)
 }
 
+fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Result<Approval> {
+    let role = match purpose {
+        "chat" => "chat",
+        "figure" => "figure_explain",
+        "visualization" => "mermaid",
+        "image" => "image",
+        "experiment" => "recipe",
+        _ => return Err(blocked()),
+    };
+    let rows = crate::storage::settings::read_settings(db)?;
+    let model_settings = crate::analysis::model_registry::ModelSettings::from_stored_rows(&rows)?;
+    let choice = crate::analysis::model_registry::resolve_role(role, &model_settings)?;
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    if credentials.read_secret(choice.provider)?.is_none() {
+        return Err(SasooError::CredentialUnavailable(
+            "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
+                .into(),
+        ));
+    }
+    let epoch = credentials.epoch(choice.provider)?;
+    let (max_output_tokens, image_max_usd, max_usd) = if purpose == "image" {
+        (16_000, Some("0.50".to_owned()), "5.00".to_owned())
+    } else {
+        let (context, limit, input_rate, output_rate, _) =
+            super::validation_input::model_budget_spec(choice.provider, &choice.model)?;
+        let out = 16_000.min(limit);
+        let reserve = (Decimal::from(context)
+            * input_rate.parse::<Decimal>().map_err(|_| blocked())?
+            + Decimal::from(out) * output_rate.parse::<Decimal>().map_err(|_| blocked())?)
+            / Decimal::from(1_000_000);
+        let ceiling = reserve.max(Decimal::from(5));
+        (out, None, ceiling.to_string())
+    };
+    let policy = Approval {
+        approval_id: Uuid::new_v4(),
+        paper_id,
+        purpose: purpose.to_owned(),
+        provider: choice.provider,
+        model: choice.model,
+        credential_epoch: epoch.0,
+        max_requests: 1,
+        max_output_tokens,
+        max_usd,
+        image_max_usd,
+    };
+    policy.reservation()?;
+    Ok(policy)
+}
+
+fn policy_for(
+    db: &Db,
+    root: &Path,
+    production: bool,
+    paper_id: i64,
+    purpose: &str,
+) -> Result<Approval> {
+    if production {
+        production_policy(db, root, paper_id, purpose)
+    } else {
+        approval(root, paper_id, purpose)
+    }
+}
+
 pub fn approved_model(root: &Path, paper_id: i64, purpose: &str) -> Option<String> {
     approval(root, paper_id, purpose).ok().map(|p| p.model)
 }
 
+pub fn approved_model_for(
+    db: &Db,
+    root: &Path,
+    production: bool,
+    paper_id: i64,
+    purpose: &str,
+) -> Option<String> {
+    policy_for(db, root, production, paper_id, purpose)
+        .ok()
+        .map(|p| p.model)
+}
+
 pub fn enabled(root: &Path, paper_id: i64, purpose: &str) -> bool {
     approval(root, paper_id, purpose).is_ok()
+}
+
+pub fn enabled_for(db: &Db, root: &Path, production: bool, paper_id: i64, purpose: &str) -> bool {
+    policy_for(db, root, production, paper_id, purpose).is_ok()
 }
 
 fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Result<HttpRequest> {
@@ -255,7 +345,17 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
 
 // Check the credential again under the same write lock as the reservation.
 // Persist hashes and usage only, never prompts, inline images or API keys.
+#[cfg(test)]
 fn admit(db: &Db, p: &Approval, request: &HttpRequest) -> Result<LocalRequestId> {
+    admit_with_mode(db, p, request, false)
+}
+
+fn admit_with_mode(
+    db: &Db,
+    p: &Approval,
+    request: &HttpRequest,
+    production: bool,
+) -> Result<LocalRequestId> {
     let reserve = p.reservation()?;
     let ceiling = p.max_usd.parse::<Decimal>().map_err(|_| blocked())?;
     let hash = format!(
@@ -288,18 +388,26 @@ fn admit(db: &Db, p: &Approval, request: &HttpRequest) -> Result<LocalRequestId>
             if mismatch { return Err(SasooError::BudgetBlocked("Selected provider differs from the interactive approval".into())); }
         }
         let valid:bool=tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1)
-             AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
-             AND EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?2 AND epoch=?3)
-             AND NOT EXISTS(SELECT 1 FROM runtime_permits WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))",
+            if production {
+                "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1)
+                 AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
+                 AND EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?2 AND epoch=?3)"
+            } else {
+                "SELECT EXISTS(SELECT 1 FROM papers WHERE id=?1)
+                 AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
+                 AND EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?2 AND epoch=?3)
+                 AND NOT EXISTS(SELECT 1 FROM runtime_permits WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))"
+            },
             params![p.paper_id,provider,p.credential_epoch],|r|r.get(0)).map_err(db_sql_error)?;
         if !valid {return Err(blocked());}
         let session=p.approval_id.to_string();
-        let (used,bad):(u32,u32)=tx.query_row(
-            "SELECT count(*),count(CASE WHEN json_extract(r.spec_json,'$.approval_hash') IS NOT ?2 OR p.state!='settled_known' THEN 1 END)
-             FROM runtime_permits p LEFT JOIN runtime_requests r USING(request_id) WHERE p.class='interactive' AND p.policy_version=?1",
-            params![session,hash],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
-        if bad>0 || used>=p.max_requests || reserve.checked_mul(Decimal::from(used+1)).is_none_or(|n|n>ceiling) { return Err(blocked());}
+        if !production {
+            let (used,bad):(u32,u32)=tx.query_row(
+                "SELECT count(*),count(CASE WHEN json_extract(r.spec_json,'$.approval_hash') IS NOT ?2 OR p.state!='settled_known' THEN 1 END)
+                 FROM runtime_permits p LEFT JOIN runtime_requests r USING(request_id) WHERE p.class='interactive' AND p.policy_version=?1",
+                params![session,hash],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+            if bad>0 || used>=p.max_requests || reserve.checked_mul(Decimal::from(used+1)).is_none_or(|n|n>ceiling) { return Err(blocked());}
+        }
         let now=now_ms();
         let rid=id.0.to_string();
         tx.execute("INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
@@ -318,12 +426,23 @@ pub async fn call(
     cancel: CancellationToken,
     tokens: Option<mpsc::Sender<String>>,
 ) -> Result<Json> {
+    call_for(db, root, false, request, cancel, tokens).await
+}
+
+pub async fn call_for(
+    db: &Db,
+    root: &Path,
+    production: bool,
+    request: InteractiveRequest,
+    cancel: CancellationToken,
+    tokens: Option<mpsc::Sender<String>>,
+) -> Result<Json> {
     if db.path().parent() != Some(root) {
         return Err(SasooError::Forbidden(
             "Interactive approval must belong to the active database".into(),
         ));
     }
-    let p = approval(root, request.paper_id, &request.purpose)?;
+    let p = policy_for(db, root, production, request.paper_id, &request.purpose)?;
     let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
     if credentials.epoch(p.provider)?.0 != p.credential_epoch {
         return Err(blocked());
@@ -333,7 +452,7 @@ pub async fn call(
     })?;
     let wire = wire(request, &p, key.expose_secret(), tokens.is_some())?;
     let ledger = Ledger::open(db.clone(), child_dir(root, "interactive-spool", true)?)?;
-    dispatch(
+    dispatch_with_mode(
         db,
         p,
         wire,
@@ -341,10 +460,12 @@ pub async fn call(
         Arc::new(HttpsTransport::new()?),
         cancel,
         tokens,
+        production,
     )
     .await
 }
 
+#[cfg(test)]
 async fn dispatch(
     db: &Db,
     p: Approval,
@@ -354,12 +475,26 @@ async fn dispatch(
     cancel: CancellationToken,
     tokens: Option<mpsc::Sender<String>>,
 ) -> Result<Json> {
+    dispatch_with_mode(db, p, wire, ledger, transport, cancel, tokens, false).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_with_mode(
+    db: &Db,
+    p: Approval,
+    wire: HttpRequest,
+    ledger: Ledger,
+    transport: Arc<dyn Transport>,
+    cancel: CancellationToken,
+    tokens: Option<mpsc::Sender<String>>,
+    production: bool,
+) -> Result<Json> {
     if cancel.is_cancelled() || tokens.as_ref().is_some_and(|tx| tx.is_closed()) {
         return Err(SasooError::Conflict(
             "Interactive call was cancelled".into(),
         ));
     }
-    let id = admit(db, &p, &wire)?;
+    let id = admit_with_mode(db, &p, &wire, production)?;
     let stop = cancel.clone();
     let producer = tokio::spawn(async move {
         let outcome = receive(&p, transport.as_ref(), wire, tokens, &stop)
@@ -448,8 +583,8 @@ fn settle(
         }
         _ if outcome.terminal == RequestOutcome::Failed => "failed",
         UsageState::Known(usage) if p.purpose != "image" => {
-            let (_, context, _, _, _) = development_model(p.provider);
-            cost = legacy_rates(&p.model, outcome.received_at, usage.tokens_in)
+            let (_, context, _, _, _) = p.limits();
+            cost = rates_for_model(&p.model, outcome.received_at, usage.tokens_in)
                 .and_then(|rates| price(usage, &rates, outcome.received_at))
                 .ok();
             if usage.tokens_in > context

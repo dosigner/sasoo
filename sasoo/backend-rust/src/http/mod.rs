@@ -468,7 +468,7 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
         return response;
     }
     let mut response=match path.as_str(){
-        "/"=>Json(json!({"service":"sasoo","status":"running","version":"1.3.0","library_path":state.library_path})).into_response(),
+        "/"=>Json(json!({"service":"sasoo","status":"running","version":env!("CARGO_PKG_VERSION"),"library_path":state.library_path})).into_response(),
         "/health"=>Json(json!({"status":"ok","instance_proof":auth::health_proof(state.api_token.as_deref().unwrap_or(""))})).into_response(),
         "/shutdown"=>{
             match state.shutdown_token.as_deref().filter(|s|!s.is_empty()){

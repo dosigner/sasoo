@@ -270,3 +270,148 @@ pub fn resolve_paths(
         library_search_roots,
     })
 }
+
+pub fn host_platform() -> Platform {
+    if cfg!(target_os = "macos") {
+        Platform::MacOs
+    } else if cfg!(target_os = "windows") {
+        Platform::Windows
+    } else {
+        Platform::Linux
+    }
+}
+
+fn ensure_private_dir(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(SasooError::Forbidden(
+                    "Production directory must be a non-symlink directory".into(),
+                ));
+            }
+            return Ok(());
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    #[allow(unused_mut)]
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    let mut builder = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut b = builder;
+        b.mode(0o700);
+        b
+    };
+    builder.recursive(true).create(path)?;
+    Ok(())
+}
+
+fn reject_symlink(path: &Path, label: &str) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(SasooError::Forbidden(format!(
+            "{label} cannot be a symbolic link"
+        ))),
+        Ok(_) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn read_library_settings(db_path: &Path) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let Ok(conn) =
+        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+    else {
+        return map;
+    };
+    let has_settings: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap_or(false);
+    if !has_settings {
+        return map;
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT key, value FROM settings WHERE key IN ('library_path','library_path_darwin','library_path_win32','library_path_linux')",
+    ) else {
+        return map;
+    };
+    if let Ok(rows) = stmt.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    }) {
+        for row in rows.flatten() {
+            if let Some(val) = row.1 {
+                map.insert(row.0, val);
+            }
+        }
+    }
+    map
+}
+
+/// Resolve and prepare production runtime paths from standard OS environment variables.
+pub fn resolve_production_paths_from_env() -> Result<RuntimePaths> {
+    let platform = host_platform();
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .ok_or_else(|| SasooError::InvalidInput("HOME directory is not set".into()))?;
+    let mut env = RuntimeEnv {
+        app_data_root: std::env::var_os("SASOO_APP_DATA_ROOT").map(PathBuf::from),
+        home,
+        appdata: std::env::var_os("APPDATA").map(PathBuf::from),
+        xdg_data_home: std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
+        production: true,
+        backend_source_dir: std::env::current_dir()?,
+        settings: BTreeMap::new(),
+    };
+    let initial = resolve_paths(&env, platform, ModeKind::Server)?;
+    ensure_private_dir(&initial.app_data_root)?;
+    let app_data_root = initial.app_data_root.canonicalize()?;
+    for name in [
+        "sasoo.db",
+        "sasoo.db-wal",
+        "sasoo.db-shm",
+        "sasoo.db-journal",
+        "sasoo.db.runtime-owner.lock",
+    ] {
+        reject_symlink(&app_data_root.join(name), name)?;
+    }
+    let default_raw = app_data_root.join("library");
+    ensure_private_dir(&default_raw)?;
+    let default_library_root = default_raw.canonicalize()?;
+
+    let db_path = app_data_root.join("sasoo.db");
+    if db_path.is_file() {
+        env.settings = read_library_settings(&db_path);
+    }
+    env.app_data_root = Some(app_data_root.clone());
+    let resolved = resolve_paths(&env, platform, ModeKind::Server)?;
+    let library_root = if resolved.library_root != default_library_root {
+        match std::fs::symlink_metadata(&resolved.library_root) {
+            Ok(meta) if !meta.file_type().is_symlink() && meta.is_dir() => resolved
+                .library_root
+                .canonicalize()
+                .unwrap_or_else(|_| default_library_root.clone()),
+            _ => default_library_root.clone(),
+        }
+    } else {
+        default_library_root.clone()
+    };
+    let mut library_search_roots = vec![library_root.clone()];
+    if default_library_root != library_root {
+        library_search_roots.push(default_library_root.clone());
+    }
+    Ok(RuntimePaths {
+        db_path,
+        config_path: app_data_root.join("config.json"),
+        owner_lock_path: app_data_root.join("sasoo.db.runtime-owner.lock"),
+        app_data_root,
+        default_library_root,
+        library_root,
+        library_search_roots,
+    })
+}

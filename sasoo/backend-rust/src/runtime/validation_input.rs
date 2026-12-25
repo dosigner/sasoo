@@ -52,6 +52,49 @@ pub struct ValidationInput {
     pub max_poll_requests: u32,
 }
 
+/// Conservative reservation bounds and default per-execution USD ceiling for
+/// all supported production text models.
+pub(crate) fn model_budget_spec(
+    provider: ProviderId,
+    model: &str,
+) -> Result<(u64, u32, &'static str, &'static str, &'static str)> {
+    match (provider, model) {
+        (ProviderId::OpenAi, "gpt-6-luna") => Ok((1_050_000, 128_000, "0.20", "0.75", "15.00")),
+        (ProviderId::OpenAi, "gpt-6.1-terra") => Ok((1_050_000, 128_000, "2.00", "7.50", "25.00")),
+        (ProviderId::Gemini, crate::providers::gemini::HELIUM) => Ok((
+            1_048_576,
+            crate::providers::gemini::HELIUM_SYNC_OUTPUT,
+            "1.50",
+            "7.50",
+            "15.00",
+        )),
+        (ProviderId::Gemini, crate::providers::gemini::HYDROGEN) => {
+            Ok((1_048_576, 65_536, "1.50", "7.50", "15.00"))
+        }
+        (ProviderId::Gemini, "gemini-4-neon") => Ok((1_048_576, 65_536, "3.00", "15.00", "25.00")),
+        _ => Err(SasooError::InvalidInput(
+            "Unsupported provider/model combination".into(),
+        )),
+    }
+}
+
+pub(crate) fn validate_production_root(root: &Path) -> Result<PathBuf> {
+    if !root.is_absolute() || !root.symlink_metadata()?.is_dir() {
+        return Err(SasooError::InvalidInput(
+            "An absolute non-symlink production app data root is required".into(),
+        ));
+    }
+    let root = root.canonicalize()?;
+    let db = root.join("sasoo.db");
+    let meta = fs::symlink_metadata(&db)?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return Err(SasooError::Forbidden(
+            "Production database must be a regular non-symlink file".into(),
+        ));
+    }
+    Ok(root)
+}
+
 // Conservative reservation limits shared by approval and dispatch.
 pub(super) fn development_model(
     provider: ProviderId,
@@ -60,7 +103,7 @@ pub(super) fn development_model(
         ProviderId::OpenAi => ("gpt-6-luna", 1_050_000, 128_000, "0.20", "0.75"),
         ProviderId::Gemini => (
             crate::providers::gemini::HELIUM,
-            crate::providers::gemini::HELIUM_CONTEXT,
+            1_048_576,
             crate::providers::gemini::HELIUM_SYNC_OUTPUT,
             "1.5",
             "7.5",
@@ -129,12 +172,36 @@ pub fn load_validation_input(
     instance: Uuid,
     expected_manifest_sha256: Hash256,
 ) -> Result<ValidationInput> {
+    load_validation_input_with_mode(
+        db,
+        root,
+        scope,
+        owner,
+        instance,
+        expected_manifest_sha256,
+        false,
+    )
+}
+
+pub(super) fn load_validation_input_with_mode(
+    db: &Db,
+    root: &Path,
+    scope: &CommitScope,
+    owner: &str,
+    instance: Uuid,
+    expected_manifest_sha256: Hash256,
+    production: bool,
+) -> Result<ValidationInput> {
     if db.access() != DbAccess::Worker {
         return Err(SasooError::Forbidden(
             "Validation requires a registered worker".into(),
         ));
     }
-    let root = validate_worker_root(root)?;
+    let root = if production {
+        validate_production_root(root)?
+    } else {
+        validate_worker_root(root)?
+    };
     let base = root.join("validation");
     let dir = base.join(scope.execution_id.0.to_string());
     if fs::symlink_metadata(&base)?.file_type().is_symlink()
@@ -185,16 +252,35 @@ pub fn load_validation_input(
     let config: ConfigInput = serde_json::from_slice(&config_bytes)
         .map_err(|_| SasooError::Incomplete("Frozen validation configuration is invalid".into()))?;
     let snapshot = resolve_config(&config)?;
-    let development =
-        cfg!(feature = "pdf-xberg-native") && root.join(".sasoo-rust-development").try_exists()?;
+    let development = !production
+        && cfg!(feature = "pdf-xberg-native")
+        && root.join(".sasoo-rust-development").try_exists()?;
     #[cfg(feature = "pdf-xberg-native")]
-    if development {
+    if production {
+        if !config
+            .prompt_schema_hashes
+            .contains_key(super::live_analysis::PRODUCTION_POLICY)
+        {
+            return Err(SasooError::BudgetBlocked(
+                "Missing production runtime policy digest".into(),
+            ));
+        }
+        model_budget_spec(manifest.provider, &manifest.model)?;
+        for (role, role_provider) in &config.provider_roles {
+            let role_model = config
+                .models
+                .get(role)
+                .ok_or_else(|| SasooError::InvalidInput("Missing role model binding".into()))?;
+            model_budget_spec(*role_provider, role_model)?;
+        }
+    } else if development {
         super::live_analysis::verify_approval(&dir, &config, &manifest)?;
     }
     if snapshot.canonical_bytes() != config_bytes
         || config.limits.get("single_attempt") != Some(&1)
         || config.limits.get("synthetic_pdf_input") == Some(&1)
         || (!development
+            && !production
             && (config
                 .provider_roles
                 .values()
@@ -306,4 +392,29 @@ pub fn load_validation_input(
         max_upload_requests: manifest.max_upload_requests,
         max_poll_requests: manifest.max_poll_requests,
     })
+}
+
+#[cfg(test)]
+mod budget_spec_tests {
+    use super::*;
+
+    #[test]
+    fn model_budget_spec_covers_all_five_allowed_models_and_rejects_unknowns() {
+        for (provider, model) in [
+            (ProviderId::OpenAi, "gpt-6-luna"),
+            (ProviderId::OpenAi, "gpt-6.1-terra"),
+            (ProviderId::Gemini, crate::providers::gemini::HELIUM),
+            (ProviderId::Gemini, crate::providers::gemini::HYDROGEN),
+            (ProviderId::Gemini, "gemini-4-neon"),
+        ] {
+            let (ctx, out, input, output, cap) = model_budget_spec(provider, model).unwrap();
+            assert!(ctx >= 1_000_000);
+            assert!(out >= 65_536);
+            assert!(input.parse::<rust_decimal::Decimal>().unwrap() > rust_decimal::Decimal::ZERO);
+            assert!(output.parse::<rust_decimal::Decimal>().unwrap() > rust_decimal::Decimal::ZERO);
+            assert!(cap.parse::<rust_decimal::Decimal>().unwrap() > rust_decimal::Decimal::ZERO);
+        }
+        assert!(model_budget_spec(ProviderId::OpenAi, "gemini-4-hydrogen").is_err());
+        assert!(model_budget_spec(ProviderId::Gemini, "unknown-model").is_err());
+    }
 }

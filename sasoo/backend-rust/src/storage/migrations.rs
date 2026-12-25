@@ -227,25 +227,31 @@ pub fn inspect_schema(db: &Db) -> Result<SchemaCompatibility> {
 }
 
 pub fn create_backup(db: &Db, destination: &Path) -> Result<BackupReceipt> {
+    create_backup_in(db, destination, false)
+}
+
+pub fn create_backup_in(db: &Db, destination: &Path, production: bool) -> Result<BackupReceipt> {
     let owner_id = db.owner_id()?.to_string();
     let root = db
         .path()
         .parent()
         .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
     // A Rust owner lock cannot attest that the legacy Python owner has stopped.
-    if std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
-        .ok()
-        .as_deref()
-        != Some(ISOLATION_MARKER)
+    if !production
+        && std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
+            .ok()
+            .as_deref()
+            != Some(ISOLATION_MARKER)
         && crate::runtime::validation_input::validate_validation_root(root).is_err()
     {
         return Err(SasooError::Forbidden("Backup/migration requires an isolated synthetic or validation root; live roots need frozen-writes evidence".into()));
     }
+    let canonical_root = root.canonicalize()?;
     let parent = destination
         .parent()
         .ok_or_else(|| SasooError::InvalidInput("Backup directory is missing".into()))?
         .canonicalize()?;
-    if !parent.starts_with(root) {
+    if !parent.starts_with(&canonical_root) {
         return Err(SasooError::Forbidden(
             "Synthetic backup must remain inside its isolated app-data root".into(),
         ));
@@ -405,6 +411,10 @@ pub fn needs_legacy_compat(db: &Db) -> Result<bool> {
 }
 
 pub fn ensure_legacy_compat(db: &Db) -> Result<Option<BackupReceipt>> {
+    ensure_legacy_compat_in(db, false)
+}
+
+pub fn ensure_legacy_compat_in(db: &Db, production: bool) -> Result<Option<BackupReceipt>> {
     db.owner_id()?;
     if !needs_legacy_compat(db)? {
         return Ok(None);
@@ -412,7 +422,7 @@ pub fn ensure_legacy_compat(db: &Db) -> Result<Option<BackupReceipt>> {
     let backup = db
         .path()
         .with_file_name(format!("before-legacy-{}.sqlite", uuid::Uuid::new_v4()));
-    let receipt = create_backup(db, &backup)?;
+    let receipt = create_backup_in(db, &backup, production)?;
     migrate_legacy_compat(db, &receipt)?;
     Ok(Some(receipt))
 }
@@ -530,6 +540,14 @@ pub fn migrate_owned_db(db: &Db, receipt: &BackupReceipt) -> Result<MigrationRep
 
 /// Add the legacy discussion context column only after an unchanged isolated backup.
 pub fn migrate_discussion_context(db: &Db, receipt: &BackupReceipt) -> Result<bool> {
+    migrate_discussion_context_in(db, receipt, false)
+}
+
+pub fn migrate_discussion_context_in(
+    db: &Db,
+    receipt: &BackupReceipt,
+    production: bool,
+) -> Result<bool> {
     if db.owner_id()? != receipt.owner_id
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
@@ -542,10 +560,11 @@ pub fn migrate_discussion_context(db: &Db, receipt: &BackupReceipt) -> Result<bo
         .path()
         .parent()
         .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
-    if std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
-        .ok()
-        .as_deref()
-        != Some(ISOLATION_MARKER)
+    if !production
+        && std::fs::read_to_string(root.join(".sasoo-rust-isolated-fixture"))
+            .ok()
+            .as_deref()
+            != Some(ISOLATION_MARKER)
     {
         return Err(SasooError::Forbidden(
             "Discussion migration requires an isolated fixture".into(),

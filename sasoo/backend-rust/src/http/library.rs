@@ -36,6 +36,7 @@ pub struct LibraryReader {
     pub(super) upload: bool,
     #[cfg(feature = "pdf-xberg-native")]
     pub(super) native_pdf: Option<Arc<crate::pdf::import::PdfCandidate>>,
+    pub(crate) production: bool,
     pub(crate) runtime: Option<Arc<super::analysis::AnalysisService>>,
 }
 
@@ -120,6 +121,7 @@ impl LibraryReader {
             upload: false,
             #[cfg(feature = "pdf-xberg-native")]
             native_pdf: None,
+            production: false,
             runtime,
         })
     }
@@ -151,6 +153,34 @@ impl LibraryReader {
             upload: false,
             #[cfg(feature = "pdf-xberg-native")]
             native_pdf: None,
+            production: false,
+            runtime: Some(runtime),
+        })
+    }
+
+    pub fn with_production_runtime(
+        paths: &crate::storage::paths::RuntimePaths,
+        runtime: Arc<super::analysis::AnalysisService>,
+    ) -> Result<Self> {
+        let db = runtime.db().clone();
+        if db.access() != DbAccess::ServerOwner || db.path() != paths.db_path {
+            return Err(SasooError::Forbidden(
+                "Production runtime library must share its DB owner".into(),
+            ));
+        }
+        let assets = AssetService {
+            db: db.clone(),
+            search_roots: paths.library_search_roots.clone(),
+            access: AssetAccess::default(),
+        };
+        Ok(Self {
+            db,
+            root: paths.app_data_root.clone(),
+            assets,
+            upload: false,
+            #[cfg(feature = "pdf-xberg-native")]
+            native_pdf: None,
+            production: true,
             runtime: Some(runtime),
         })
     }
@@ -172,6 +202,35 @@ impl LibraryReader {
             || !matches!(path.components().next(), Some(Component::Normal(name)) if !name.to_string_lossy().starts_with('.'))
         {
             return Err(SasooError::InvalidInput("Invalid paper folder".into()));
+        }
+        if self.production {
+            for candidate in &self.assets.search_roots {
+                if let Ok(library) = candidate.canonicalize() {
+                    let dir = library.join(folder);
+                    if dir.exists() {
+                        if !dir.canonicalize()?.starts_with(&library) {
+                            return Err(SasooError::Forbidden(
+                                "Paper folder leaves the library root".into(),
+                            ));
+                        }
+                        return Ok(dir);
+                    }
+                }
+            }
+            let primary = self
+                .assets
+                .search_roots
+                .first()
+                .cloned()
+                .unwrap_or_else(|| self.root.join("library"))
+                .canonicalize()?;
+            let dir = primary.join(folder);
+            if dir.exists() && !dir.canonicalize()?.starts_with(&primary) {
+                return Err(SasooError::Forbidden(
+                    "Paper folder leaves the library root".into(),
+                ));
+            }
+            return Ok(dir);
         }
         let library = self.root.join("library").canonicalize()?;
         let dir = library.join(folder);
@@ -288,6 +347,7 @@ impl LibraryReader {
     fn mode(&self) -> &'static str {
         match (&self.runtime, self.db.access()) {
             (Some(_), DbAccess::ReadOnly) => "rust-validation-results",
+            (Some(_), _) if self.production => "rust",
             (Some(_), _) if self.supports_mutation() => "rust-development",
             (Some(_), _) => "rust-synthetic",
             _ => "read-only",
@@ -323,8 +383,13 @@ impl LibraryReader {
             let mut dto = dto;
             if self.supports_mutation() {
                 for purpose in ["chat", "figure"] {
-                    let model =
-                        crate::runtime::interactive::approved_model(&self.root, id.0, purpose);
+                    let model = crate::runtime::interactive::approved_model_for(
+                        &self.db,
+                        &self.root,
+                        self.production,
+                        id.0,
+                        purpose,
+                    );
                     dto.fields.insert(format!("{purpose}_model"), json!(model));
                 }
             }
