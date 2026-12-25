@@ -380,7 +380,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Build a CI-only runtime from the Temurin JDK already installed by setup-java.
+          $env:SASOO_BUNDLED_JAVA_HOME = Join-Path $env:RUNNER_TEMP 'sasoo-ci-java'
+          & (Join-Path $env:JAVA_HOME 'bin/jlink.exe') --add-modules 'java.se,jdk.charsets,jdk.crypto.ec,jdk.localedata,jdk.zipfs' --no-header-files --no-man-pages --output $env:SASOO_BUNDLED_JAVA_HOME
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build:backend
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\backend\dist\sasoo-backend\_internal\java-runtime\bin\java.exe -version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install and upgrade private NSIS packages and exercise native PDF extraction
         shell: pwsh

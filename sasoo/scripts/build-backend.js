@@ -210,8 +210,9 @@ function hasPlatformJavaExecutable(javaHomePath) {
  * Resolution order:
  *   1. Committed backend/java-runtime that matches this platform -> no download
  *      (the macOS arm64 case; download count stays 0).
- *   2. SASOO_SKIP_JAVA_BUNDLE=1 -> skip (production ODL Java mode needs system Java).
- *   3. Otherwise download+cache via scripts/ensure-java-runtime.js.
+ *   2. Explicit SASOO_BUNDLED_JAVA_HOME supplied by the build environment.
+ *   3. SASOO_SKIP_JAVA_BUNDLE=1 -> skip (production ODL Java mode needs system Java).
+ *   4. Otherwise download+cache via scripts/ensure-java-runtime.js.
  */
 async function ensureJavaForBundle() {
   info('Ensuring bundled Java runtime for OpenDataLoader...');
@@ -221,6 +222,15 @@ async function ensureJavaForBundle() {
     success(
       `Committed JRE matches ${process.platform}/${process.arch} -> download skip (${committedRuntime}).`
     );
+    return;
+  }
+
+  const suppliedRuntime = process.env.SASOO_BUNDLED_JAVA_HOME;
+  if (suppliedRuntime) {
+    if (!hasPlatformJavaExecutable(suppliedRuntime)) {
+      throw new Error('SASOO_BUNDLED_JAVA_HOME must contain Java for the build platform.');
+    }
+    success(`Using supplied Java runtime for bundle: ${suppliedRuntime}.`);
     return;
   }
 
