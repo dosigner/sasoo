@@ -9,6 +9,7 @@ const OUTPUT_DIRS = [
   path.join(ROOT_DIR, 'backend', 'dist'),
   path.join(ROOT_DIR, 'backend', 'build'),
   path.join(ROOT_DIR, 'backend', '.build-cache'),
+  path.join(ROOT_DIR, 'backend-rust', 'target', 'release-stage'),
 ];
 
 function fail(message) {

@@ -119,6 +119,17 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-release-${{ matrix.os }}-${{ hashFiles('rust-toolchain.toml', 'sasoo/backend-rust/Cargo.lock') }}
+
+      - name: Fetch Rust dependencies
+        run: cargo fetch --locked --manifest-path backend-rust/Cargo.toml
+
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
@@ -192,6 +203,8 @@ jobs:
       - name: Build macOS release
         if: runner.os == 'macOS'
         shell: bash
+        env:
+          SASOO_CARGO_OFFLINE: "1"
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
           pnpm build:mac:release
@@ -202,6 +215,7 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          SASOO_CARGO_OFFLINE: "1"
         run: pnpm build:win:release
 
       - name: Build unsigned Windows release
@@ -212,6 +226,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
           # verify:win-artifact의 Authenticode 검사를 건너뛴다(미서명이므로 반드시 실패).
           SASOO_ALLOW_UNSIGNED_WIN: "1"
+          SASOO_CARGO_OFFLINE: "1"
         run: pnpm build:win:release
 
       - name: Upload build artifacts
@@ -270,6 +285,8 @@ jobs:
         run: |
           cat > release-notes.md <<'EOF'
           ## Upgrading from an earlier version
+
+          Sasoo now defaults to the native Rust backend. Existing `sasoo.db` databases are automatically backed up before migration, and the Python backend remains bundled as an explicit rollback option under **Settings → 분석 서버**.
 
           API keys are stored in your operating system's credential store (Keychain on macOS, Credential Manager on Windows). Keys saved by v0.6.x or earlier are migrated automatically when the legacy encryption key is still available. If a key cannot be migrated, or you revoked or deleted it with its provider, open Settings and enter a new Gemini/OpenAI API key.
 
