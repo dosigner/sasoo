@@ -831,7 +831,7 @@ impl Transport for GeminiFilesTransport {
                 source_identity: Some(budget.source_sha256),
             };
             let wire_sha256 = Sha256::digest(&request.body).into();
-            let prepared = self.gateway.ledger.prepare_admit_live_files(
+            let prepared = self.gateway.ledger.prepare_admit_live(
                 &self.gateway.scope,
                 &self.gateway.owner_id,
                 self.gateway.worker_instance_id,
