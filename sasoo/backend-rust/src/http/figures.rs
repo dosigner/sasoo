@@ -329,6 +329,7 @@ pub(crate) async fn dispatch(
     let reader = reader.clone();
     let db = reader.db.clone();
     let root = reader.root.clone();
+    let production = reader.production;
     let job = subscribe(key, move |cancel, progress| {
         generate(
             reader,
@@ -337,7 +338,7 @@ pub(crate) async fn dispatch(
             cancel,
             progress,
             move |request, cancel, tokens| async move {
-                interactive::call(&db, &root, request, cancel, Some(tokens)).await
+                interactive::call_for(&db, &root, production, request, cancel, Some(tokens)).await
             },
         )
     });
@@ -406,6 +407,7 @@ mod tests {
             native_pdf: Some(service),
             upload: true,
             runtime: Some(Arc::new(runtime)),
+            production: false,
         };
         let list = reader.analysis(PaperId(paper), "figures").unwrap();
         assert_eq!(list["total"], 1, "{list}");

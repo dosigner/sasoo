@@ -99,6 +99,15 @@ impl AnalysisService {
         reader: AnalysisReader,
         prepare: Arc<dyn Fn(PaperId) -> Result<AcceptInput> + Send + Sync>,
     ) -> Result<Self> {
+        Self::new_with_mode(db, reader, prepare, false)
+    }
+
+    pub(crate) fn new_with_mode(
+        db: Db,
+        reader: AnalysisReader,
+        prepare: Arc<dyn Fn(PaperId) -> Result<AcceptInput> + Send + Sync>,
+        production: bool,
+    ) -> Result<Self> {
         if db.access() != DbAccess::ServerOwner {
             return Err(SasooError::Forbidden(
                 "Analysis API requires the queue owner".into(),
@@ -108,7 +117,11 @@ impl AnalysisService {
             .path()
             .parent()
             .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
-        super::papers::validate_isolated_root(root)?;
+        if production {
+            crate::runtime::validation_input::validate_production_root(root)?;
+        } else {
+            super::papers::validate_isolated_root(root)?;
+        }
         Ok(Self {
             db,
             reader,

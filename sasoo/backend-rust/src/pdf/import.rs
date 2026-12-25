@@ -12,7 +12,7 @@ use crate::{
     },
     storage::{
         db::{Db, DbAccess, db_sql_error, open_db},
-        migrations::{create_backup, migrate_pdf_candidate, migrate_pdf_process},
+        migrations::{create_backup_in, migrate_pdf_candidate, migrate_pdf_process},
         paths::RuntimePaths,
     },
     types::PaperId,
@@ -36,6 +36,7 @@ pub struct PdfCandidate {
     root: PathBuf,
     validation: bool,
     runtime: bool,
+    production: bool,
     execution: Option<super::process::Policy>,
     // A producer owns admission until extraction and publication have both returned.
     pub admission: Arc<tokio::sync::Semaphore>,
@@ -143,21 +144,52 @@ impl PdfCandidate {
         Self::open_in(validate_isolated_root(root)?, false, true)
     }
 
+    pub(crate) fn open_production(paths: &RuntimePaths) -> Result<Self> {
+        Self::open_in_mode(
+            paths.app_data_root.clone(),
+            Some(paths.library_root.clone()),
+            false,
+            true,
+            true,
+        )
+    }
+
     fn open_in(root: PathBuf, validation: bool, runtime: bool) -> Result<Self> {
-        let marker = root.join(".sasoo-rust-pdf-candidate");
-        if marker.symlink_metadata()?.file_type().is_symlink()
-            || fs::read_to_string(marker)? != CANDIDATE_MARKER
-        {
-            return Err(SasooError::Forbidden(
-                "Explicit PDF candidate marker is required".into(),
-            ));
-        }
-        let library = contained(&root, &root.join("library"))?;
-        if library != root.join("library") || !library.is_dir() {
-            return Err(SasooError::Forbidden(
-                "PDF library must be a direct isolated directory".into(),
-            ));
-        }
+        Self::open_in_mode(root, None, validation, runtime, false)
+    }
+
+    fn open_in_mode(
+        root: PathBuf,
+        library_override: Option<PathBuf>,
+        validation: bool,
+        runtime: bool,
+        production: bool,
+    ) -> Result<Self> {
+        let library = if production {
+            let candidate = library_override.unwrap_or_else(|| root.join("library"));
+            if candidate.symlink_metadata()?.file_type().is_symlink() || !candidate.is_dir() {
+                return Err(SasooError::Forbidden(
+                    "Production library must be a non-symlink directory".into(),
+                ));
+            }
+            candidate.canonicalize()?
+        } else {
+            let marker = root.join(".sasoo-rust-pdf-candidate");
+            if marker.symlink_metadata()?.file_type().is_symlink()
+                || fs::read_to_string(marker)? != CANDIDATE_MARKER
+            {
+                return Err(SasooError::Forbidden(
+                    "Explicit PDF candidate marker is required".into(),
+                ));
+            }
+            let library = contained(&root, &root.join("library"))?;
+            if library != root.join("library") || !library.is_dir() {
+                return Err(SasooError::Forbidden(
+                    "PDF library must be a direct isolated directory".into(),
+                ));
+            }
+            library
+        };
         for name in [
             "sasoo.db",
             "sasoo.db.runtime-owner.lock",
@@ -185,9 +217,9 @@ impl PdfCandidate {
             owner_lock_path: root.join("sasoo.db.runtime-owner.lock"),
         };
         let db = open_db(&paths, DbAccess::ServerOwner)?;
-        if runtime && root.join(".sasoo-rust-development").try_exists()? {
-            crate::storage::rollback::backup_before_rust(&db)?;
-            crate::storage::migrations::ensure_legacy_compat(&db)?;
+        if runtime && (production || root.join(".sasoo-rust-development").try_exists()?) {
+            crate::storage::rollback::backup_before_rust_in(&db, production)?;
+            crate::storage::migrations::ensure_legacy_compat_in(&db, production)?;
         }
         let exists = db.blocking_call(move |conn| {
             if !runtime {
@@ -201,9 +233,10 @@ impl PdfCandidate {
             .map_err(db_sql_error)
         })?;
         if !exists {
-            let backup = create_backup(
+            let backup = create_backup_in(
                 &db,
                 &root.join(format!("pdf-candidate-before-{}.db", uuid::Uuid::new_v4())),
+                production,
             )?;
             migrate_pdf_candidate(&db, &backup)?;
         }
@@ -216,9 +249,10 @@ impl PdfCandidate {
             .map_err(db_sql_error)
         })?;
         if !operations {
-            let backup = create_backup(
+            let backup = create_backup_in(
                 &db,
                 &root.join(format!("pdf-process-before-{}.db", uuid::Uuid::new_v4())),
+                production,
             )?;
             migrate_pdf_process(&db, &backup)?;
         }
@@ -230,6 +264,7 @@ impl PdfCandidate {
             root,
             validation,
             runtime,
+            production,
             admission: Arc::new(tokio::sync::Semaphore::new(1)),
             active: Mutex::new(None),
             execution: None,
@@ -304,6 +339,24 @@ impl PdfCandidate {
     }
 
     fn check_authority(&self) -> Result<()> {
+        if self.production {
+            let root_meta = self.root.symlink_metadata()?;
+            let lib_meta = self.library_root.symlink_metadata()?;
+            if self.db.access() != DbAccess::ServerOwner
+                || !self.root.is_absolute()
+                || root_meta.file_type().is_symlink()
+                || !root_meta.is_dir()
+                || self.root.canonicalize()? != self.root
+                || lib_meta.file_type().is_symlink()
+                || !lib_meta.is_dir()
+                || self.library_root.canonicalize()? != self.library_root
+            {
+                return Err(SasooError::Forbidden(
+                    "Production PDF authority changed".into(),
+                ));
+            }
+            return Ok(());
+        }
         let root = if self.validation {
             crate::runtime::validation_input::validate_validation_root(&self.root)?
         } else {

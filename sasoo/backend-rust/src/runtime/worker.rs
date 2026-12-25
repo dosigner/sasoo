@@ -30,6 +30,8 @@ pub(crate) struct StartRequest {
     pub synthetic_replay: bool,
     #[serde(default)]
     pub validation_manifest_sha256: Option<Hash256>,
+    #[serde(default)]
+    pub production: bool,
 }
 
 pub fn child_main() -> Result<()> {
@@ -47,7 +49,16 @@ pub fn child_main() -> Result<()> {
             "Synthetic replay and provider validation are separate modes".into(),
         ));
     }
-    let root = if request.validation_manifest_sha256.is_some() {
+    if request.production
+        && (request.synthetic_replay || request.validation_manifest_sha256.is_none())
+    {
+        return Err(SasooError::InvalidInput(
+            "Production worker requires a frozen manifest and excludes synthetic replay".into(),
+        ));
+    }
+    let root = if request.production {
+        crate::runtime::validation_input::validate_production_root(&request.root)?
+    } else if request.validation_manifest_sha256.is_some() {
         crate::runtime::validation_input::validate_worker_root(&request.root)?
     } else {
         validate_isolated_root(&request.root)?
@@ -141,19 +152,20 @@ fn run_validation_inner(
             gateway::{GeminiFilesTransport, LedgerGateway},
             ledger::Ledger,
             publish::AnalysisPublisher,
-            validation_input::load_validation_input,
+            validation_input::load_validation_input_with_mode,
         },
         storage::credentials::{CredentialManager, OsKeyStore},
         types::ProviderId,
     };
     use std::{collections::HashMap, sync::Arc, time::Duration};
-    let mut input = load_validation_input(
+    let mut input = load_validation_input_with_mode(
         db,
         root,
         &request.scope,
         &request.identity.owner_id,
         request.identity.instance_id,
         manifest_hash,
+        request.production,
     )?;
     input.context.cancel = cancel.clone();
     if cancel.is_cancelled() {
@@ -188,7 +200,7 @@ fn run_validation_inner(
         db.clone(),
         isolated_child_dir(
             root,
-            if root.join(".sasoo-rust-development").is_file() {
+            if request.production || root.join(".sasoo-rust-development").is_file() {
                 "replay-spool"
             } else {
                 "validation-spool"
@@ -593,6 +605,7 @@ mod tests {
             identity,
             synthetic_replay: true,
             validation_manifest_sha256: None,
+            production: false,
         };
         (dir, db, request)
     }

@@ -2562,7 +2562,7 @@
   "info": {
     "description": "Backend API for Sasoo, an AI Co-Scientist desktop application that analyzes research papers using a 4-phase engineering analysis strategy (Screening -> Visual Verification -> Recipe Extraction -> Deep Dive) powered by the Gemini API (Interactions).",
     "title": "Sasoo - AI Co-Scientist",
-    "version": "1.3.0"
+    "version": "1.4.0"
   },
   "openapi": "3.1.0",
   "paths": {

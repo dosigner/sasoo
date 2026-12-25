@@ -46,6 +46,7 @@ pub struct LiveBudget {
     pub output_usd_per_million: Decimal,
     pub max_usd: Decimal,
     pub one_shot_epoch: Option<crate::types::KeyEpoch>,
+    pub production: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -304,11 +305,19 @@ impl Ledger {
             let execution = scope.execution_id.0.to_string();
             // The validation worker has one live slot per DB. A disconnected
             // worker cannot prove that its remote request has stopped.
-            let occupied: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM runtime_permits
-                 WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))",
-                [], |r| r.get(0),
-            ).map_err(db_sql_error)?;
+            let occupied: bool = tx
+                .query_row(
+                    if policy.production {
+                        "SELECT EXISTS(SELECT 1 FROM runtime_permits
+                 WHERE class = 'live_validation' AND state IN ('reserved','remote_unknown'))"
+                    } else {
+                        "SELECT EXISTS(SELECT 1 FROM runtime_permits
+                 WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))"
+                    },
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(db_sql_error)?;
             if occupied {
                 return Err(SasooError::BudgetBlocked("A live request is in flight or awaits reconciliation".into()));
             }

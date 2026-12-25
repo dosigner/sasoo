@@ -610,6 +610,7 @@ async fn ledger_gateway_call_stream_preserves_cancellation_unknown_and_retry_con
         let cancel = CancellationToken::new();
         let budget = LiveBudget {
             one_shot_epoch: None,
+            production: false,
             policy_version: "a".repeat(64),
             config_sha256: [7; 32],
             source_sha256: [7; 32],

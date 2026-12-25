@@ -106,6 +106,83 @@ async fn run() -> Result<()> {
                     "Isolated library preview must bind to loopback".into(),
                 ));
             }
+            let cleanup_timeout = match env::var("SASOO_RUST_SHUTDOWN_TIMEOUT_MS") {
+                Err(env::VarError::NotPresent) => Duration::from_secs(6),
+                value => Duration::from_millis(
+                    value
+                        .ok()
+                        .and_then(|s| s.parse().ok())
+                        .filter(|ms| (1..=60_000).contains(ms))
+                        .ok_or_else(|| {
+                            SasooError::InvalidInput(
+                                "Expected a shutdown timeout of 1 to 60000 ms".into(),
+                            )
+                        })?,
+                ),
+            };
+            let production_mode = env::var("SASOO_ENV").as_deref() == Ok("production")
+                && env::var("SASOO_RUST_PRODUCTION").as_deref() == Ok("1");
+            if production_mode {
+                if env::var("SASOO_API_TOKEN").unwrap_or_default().is_empty()
+                    || env::var_os("SASOO_RUST_ISOLATED_ROOT").is_some()
+                    || [
+                        "SASOO_RUST_DEV_RUNTIME",
+                        "SASOO_RUST_SYNTHETIC_REPLAY",
+                        "SASOO_RUST_VALIDATION_RESULTS",
+                        "SASOO_RUST_PDF_CANDIDATE",
+                    ]
+                    .iter()
+                    .any(|key| env::var_os(key).is_some())
+                {
+                    return Err(SasooError::Forbidden(
+                        "Production mode requires an API token and forbids isolated/dev flags"
+                            .into(),
+                    ));
+                }
+                #[cfg(not(feature = "pdf-xberg-native"))]
+                return Err(SasooError::Unsupported(
+                    "Production mode requires --features pdf-xberg-native".into(),
+                ));
+                #[cfg(feature = "pdf-xberg-native")]
+                {
+                    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+                    watch_shutdown(
+                        shutdown_tx.clone(),
+                        env::var("SASOO_ELECTRON_PARENT").as_deref() == Ok("1"),
+                    )?;
+                    let paths = sasoo_backend::storage::paths::resolve_production_paths_from_env()?;
+                    let listener = tokio::net::TcpListener::bind((host, port)).await?;
+                    let (analysis, pdf) = sasoo_backend::runtime::development::open_production(
+                        paths.clone(),
+                        env::current_exe()?,
+                        shutdown_rx.clone(),
+                    )?;
+                    let library =
+                        sasoo_backend::http::library::LibraryReader::with_production_runtime(
+                            &paths,
+                            analysis.clone(),
+                        )?
+                        .with_native_upload(pdf.clone());
+                    let state = ApiState {
+                        api_token: env::var("SASOO_API_TOKEN").ok(),
+                        shutdown_token: env::var("SASOO_SHUTDOWN_TOKEN").ok(),
+                        production: true,
+                        library_path: paths.library_root,
+                        shutdown_signal: Some(shutdown_tx),
+                        library: Some(Arc::new(library)),
+                        paper_service: None,
+                        pdf_candidate: Some(pdf),
+                    };
+                    return serve(
+                        listener,
+                        build_analysis_router(state, analysis.clone()),
+                        shutdown_rx,
+                        Some(analysis),
+                        cleanup_timeout,
+                    )
+                    .await;
+                }
+            }
             let root=env::var_os("SASOO_RUST_ISOLATED_ROOT").map(PathBuf::from).ok_or_else(||SasooError::Unsupported("This milestone requires SASOO_RUST_ISOLATED_ROOT; production selection is disabled".into()))?;
             let saved_results = env::var("SASOO_RUST_VALIDATION_RESULTS").as_deref() == Ok("1");
             let root = if saved_results {
@@ -122,20 +199,6 @@ async fn run() -> Result<()> {
                 sasoo_backend::runtime::validation_input::validate_validation_root(&root)?
             } else {
                 sasoo_backend::http::papers::validate_isolated_root(&root)?
-            };
-            let cleanup_timeout = match env::var("SASOO_RUST_SHUTDOWN_TIMEOUT_MS") {
-                Err(env::VarError::NotPresent) => Duration::from_secs(6),
-                value => Duration::from_millis(
-                    value
-                        .ok()
-                        .and_then(|s| s.parse().ok())
-                        .filter(|ms| (1..=60_000).contains(ms))
-                        .ok_or_else(|| {
-                            SasooError::InvalidInput(
-                                "Expected a shutdown timeout of 1 to 60000 ms".into(),
-                            )
-                        })?,
-                ),
             };
             let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
             let development = env::var("SASOO_RUST_DEV_RUNTIME").as_deref() == Ok("1");
