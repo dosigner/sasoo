@@ -300,24 +300,46 @@ impl Ledger {
                     return Err(SasooError::BudgetBlocked("The calculator approval was used or its credential changed".into()));
                 }
             }
-            let active: i64 = tx.query_row("SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')", [], |r| r.get(0)).map_err(db_sql_error)?;
+            let active: i64 = tx.query_row(
+                if policy.production {
+                    "SELECT COUNT(*) FROM runtime_executions e
+                     LEFT JOIN analysis_runs ar ON ar.paper_id=e.paper_id
+                     WHERE e.state IN ('claimed','running','cancelling','paused_for_quit')
+                        OR (e.state IN ('recovery_pending','needs_reconciliation') AND ar.pid IS NOT NULL)"
+                } else {
+                    "SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')"
+                },
+                [],
+                |r| r.get(0),
+            ).map_err(db_sql_error)?;
             if active != 1 { return Err(SasooError::BudgetBlocked("Live validation allows one active execution".into())); }
             let execution = scope.execution_id.0.to_string();
-            // The validation worker has one live slot per DB. A disconnected
-            // worker cannot prove that its remote request has stopped.
-            let occupied: bool = tx
-                .query_row(
-                    if policy.production {
-                        "SELECT EXISTS(SELECT 1 FROM runtime_permits
-                 WHERE class = 'live_validation' AND state IN ('reserved','remote_unknown'))"
-                    } else {
-                        "SELECT EXISTS(SELECT 1 FROM runtime_permits
-                 WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))"
-                    },
+            // The validation worker has one live slot per DB. In production, a
+            // remote_unknown permit only blocks its own execution (or unlinked permits)
+            // so one interrupted paper never wedges unrelated papers.
+            let occupied: bool = if policy.production {
+                tx.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM runtime_permits p
+                        LEFT JOIN runtime_requests r ON r.request_id = p.request_id
+                        WHERE p.class = 'live_validation'
+                          AND (
+                            p.state = 'reserved'
+                            OR (p.state = 'remote_unknown' AND (r.execution_id IS NULL OR r.execution_id = ?1))
+                          )
+                    )",
+                    [&execution],
+                    |r| r.get(0),
+                )
+            } else {
+                tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM runtime_permits
+                     WHERE class IN ('live_validation','interactive') AND state IN ('reserved','remote_unknown'))",
                     [],
                     |r| r.get(0),
                 )
-                .map_err(db_sql_error)?;
+            }
+            .map_err(db_sql_error)?;
             if occupied {
                 return Err(SasooError::BudgetBlocked("A live request is in flight or awaits reconciliation".into()));
             }

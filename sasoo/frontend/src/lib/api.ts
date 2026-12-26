@@ -830,6 +830,21 @@ export async function cancelAnalysis(paperId: string, executionId?: string): Pro
   });
 }
 
+export async function reconcileAnalysis(
+  paperId: string,
+  executionId?: string,
+): Promise<{
+  paper_id: number;
+  execution_id: string;
+  reconciled: boolean;
+  runtime_state: string;
+}> {
+  return request(`/analysis/${paperId}/reconcile`, {
+    method: 'POST',
+    ...(executionId ? { body: JSON.stringify({ execution_id: executionId }) } : {}),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Result sub-resource endpoints
 // ---------------------------------------------------------------------------

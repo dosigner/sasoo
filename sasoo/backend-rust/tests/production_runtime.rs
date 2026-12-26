@@ -432,3 +432,144 @@ async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation(
 
     shutdown(server, &http, &base).await;
 }
+
+#[tokio::test]
+async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_papers() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+
+    let stuck_paper = upload_synthetic_pdf(&http, &base).await;
+    let other_paper = upload_synthetic_pdf(&http, &base).await;
+    let stuck_exec = uuid::Uuid::new_v4().to_string();
+    let stuck_attempt = uuid::Uuid::new_v4().to_string();
+    let stuck_req = uuid::Uuid::new_v4().to_string();
+    let db_path = dir.path().join("sasoo.db");
+
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO runtime_paper_epochs(paper_id, paper_epoch, source_sha256, current_execution_id)
+             VALUES(?1, 1, zeroblob(32), ?2)",
+            rusqlite::params![stuck_paper, stuck_exec],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_executions(execution_id, paper_id, paper_epoch, source_sha256, extraction_version, config_bytes, config_hash, settings_revision, state, current_attempt_id, generation, created_at_ms)
+             VALUES(?1, ?2, 1, zeroblob(32), 'v1', x'00', zeroblob(32), 0, 'needs_reconciliation', ?3, 1, 1)",
+            rusqlite::params![stuck_exec, stuck_paper, stuck_attempt],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_attempts(attempt_id, execution_id, paper_id, generation, state, claim_nonce, boot_id, started_at_ms)
+             VALUES(?1, ?2, ?3, 1, 'needs_reconciliation', 'n', 'b', 1)",
+            rusqlite::params![stuck_attempt, stuck_exec, stuck_paper],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO analysis_runs(paper_id, status, generation, attempts, pid)
+             VALUES(?1, 'needs_reconciliation', 1, 1, NULL)",
+            [stuck_paper],
+        )
+        .unwrap();
+        conn.execute("UPDATE papers SET status='analyzing' WHERE id=?1", [stuck_paper])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_requests(request_id, paper_id, execution_id, attempt_id, generation, state, spec_json, created_at_ms, dispatched_at_ms)
+             VALUES(?1, ?2, ?3, ?4, 1, 'outcome_unknown', '{\"spec\":{\"provider\":\"openai\",\"model\":\"gpt-6-luna\"}}', 1, 1)",
+            rusqlite::params![stuck_req, stuck_paper, stuck_exec, stuck_attempt],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_permits(request_id, provider, class, reservation_decimal, policy_version, state, created_at_ms)
+             VALUES(?1, 'openai', 'live_validation', '1.25', 'p1', 'remote_unknown', 1)",
+            [&stuck_req],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_operations(operation_id, paper_id, paper_epoch, kind, expected_versions_json, state, created_at_ms)
+             VALUES('fig-op-1', ?1, 1, 'FigureInteractive', '{\"figure_id\":99}', 'recovery_unknown', 1)",
+            [stuck_paper],
+        )
+        .unwrap();
+    }
+
+    // Before reconciliation, a second paper is NOT blocked by the stuck paper's exited execution (returns 400 missing key, not wedged queue).
+    let other_run = http
+        .post(format!("{base}/api/analysis/{other_paper}/run"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(other_run.status(), StatusCode::BAD_REQUEST);
+
+    // Explicitly reconcile the stuck paper.
+    let rec_res = http
+        .post(format!("{base}/api/analysis/{stuck_paper}/reconcile"))
+        .bearer_auth(API_TOKEN)
+        .json(&json!({ "execution_id": stuck_exec }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rec_res.status(), StatusCode::OK);
+    let rec_body: Value = rec_res.json().await.unwrap();
+    assert_eq!(rec_body["reconciled"], true);
+    assert_eq!(rec_body["runtime_state"], "failed");
+    assert_eq!(rec_body["settled_permits"], 1);
+    assert_eq!(rec_body["settled_figure_operations"], 1);
+
+    let conn = Connection::open(&db_path).unwrap();
+    let (exec_state, permit_state, req_state, paper_status, op_state): (String, String, String, String, String) = conn
+        .query_row(
+            "SELECT
+                (SELECT state FROM runtime_executions WHERE execution_id=?1),
+                (SELECT state FROM runtime_permits WHERE request_id=?2),
+                (SELECT state FROM runtime_requests WHERE request_id=?2),
+                (SELECT status FROM papers WHERE id=?3),
+                (SELECT state FROM runtime_operations WHERE operation_id='fig-op-1')",
+            rusqlite::params![stuck_exec, stuck_req, stuck_paper],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    drop(conn);
+    assert_eq!(exec_state, "failed");
+    assert_eq!(permit_state, "settled_usage_unknown");
+    assert_eq!(req_state, "settled");
+    assert_eq!(paper_status, "error");
+    assert_eq!(op_state, "failed");
+
+    // Cost summary must handle settled_usage_unknown without error.
+    let cost_res = http
+        .get(format!("{base}/api/settings/cost"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cost_res.status(), StatusCode::OK);
+
+    // Rollback must succeed after reconciliation.
+    shutdown(server, &http, &base).await;
+    let mut rollback = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
+    rollback
+        .env_clear()
+        .env("HOME", dir.path())
+        .env("SASOO_ENV", "production")
+        .env("SASOO_RUST_PRODUCTION", "1")
+        .env("SASOO_APP_DATA_ROOT", dir.path())
+        .arg("--prepare-python-rollback");
+    #[cfg(windows)]
+    {
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                rollback.env(key, val);
+            }
+        }
+        rollback.env("TEMP", dir.path()).env("TMP", dir.path());
+    }
+    let output = rollback.output().unwrap();
+    assert!(
+        output.status.success(),
+        "rollback failed after reconcile: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

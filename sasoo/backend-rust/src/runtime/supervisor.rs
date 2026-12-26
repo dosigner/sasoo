@@ -25,6 +25,15 @@ pub struct Lease {
 }
 
 pub async fn claim_next(db: &Db, now: UtcMillis, policy: &QueuePolicy) -> Result<Option<Lease>> {
+    claim_next_with_mode(db, now, policy, false).await
+}
+
+pub(crate) async fn claim_next_with_mode(
+    db: &Db,
+    now: UtcMillis,
+    policy: &QueuePolicy,
+    production: bool,
+) -> Result<Option<Lease>> {
     if policy.max_active == 0
         || policy.max_attempts == 0
         || policy.backoff_ms < 0
@@ -49,9 +58,17 @@ pub async fn claim_next(db: &Db, now: UtcMillis, policy: &QueuePolicy) -> Result
             [&owner], |r| r.get(0),
         ).map_err(db_sql_error)?;
         if !owned { return Err(SasooError::FenceLost("Queue owner changed or shutdown began".into())); }
-        // Unreconciled attempts count against the cap until their process ownership is resolved.
+        // In production, exited executions awaiting reconciliation do not block unrelated papers.
+        // Non-production contract tests keep the strict DB-wide cap.
         let active: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')",
+            if production {
+                "SELECT COUNT(*) FROM runtime_executions e
+                 LEFT JOIN analysis_runs ar ON ar.paper_id=e.paper_id
+                 WHERE e.state IN ('claimed','running','cancelling','paused_for_quit')
+                    OR (e.state IN ('recovery_pending','needs_reconciliation') AND ar.pid IS NOT NULL)"
+            } else {
+                "SELECT COUNT(*) FROM runtime_executions WHERE state IN ('claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit')"
+            },
             [], |r| r.get(0),
         ).map_err(db_sql_error)?;
         if active >= i64::from(policy.max_active) { return Ok(None); }

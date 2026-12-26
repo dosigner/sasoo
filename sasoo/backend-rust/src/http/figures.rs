@@ -369,7 +369,7 @@ pub(crate) async fn dispatch(
     let [paper, "figures", id, "explain", action @ ..] = parts.as_slice() else {
         return None;
     };
-    if !matches!(action, [] | ["cancel"] | ["stream"]) {
+    if !matches!(action, [] | ["cancel"] | ["stream"] | ["reconcile"]) {
         return None;
     }
     let (Ok(paper), Ok(id)) = (paper.parse::<i64>(), id.parse::<i64>()) else {
@@ -386,6 +386,59 @@ pub(crate) async fn dispatch(
             Json(json!({"cancel_requested":job.is_some(),"paper_id":paper,"figure_id":id}))
                 .into_response(),
         );
+    }
+    if action == ["reconcile"] {
+        let db = reader.db.clone();
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_millis()).ok())
+            .unwrap_or(0);
+        let result = db
+            .call(move |conn| {
+                let tx = conn
+                    .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                    .map_err(crate::storage::db::db_sql_error)?;
+                let ops = tx
+                    .execute(
+                        "UPDATE runtime_operations SET state='failed'
+                         WHERE paper_id=?1 AND kind='FigureInteractive' AND state='recovery_unknown'
+                           AND json_extract(expected_versions_json,'$.figure_id')=?2",
+                        rusqlite::params![paper, id],
+                    )
+                    .map_err(crate::storage::db::db_sql_error)?;
+                if ops > 0 {
+                    tx.execute(
+                        "UPDATE runtime_permits SET state='settled_usage_unknown'
+                         WHERE class='interactive' AND state='remote_unknown'
+                           AND request_id IN (
+                             SELECT request_id FROM runtime_requests
+                             WHERE paper_id=?1 AND json_extract(spec_json,'$.purpose')='figure'
+                           )",
+                        [paper],
+                    )
+                    .map_err(crate::storage::db::db_sql_error)?;
+                    tx.execute(
+                        "UPDATE runtime_requests
+                         SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'), settled_at_ms=COALESCE(settled_at_ms,?2)
+                         WHERE paper_id=?1
+                           AND json_extract(spec_json,'$.purpose')='figure'
+                           AND state IN ('outcome_unknown','recovery_unknown')",
+                        rusqlite::params![paper, now_ms],
+                    )
+                    .map_err(crate::storage::db::db_sql_error)?;
+                }
+                tx.commit().map_err(crate::storage::db::db_sql_error)?;
+                Ok(json!({"paper_id":paper,"figure_id":id,"reconciled":ops>0}))
+            })
+            .await;
+        return Some(match result {
+            Ok(body) => Json(body).into_response(),
+            Err(error) => {
+                let (status, body) = failure(error);
+                (status, Json(body)).into_response()
+            }
+        });
     }
     let reader = reader.clone();
     let db = reader.db.clone();

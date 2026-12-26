@@ -485,6 +485,7 @@ fn finish_replay(
             | SasooError::CredentialUnavailable(_)
             | SasooError::BudgetBlocked(_)
             | SasooError::Incomplete(_)
+            | SasooError::ProviderTransport(_)
     );
     let fence_lost = matches!(error, SasooError::FenceLost(_));
     db.blocking_call(move |conn| {
@@ -495,7 +496,12 @@ fn finish_replay(
         if fence_lost && !cancelled { return Err(SasooError::FenceLost("Replay completion lost its worker fence".into())); }
         // The supervisor owns the child until wait confirms exit.
         if cancelled { return tx.commit().map_err(crate::storage::db::db_sql_error); }
-        let (unknown, dispatched): (bool,bool) = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown')), EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",[scope.attempt_id.0.to_string()],|r| Ok((r.get(0)?,r.get(1)?))).map_err(crate::storage::db::db_sql_error)?;
+        let (unknown, dispatched): (bool,bool) = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.attempt_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown') OR p.state='remote_unknown')),
+                    EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",
+            [scope.attempt_id.0.to_string()],
+            |r| Ok((r.get(0)?,r.get(1)?)),
+        ).map_err(crate::storage::db::db_sql_error)?;
         let state = if unknown { "needs_reconciliation" } else if dispatched { "recovery_pending" } else if cancelled { "cancelled" } else if known_failure { "failed" } else { "recovery_pending" };
         tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state='running'",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(crate::storage::db::db_sql_error)?;
         tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(crate::storage::db::db_sql_error)?;
@@ -683,6 +689,42 @@ mod tests {
                 "recovery_pending".into(),
                 "recovery_pending".into(),
                 "recovery_pending".into()
+            )
+        );
+
+        let (_dir, db, request) = running();
+        let scope = request.scope.clone();
+        db.blocking_call(move |c| { c.execute("INSERT INTO runtime_requests(request_id,paper_id,execution_id,attempt_id,generation,state,terminal,spec_json,created_at_ms) VALUES('http-500',?1,?2,?3,?4,'settled','failed','{}',1)", rusqlite::params![scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).unwrap(); Ok(()) }).unwrap();
+        super::finish_replay(
+            &db,
+            &request,
+            &SasooError::ProviderTransport("http 500".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            states(&db),
+            ("failed".into(), "failed".into(), "failed".into())
+        );
+
+        let (_dir, db, request) = running();
+        let scope = request.scope.clone();
+        db.blocking_call(move |c| {
+            c.execute("INSERT INTO runtime_requests(request_id,paper_id,execution_id,attempt_id,generation,state,terminal,spec_json,created_at_ms) VALUES('http-504',?1,?2,?3,?4,'settled','failed','{}',1)", rusqlite::params![scope.paper_id.0,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).unwrap();
+            c.execute("INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms) VALUES('http-504','openai','live_validation','0.50','p1','remote_unknown',1)", []).unwrap();
+            Ok(())
+        }).unwrap();
+        super::finish_replay(
+            &db,
+            &request,
+            &SasooError::ProviderTransport("http 504".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            states(&db),
+            (
+                "needs_reconciliation".into(),
+                "needs_reconciliation".into(),
+                "needs_reconciliation".into()
             )
         );
 

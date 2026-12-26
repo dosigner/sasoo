@@ -29,7 +29,7 @@ unsafe extern "C" {
 }
 
 #[cfg(unix)]
-fn process_may_be_alive(pid: u32) -> Result<bool> {
+pub(crate) fn process_may_be_alive(pid: u32) -> Result<bool> {
     let pid = i32::try_from(pid)
         .map_err(|_| SasooError::Conflict("Previous worker PID is out of range".into()))?;
     if pid <= 0 {
@@ -49,7 +49,7 @@ fn process_may_be_alive(pid: u32) -> Result<bool> {
 }
 
 #[cfg(windows)]
-fn process_may_be_alive(pid: u32) -> Result<bool> {
+pub(crate) fn process_may_be_alive(pid: u32) -> Result<bool> {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0, WAIT_TIMEOUT},
         System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
@@ -79,7 +79,7 @@ fn process_may_be_alive(pid: u32) -> Result<bool> {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn process_may_be_alive(_pid: u32) -> Result<bool> {
+pub(crate) fn process_may_be_alive(_pid: u32) -> Result<bool> {
     Ok(true)
 }
 
