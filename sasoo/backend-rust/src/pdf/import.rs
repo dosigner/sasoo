@@ -12,7 +12,7 @@ use crate::{
     },
     storage::{
         db::{Db, DbAccess, db_sql_error, open_db},
-        migrations::{create_backup_in, migrate_pdf_candidate, migrate_pdf_process},
+        migrations::{create_backup_in, migrate_pdf_candidate_in, migrate_pdf_process_in},
         paths::RuntimePaths,
     },
     types::PaperId,
@@ -222,6 +222,15 @@ impl PdfCandidate {
         let db = open_db(&paths, DbAccess::ServerOwner)?;
         if runtime && (production || root.join(".sasoo-rust-development").try_exists()?) {
             crate::storage::rollback::backup_before_rust_in(&db, production)?;
+            if production {
+                db.blocking_call(|conn| {
+                    let tx = conn
+                        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                        .map_err(db_sql_error)?;
+                    crate::http::papers::settle_legacy_active_for_production_upgrade(&tx)?;
+                    tx.commit().map_err(db_sql_error)
+                })?;
+            }
             crate::storage::migrations::ensure_legacy_compat_in(&db, production)?;
         }
         let exists = db.blocking_call(move |conn| {
@@ -241,7 +250,7 @@ impl PdfCandidate {
                 &root.join(format!("pdf-candidate-before-{}.db", uuid::Uuid::new_v4())),
                 production,
             )?;
-            migrate_pdf_candidate(&db, &backup)?;
+            migrate_pdf_candidate_in(&db, &backup, production)?;
         }
         let operations = db.blocking_call(|conn| {
             conn.query_row(
@@ -257,7 +266,7 @@ impl PdfCandidate {
                 &root.join(format!("pdf-process-before-{}.db", uuid::Uuid::new_v4())),
                 production,
             )?;
-            migrate_pdf_process(&db, &backup)?;
+            migrate_pdf_process_in(&db, &backup, production)?;
         }
         // A collision or a partial schema is an error, never an invitation to repair it.
         db.blocking_call(|conn| {conn.prepare("SELECT v.version,v.paper_id,v.filename,v.source_sha256,v.options_sha256,v.document_sha256,c.version FROM pdf_candidate_versions v LEFT JOIN pdf_candidate_current c ON c.paper_id=v.paper_id LIMIT 0").map_err(db_sql_error)?; Ok(())})?;

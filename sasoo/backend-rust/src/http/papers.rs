@@ -147,6 +147,133 @@ pub(crate) fn ensure_idle(conn: &rusqlite::Connection) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn ensure_idle_for_production(conn: &rusqlite::Connection) -> Result<()> {
+    let analyzing: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM papers WHERE status = 'analyzing'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if analyzing > 0 {
+        return Err(SasooError::Conflict(
+            "진행 중인 논문이 남아 있어 업그레이드를 완료할 수 없습니다.".into(),
+        ));
+    }
+    let has_runs: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runs {
+        let active: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM analysis_runs WHERE status NOT IN ('completed','error','cancelled','partial')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_sql_error)?;
+        if active > 0 {
+            return Err(SasooError::Conflict(
+                "대기 또는 실행 중인 분석이 남아 있어 업그레이드를 완료할 수 없습니다.".into(),
+            ));
+        }
+    }
+    let has_runtime: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_executions')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runtime {
+        let executions: i64 = conn
+            .query_row("SELECT COUNT(*) FROM runtime_executions", [], |row| {
+                row.get(0)
+            })
+            .map_err(db_sql_error)?;
+        if executions > 0 {
+            return Err(SasooError::Conflict(
+                "기존 실행 이력이 있어 자동 초기 전환을 중단했습니다.".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Normalize interrupted v1.3.0 legacy active runs to `cancelled` during the
+/// first production Rust boot (after `before-rust-*` backup is verified).
+/// Fails closed if any recorded legacy Python worker PID is still alive.
+/// Leaves `partial` rows untouched.
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) fn settle_legacy_active_for_production_upgrade(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<usize> {
+    let has_runtime: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='runtime_server_state')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runtime {
+        return Ok(0);
+    }
+    let mut updated = 0usize;
+    let has_runs: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runs {
+        let mut stmt = tx
+            .prepare(
+                "SELECT pid FROM analysis_runs
+                 WHERE status NOT IN ('completed','error','cancelled','partial')
+                   AND pid IS NOT NULL",
+            )
+            .map_err(db_sql_error)?;
+        let pids: Vec<i64> = stmt
+            .query_map([], |row| row.get(0))
+            .map_err(db_sql_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(db_sql_error)?;
+        drop(stmt);
+        for pid in pids {
+            if pid > 0
+                && let Ok(pid_u32) = u32::try_from(pid)
+                && crate::runtime::recovery::process_may_be_alive(pid_u32)?
+            {
+                return Err(SasooError::Conflict(
+                    "이전 Python 분석 프로세스가 아직 실행 중입니다. 기존 Sasoo 앱을 완전히 종료한 뒤 다시 실행해 주세요.".into(),
+                ));
+            }
+        }
+        updated += tx
+            .execute(
+                "UPDATE analysis_runs
+                 SET status='cancelled',
+                     pid=NULL,
+                     error_message=COALESCE(error_message,'업그레이드 중 중단되어 취소되었습니다. 필요하면 다시 분석해 주세요.'),
+                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                 WHERE status NOT IN ('completed','error','cancelled','partial')",
+                [],
+            )
+            .map_err(db_sql_error)?;
+    }
+    updated += tx
+        .execute(
+            "UPDATE papers SET status='cancelled' WHERE status='analyzing'",
+            [],
+        )
+        .map_err(db_sql_error)?;
+    Ok(updated)
+}
+
 fn paper_not_found(id: PaperId) -> SasooError {
     SasooError::NotFound(format!("Paper {} not found.", id.0))
 }

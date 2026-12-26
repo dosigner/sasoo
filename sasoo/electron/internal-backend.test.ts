@@ -5,6 +5,7 @@ import * as os from 'node:os';
 
 import {
   candidateEnabled,
+  handlePublicRustStartupFailure,
   readNextBackend,
   saveNextBackend,
   internalBackend,
@@ -147,5 +148,32 @@ describe('public stage 2 backend switch', () => {
     await expect(prepareProductionPythonRollback(binary, root)).resolves.toBeUndefined();
     fs.writeFileSync(path.join(root, 'sasoo.db'), '');
     await expect(prepareProductionPythonRollback(binary, root)).rejects.toThrow('Python 복귀');
+  });
+
+  it('switches to Python only when the user chooses the recovery button', () => {
+    const profile = profileDir();
+    let relaunched = 0;
+    let exited: number | undefined;
+    let quit = 0;
+
+    expect(handlePublicRustStartupFailure(1, profile, {
+      relaunch: () => { relaunched += 1; },
+      exit: (code) => { exited = code; },
+      quit: () => { quit += 1; },
+    })).toBe('closed');
+    expect(readNextBackend(profile)).toBe('rust');
+    expect(relaunched).toBe(0);
+    expect(exited).toBeUndefined();
+    expect(quit).toBe(1);
+
+    expect(handlePublicRustStartupFailure(0, profile, {
+      relaunch: () => { relaunched += 1; },
+      exit: (code) => { exited = code; },
+      quit: () => { quit += 1; },
+    })).toBe('switched_python');
+    expect(readNextBackend(profile)).toBe('python');
+    expect(relaunched).toBe(1);
+    expect(exited).toBe(0);
+    expect(quit).toBe(1);
   });
 });

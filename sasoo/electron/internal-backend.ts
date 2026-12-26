@@ -5,9 +5,24 @@ import * as path from 'node:path';
 import { promisify } from 'node:util';
 
 export const rustRecovery = 'Rust 서버를 시작하지 못했습니다. 자동으로 다른 서버를 실행하지 않았습니다. 같은 격리 폴더를 지정하고 SASOO_BACKEND=python으로 다시 실행해 주세요.';
-export const publicRustRecovery = 'Rust 분석 서버를 시작하지 못했습니다. 자동으로 다른 서버로 전환하지 않았습니다. SASOO_BACKEND=python 환경 변수로 다시 실행하거나 앱을 다시 실행해 주세요.';
+export const publicRustRecovery = 'Rust 분석 서버를 시작하지 못했습니다. 자동으로 다른 서버로 전환하지 않았습니다. 아래 버튼으로 이전 Python 서버로 전환해 다시 시작하거나, 앱을 닫고 문제를 확인해 주세요.';
 
 export type Backend = 'rust' | 'python';
+
+export function handlePublicRustStartupFailure(
+  choiceIndex: number,
+  profile: string,
+  actions: { relaunch: () => void; exit: (code: number) => void; quit: () => void },
+): 'switched_python' | 'closed' {
+  if (choiceIndex === 0) {
+    saveNextBackend(profile, 'python');
+    actions.relaunch();
+    actions.exit(0);
+    return 'switched_python';
+  }
+  actions.quit();
+  return 'closed';
+}
 
 export function candidateEnabled(metadata: { sasooInternal?: unknown; sasooRustDefault?: unknown }): boolean {
   return metadata.sasooInternal === true && metadata.sasooRustDefault === true;

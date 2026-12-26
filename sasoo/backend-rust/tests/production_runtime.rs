@@ -573,3 +573,97 @@ async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_pap
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[tokio::test]
+async fn production_upgrades_legacy_v130_queued_running_and_partial_dbs_safely() {
+    for (paper_status, run_status, pid, expected_paper, expected_run) in [
+        ("pending", "queued", None, "pending", "cancelled"),
+        ("analyzing", "running", Some(999_999_i64), "cancelled", "cancelled"),
+        ("completed", "partial", None, "completed", "partial"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("library")).unwrap();
+        let db_path = dir.path().join("sasoo.db");
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(LEGACY_SCHEMA).unwrap();
+        conn.execute(
+            "INSERT INTO papers(id, title, folder_name, status, domain) VALUES(1, 'Upgrade Paper', 'upgrade_paper', ?1, 'optics')",
+            [paper_status],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO analysis_runs(paper_id, status, pid) VALUES(1, ?1, ?2)",
+            rusqlite::params![run_status, pid],
+        )
+        .unwrap();
+        drop(conn);
+
+        let http = reqwest::Client::new();
+        let (server, base) = start_production(dir.path(), &http).await;
+
+        let conn = Connection::open(&db_path).unwrap();
+        let (actual_paper, actual_run, actual_pid): (String, String, Option<i64>) = conn
+            .query_row(
+                "SELECT (SELECT status FROM papers WHERE id=1), status, pid FROM analysis_runs WHERE paper_id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        drop(conn);
+        assert_eq!(actual_paper, expected_paper, "run_status={run_status}");
+        assert_eq!(actual_run, expected_run, "run_status={run_status}");
+        assert_eq!(actual_pid, None, "run_status={run_status}");
+
+        shutdown(server, &http, &base).await;
+    }
+
+    // A live legacy Python PID must fail closed instead of clobbering the running analysis.
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("library")).unwrap();
+    let db_path = dir.path().join("sasoo.db");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    conn.execute(
+        "INSERT INTO papers(id, title, folder_name, status, domain) VALUES(1, 'Live Legacy Paper', 'live_legacy', 'analyzing', 'optics')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO analysis_runs(paper_id, status, pid) VALUES(1, 'running', ?1)",
+        [i64::from(std::process::id())],
+    )
+    .unwrap();
+    drop(conn);
+
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
+    cmd.env_clear()
+        .env("HOME", dir.path())
+        .env("SASOO_ENV", "production")
+        .env("SASOO_RUST_PRODUCTION", "1")
+        .env("SASOO_APP_DATA_ROOT", dir.path())
+        .env("SASOO_API_TOKEN", API_TOKEN)
+        .env("SASOO_SHUTDOWN_TOKEN", STOP_TOKEN)
+        .args(["--host", "127.0.0.1", "--port", &port.to_string()])
+        .stdout(Stdio::null());
+    #[cfg(windows)]
+    {
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        cmd.env("TEMP", dir.path()).env("TMP", dir.path());
+    }
+    let output = cmd.output().unwrap();
+    assert!(!output.status.success(), "Live legacy PID must fail closed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("이전 Python 분석 프로세스가 아직 실행 중"),
+        "unexpected stderr: {stderr}"
+    );
+}

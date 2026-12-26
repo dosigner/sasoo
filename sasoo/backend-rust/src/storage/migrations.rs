@@ -423,11 +423,19 @@ pub fn ensure_legacy_compat_in(db: &Db, production: bool) -> Result<Option<Backu
         .path()
         .with_file_name(format!("before-legacy-{}.sqlite", uuid::Uuid::new_v4()));
     let receipt = create_backup_in(db, &backup, production)?;
-    migrate_legacy_compat(db, &receipt)?;
+    migrate_legacy_compat_in(db, &receipt, production)?;
     Ok(Some(receipt))
 }
 
 pub fn migrate_legacy_compat(db: &Db, receipt: &BackupReceipt) -> Result<MigrationReport> {
+    migrate_legacy_compat_in(db, receipt, false)
+}
+
+pub fn migrate_legacy_compat_in(
+    db: &Db,
+    receipt: &BackupReceipt,
+    production: bool,
+) -> Result<MigrationReport> {
     if db.owner_id()? != receipt.owner_id
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
@@ -453,7 +461,11 @@ pub fn migrate_legacy_compat(db: &Db, receipt: &BackupReceipt) -> Result<Migrati
             let state = inspect_connection(&tx)?;
             match state.runtime_revision {
                 None if state.runtime_collisions.is_empty() => {
-                    crate::http::papers::ensure_idle(&tx)?
+                    if production {
+                        crate::http::papers::ensure_idle_for_production(&tx)?
+                    } else {
+                        crate::http::papers::ensure_idle(&tx)?
+                    }
                 }
                 Some(1) => validate_runtime_schema(&tx)?,
                 Some(2) => validate_figure_runtime_schema(&tx)?,
@@ -620,6 +632,14 @@ pub fn migrate_discussion_context_in(
 
 /// Add only the opt-in PDF candidate catalog to an unchanged synthetic backup.
 pub fn migrate_pdf_candidate(db: &Db, receipt: &BackupReceipt) -> Result<()> {
+    migrate_pdf_candidate_in(db, receipt, false)
+}
+
+pub fn migrate_pdf_candidate_in(
+    db: &Db,
+    receipt: &BackupReceipt,
+    production: bool,
+) -> Result<()> {
     if db.owner_id()? != receipt.owner_id
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
@@ -639,7 +659,11 @@ pub fn migrate_pdf_candidate(db: &Db, receipt: &BackupReceipt) -> Result<()> {
                 "Database changed after the PDF backup".into(),
             ));
         }
-        crate::http::papers::ensure_idle(&tx)?;
+        if production {
+            crate::http::papers::ensure_idle_for_production(&tx)?;
+        } else {
+            crate::http::papers::ensure_idle(&tx)?;
+        }
         tx.execute_batch(include_str!("../../migrations/pdf_candidate.sql"))
             .map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
@@ -648,6 +672,14 @@ pub fn migrate_pdf_candidate(db: &Db, receipt: &BackupReceipt) -> Result<()> {
 
 /// Add recovery identities without promoting unpublished files.
 pub fn migrate_pdf_process(db: &Db, receipt: &BackupReceipt) -> Result<()> {
+    migrate_pdf_process_in(db, receipt, false)
+}
+
+pub fn migrate_pdf_process_in(
+    db: &Db,
+    receipt: &BackupReceipt,
+    production: bool,
+) -> Result<()> {
     if db.owner_id()? != receipt.owner_id
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
@@ -667,7 +699,11 @@ pub fn migrate_pdf_process(db: &Db, receipt: &BackupReceipt) -> Result<()> {
                 "Database changed after the PDF backup".into(),
             ));
         }
-        crate::http::papers::ensure_idle(&tx)?;
+        if production {
+            crate::http::papers::ensure_idle_for_production(&tx)?;
+        } else {
+            crate::http::papers::ensure_idle(&tx)?;
+        }
         tx.execute_batch(include_str!("../../migrations/pdf_process.sql"))
             .map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
