@@ -7,7 +7,7 @@ use crate::{
         accept::{AcceptInput, PdfPreparationReceipt},
         publish::AnalysisReader,
         recovery::recover_owner,
-        supervisor::{QueuePolicy, claim_next, spawn_replay_claim},
+        supervisor::{QueuePolicy, claim_next_with_mode, spawn_replay_claim},
     },
     storage::{
         db::{Db, DbAccess, db_sql_error, open_db},
@@ -263,14 +263,26 @@ fn reconcile_child_exit(db: &Db, lease: &crate::runtime::supervisor::Lease) -> R
     db.blocking_call(move |conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
         let active: Option<(String, bool)> = tx.query_row("SELECT e.state,e.cancel_requested FROM runtime_executions e JOIN runtime_attempts a ON a.attempt_id=e.current_attempt_id JOIN runtime_server_state s ON s.singleton=1 WHERE e.execution_id=?1 AND e.current_attempt_id=?2 AND e.generation=?3 AND (e.state IN ('claimed','running','cancelling') OR (e.state='deleted' AND e.cancel_requested=1 AND EXISTS(SELECT 1 FROM runtime_tombstones t WHERE t.paper_id=e.paper_id))) AND a.execution_id=e.execution_id AND a.generation=e.generation AND a.state IN ('claimed','spawning','spawned','running') AND s.owner_id=?4",params![scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0,owner],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(db_sql_error)?;
-        let Some((execution_state, cancelled)) = active else { return Ok(()); };
-        let (unknown, dispatched): (bool, bool) = tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state IN ('outcome_unknown','recovery_unknown')), EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",[scope.attempt_id.0.to_string()],|r|Ok((r.get(0)?,r.get(1)?))).map_err(db_sql_error)?;
+        let Some((execution_state, cancelled)) = active else {
+            tx.execute(
+                "UPDATE analysis_runs SET pid=NULL WHERE paper_id=?1 AND generation=?2 AND pid IS NOT NULL",
+                params![scope.paper_id.0, scope.generation.0],
+            )
+            .map_err(db_sql_error)?;
+            return tx.commit().map_err(db_sql_error);
+        };
+        let (unknown, dispatched): (bool, bool) = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id WHERE r.attempt_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown') OR p.state='remote_unknown')),
+                    EXISTS(SELECT 1 FROM runtime_requests WHERE attempt_id=?1 AND state='dispatched')",
+            [scope.attempt_id.0.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).map_err(db_sql_error)?;
         let state = if unknown || dispatched { "needs_reconciliation" } else if cancelled { "cancelled" } else { "recovery_pending" };
         tx.execute("UPDATE runtime_requests SET state='settled',terminal='incomplete' WHERE attempt_id=?1 AND state='prepared'",[scope.attempt_id.0.to_string()]).map_err(db_sql_error)?;
         tx.execute("UPDATE runtime_attempts SET state=?1 WHERE attempt_id=?2 AND execution_id=?3 AND generation=?4 AND state IN ('claimed','spawning','spawned','running')",params![state,scope.attempt_id.0.to_string(),scope.execution_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
         if execution_state == "deleted" { return tx.commit().map_err(db_sql_error); }
         tx.execute("UPDATE runtime_executions SET state=?1 WHERE execution_id=?2 AND current_attempt_id=?3 AND generation=?4 AND state IN ('claimed','running','cancelling')",params![state,scope.execution_id.0.to_string(),scope.attempt_id.0.to_string(),scope.generation.0]).map_err(db_sql_error)?;
-        tx.execute("UPDATE analysis_runs SET status=?1 WHERE paper_id=?2 AND generation=?3 AND status='running'",params![state,scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
+        tx.execute("UPDATE analysis_runs SET status=?1,pid=NULL WHERE paper_id=?2 AND generation=?3 AND status='running'",params![state,scope.paper_id.0,scope.generation.0]).map_err(db_sql_error)?;
         if state == "cancelled" { tx.execute("UPDATE papers SET status='cancelled' WHERE id=?1 AND status='analyzing'",[scope.paper_id.0]).map_err(db_sql_error)?; }
         tx.commit().map_err(db_sql_error)
     })
@@ -512,7 +524,7 @@ async fn supervise(
                 return Ok(None);
             }
             let lease = match now_ms() {
-                Ok(now) => match claim_next(&db, now, &policy).await {
+                Ok(now) => match claim_next_with_mode(&db, now, &policy, production).await {
                     Ok(Some(lease)) => lease,
                     Ok(None) => break,
                     Err(error) => {

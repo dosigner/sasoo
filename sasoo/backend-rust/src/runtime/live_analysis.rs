@@ -186,7 +186,7 @@ pub(super) fn prepare_production(
     document: &DocumentArtifact,
 ) -> Result<Fixture> {
     use crate::{
-        analysis::model_registry::{CORE_ANALYSIS_ROLES, ModelSettings, apply_role_registry},
+        analysis::model_registry::{CORE_ANALYSIS_ROLES, apply_role_registry},
         storage::{
             credentials::{CredentialManager, OsKeyStore},
             settings::read_settings,
@@ -196,15 +196,20 @@ pub(super) fn prepare_production(
     use std::{collections::BTreeMap, sync::Arc};
 
     let rows = read_settings(db)?;
-    let model_settings = ModelSettings::from_stored_rows(&rows)?;
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root)
+        .with_legacy_read_only(root);
+    let model_settings =
+        crate::analysis::model_registry::resolve_effective_model_settings(&rows, &credentials)?;
     let provider = model_settings.ai_provider;
-    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
     if credentials.read_secret(provider)?.is_none() {
         return Err(SasooError::CredentialUnavailable(
             "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
                 .into(),
         ));
     }
+    db.blocking_call(|conn| {
+        super::ledger::check_monthly_budget_tx(conn, rust_decimal::Decimal::ZERO)
+    })?;
     let epoch = credentials.epoch(provider)?;
 
     let text = full_text(&page_text(document));

@@ -158,3 +158,195 @@ pub(crate) fn revoke_for_delete(
     }
     Ok(true)
 }
+
+/// Explicitly reconcile a stuck execution (or stuck figure explanation ops) after
+/// confirming no live worker remains. Never resends remote requests; unknown
+/// permits are settled as `settled_usage_unknown` so their full reservation
+/// counts against spend.
+#[cfg(feature = "pdf-xberg-native")]
+pub async fn reconcile_execution(
+    db: &Db,
+    paper: PaperId,
+    execution_id: Option<&str>,
+) -> Result<Value> {
+    let requested = execution_id
+        .map(|raw| {
+            uuid::Uuid::parse_str(raw)
+                .map(|id| id.to_string())
+                .map_err(|_| SasooError::InvalidInput("Invalid execution_id".into()))
+        })
+        .transpose()?;
+    let owner = db.owner_id()?.to_owned();
+    let now_ms = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SasooError::Internal("Clock is before the Unix epoch".into()))?
+            .as_millis(),
+    )
+    .map_err(|_| SasooError::Internal("Clock is outside the supported range".into()))?;
+    db.call(move |conn| {
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        let owned: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND owner_id=?1 AND quiescing=0)",
+                [&owner],
+                |r| r.get(0),
+            )
+            .map_err(db_sql_error)?;
+        if !owned {
+            return Err(SasooError::FenceLost(
+                "Analysis owner changed or shutdown began".into(),
+            ));
+        }
+        let current: Option<(String, String, bool, Option<i64>)> = tx
+            .query_row(
+                "SELECT e.execution_id, e.state, e.cancel_requested, ar.pid
+                 FROM runtime_paper_epochs p
+                 JOIN runtime_executions e
+                   ON e.execution_id = p.current_execution_id
+                  AND e.paper_id = p.paper_id
+                  AND e.paper_epoch = p.paper_epoch
+                  AND e.source_sha256 = p.source_sha256
+                 LEFT JOIN analysis_runs ar ON ar.paper_id = p.paper_id
+                 WHERE p.paper_id = ?1
+                   AND EXISTS(SELECT 1 FROM papers WHERE id = p.paper_id)
+                   AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id = p.paper_id)",
+                [paper.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(db_sql_error)?;
+        let Some((current_id, state, cancel_requested, pid)) = current else {
+            return Err(SasooError::NotFound("Current execution is missing".into()));
+        };
+        if requested.as_deref().is_some_and(|id| id != current_id) {
+            return Err(SasooError::Conflict("Execution ID is stale".into()));
+        }
+        if matches!(state.as_str(), "queued" | "claimed" | "running" | "cancelling") {
+            return Err(SasooError::Conflict(
+                "진행 중인 분석은 먼저 취소하거나 종료될 때까지 기다려 주세요.".into(),
+            ));
+        }
+        let figure_permits = tx
+            .execute(
+                "UPDATE runtime_permits SET state='settled_usage_unknown'
+                 WHERE class='interactive' AND state='remote_unknown'
+                   AND request_id IN (
+                     SELECT request_id FROM runtime_requests
+                     WHERE paper_id=?1 AND json_extract(spec_json,'$.purpose')='figure'
+                   )",
+                [paper.0],
+            )
+            .map_err(db_sql_error)?;
+        tx.execute(
+            "UPDATE runtime_requests
+             SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'), settled_at_ms=COALESCE(settled_at_ms,?2)
+             WHERE paper_id=?1
+               AND json_extract(spec_json,'$.purpose')='figure'
+               AND state IN ('outcome_unknown','recovery_unknown')",
+            params![paper.0, now_ms],
+        )
+        .map_err(db_sql_error)?;
+        let figure_ops = tx
+            .execute(
+                "UPDATE runtime_operations SET state='failed'
+                 WHERE paper_id=?1 AND kind='FigureInteractive' AND state='recovery_unknown'",
+                [paper.0],
+            )
+            .map_err(db_sql_error)?;
+        if matches!(
+            state.as_str(),
+            "completed" | "partial" | "failed" | "error" | "cancelled"
+        ) {
+            tx.commit().map_err(db_sql_error)?;
+            return Ok(json!({
+                "paper_id": paper.0,
+                "execution_id": current_id,
+                "reconciled": figure_ops > 0 || figure_permits > 0,
+                "runtime_state": state,
+                "settled_permits": figure_permits,
+                "settled_figure_operations": figure_ops,
+            }));
+        }
+        if !matches!(
+            state.as_str(),
+            "recovery_pending" | "needs_reconciliation" | "paused_for_quit"
+        ) {
+            return Err(SasooError::Conflict(format!(
+                "Cannot reconcile execution in state {state}"
+            )));
+        }
+        if let Some(pid) = pid
+            && pid > 0
+            && u32::try_from(pid).is_ok_and(|p| {
+                crate::runtime::recovery::process_may_be_alive(p).unwrap_or(true)
+            })
+        {
+            return Err(SasooError::Conflict(
+                "이전 분석 워커 프로세스가 아직 종료되지 않았습니다.".into(),
+            ));
+        }
+        let settled_permits = tx
+            .execute(
+                "UPDATE runtime_permits SET state='settled_usage_unknown'
+                 WHERE request_id IN (SELECT request_id FROM runtime_requests WHERE execution_id=?1)
+                   AND state IN ('reserved','remote_unknown')",
+                [&current_id],
+            )
+            .map_err(db_sql_error)?
+            + figure_permits;
+        tx.execute(
+            "UPDATE runtime_requests
+             SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'), settled_at_ms=COALESCE(settled_at_ms,?2)
+             WHERE execution_id=?1
+               AND state IN ('prepared','dispatched','outcome_unknown','recovery_unknown')",
+            params![current_id, now_ms],
+        )
+        .map_err(db_sql_error)?;
+        let (target, run_status) = if cancel_requested {
+            ("cancelled", "cancelled")
+        } else {
+            ("failed", "error")
+        };
+        tx.execute(
+            "UPDATE runtime_attempts
+             SET state=?1, finished_at_ms=COALESCE(finished_at_ms,?2)
+             WHERE execution_id=?3
+               AND state NOT IN ('completed','partial','failed','error','cancelled','spawn_failed')",
+            params![target, now_ms, current_id],
+        )
+        .map_err(db_sql_error)?;
+        tx.execute(
+            "UPDATE runtime_executions SET state=?1 WHERE execution_id=?2",
+            params![target, current_id],
+        )
+        .map_err(db_sql_error)?;
+        tx.execute(
+            "UPDATE analysis_runs
+             SET status=?1, pid=NULL,
+                 error_message=COALESCE(error_message,'사용자가 미확인 실행을 정산하고 잠금을 해제했습니다.'),
+                 updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE paper_id=?2",
+            params![run_status, paper.0],
+        )
+        .map_err(db_sql_error)?;
+        tx.execute(
+            "UPDATE papers SET status=?1 WHERE id=?2 AND status NOT IN ('completed')",
+            params![run_status, paper.0],
+        )
+        .map_err(db_sql_error)?;
+        tx.commit().map_err(db_sql_error)?;
+        Ok(json!({
+            "paper_id": paper.0,
+            "execution_id": current_id,
+            "reconciled": true,
+            "runtime_state": target,
+            "status": run_status,
+            "settled_permits": settled_permits,
+            "settled_figure_operations": figure_ops,
+        }))
+    })
+    .await
+}

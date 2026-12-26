@@ -30,11 +30,11 @@ export function runtimeStatusCopy(status: AnalysisStatus | null): {
   const state = status.runtime_state;
   if (state === 'needs_reconciliation') return {
     label: '상태 확인 필요', tone: 'danger',
-    description: '원격 요청의 결과를 확인해야 해요. 중복 호출을 막기 위해 재분석을 시작할 수 없어요.',
+    description: '원격 요청의 결과를 확인해야 해요. 미확인 상태 정리를 눌러 예약 비용을 정산하고 잠금을 해제하면 다시 분석할 수 있어요.',
   };
   if (state === 'recovery_pending') return {
     label: '복구 필요', tone: 'danger',
-    description: '저장 또는 실행 상태의 복구가 필요해요. 자동 복구를 기다리는 상태는 아니에요.',
+    description: '저장 또는 실행 상태의 복구가 필요해요. 미확인 상태 정리를 눌러 잠금을 해제한 뒤 다시 시도해 주세요.',
   };
   if (state === 'failed' || state === 'error') return {
     label: '분석 실패', tone: 'danger', description: '이번 실행이 실패했어요. 이전에 저장한 결과는 별도로 확인할 수 있어요.',

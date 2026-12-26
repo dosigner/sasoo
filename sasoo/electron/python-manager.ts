@@ -29,6 +29,7 @@ export class PythonManager {
   private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
   private shutdownToken: string = '';
   private apiToken: string = '';
+  private lastErrorOutput: string = '';
   private logForwarder: ((level: string, message: string) => void) | null = null;
   // One IPC message per backend log line scales with request volume, so lines
   // are batched before crossing to the renderer.
@@ -57,6 +58,11 @@ export class PythonManager {
     };
   }
 
+  /** The last thing the backend wrote to stderr, for the startup failure dialog. */
+  getLastErrorOutput(): string {
+    return this.lastErrorOutput;
+  }
+
   getApiToken(): string {
     return this.apiToken;
   }
@@ -72,6 +78,7 @@ export class PythonManager {
     }
 
     this.isShuttingDown = false;
+    this.lastErrorOutput = '';
     const launchApiToken = crypto.randomBytes(32).toString('hex');
     this.apiToken = launchApiToken;
     this.shutdownToken = crypto.randomBytes(32).toString('hex');
@@ -97,6 +104,7 @@ export class PythonManager {
       const message = data.toString().trim();
       if (message) {
         console.error(`[FastAPI:err] ${message}`);
+        this.lastErrorOutput = message.slice(-500);
         this.logBatcher.push('error', message);
       }
     });

@@ -1,6 +1,8 @@
 // The current PDF child sandbox is available on macOS only.
 #![cfg(all(feature = "pdf-xberg-native", target_os = "macos"))]
 
+#[path = "support/free_port.rs"]
+mod free_port;
 #[path = "support/full_fixture.rs"]
 mod full_fixture;
 
@@ -31,11 +33,7 @@ impl Drop for Server {
 }
 
 async fn start(root: &Path, http: &reqwest::Client) -> (Server, String) {
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port::free_port();
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_sasoo-backend"))
             .env_clear()

@@ -632,39 +632,137 @@ pub(crate) mod interactive_figure {
         pub version: String,
         pub source: String,
         pub title: String,
+        pub is_native: bool,
         owner: String,
         revision: i64,
         epoch: i64,
     }
 
-    pub(crate) fn lookup(conn: &Connection, paper: i64, id: i64) -> Result<Figure> {
-        conn.query_row("SELECT f.figure_num,f.caption,f.detailed_explanation,f.file_path,f.resolver_version,
-             v.version,v.source_sha256,p.title,s.owner_id,s.settings_revision,coalesce(e.paper_epoch,0)
+    pub(crate) fn lookup_for(
+        conn: &Connection,
+        paper: i64,
+        id: i64,
+        production: bool,
+    ) -> Result<Figure> {
+        if !production {
+            return conn
+                .query_row(
+                    "SELECT f.figure_num,f.caption,f.detailed_explanation,f.file_path,f.resolver_version,
+                     v.version,v.source_sha256,p.title,s.owner_id,s.settings_revision,coalesce(e.paper_epoch,0)
+                     FROM figures f JOIN papers p ON p.id=f.paper_id
+                     JOIN pdf_candidate_current c ON c.paper_id=p.id
+                     JOIN pdf_candidate_versions v ON v.paper_id=c.paper_id AND v.version=c.version
+                     JOIN runtime_server_state s ON s.singleton=1 AND s.quiescing=0
+                     LEFT JOIN runtime_paper_epochs e ON e.paper_id=p.id
+                     WHERE f.paper_id=?1 AND f.id=?2 AND f.extraction_engine='xberg-embedded-image'
+                     AND NOT EXISTS (SELECT 1 FROM runtime_tombstones WHERE paper_id=p.id)",
+                    params![paper, id],
+                    |r| {
+                        Ok(Figure {
+                            paper,
+                            id,
+                            number: r.get(0)?,
+                            caption: r.get(1)?,
+                            cached: r.get(2)?,
+                            path: r.get(3)?,
+                            digest: r.get(4)?,
+                            version: r.get(5)?,
+                            source: r.get(6)?,
+                            title: r.get(7)?,
+                            is_native: true,
+                            owner: r.get(8)?,
+                            revision: r.get(9)?,
+                            epoch: r.get(10)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(db_sql_error)?
+                .ok_or_else(|| SasooError::NotFound("Native figure is unavailable".into()));
+        }
+        conn.query_row(
+            "SELECT f.figure_num,f.caption,f.detailed_explanation,f.file_path,f.resolver_version,
+             v.version,v.source_sha256,p.title,s.owner_id,s.settings_revision,coalesce(e.paper_epoch,0),f.extraction_engine
              FROM figures f JOIN papers p ON p.id=f.paper_id
-             JOIN pdf_candidate_current c ON c.paper_id=p.id
-             JOIN pdf_candidate_versions v ON v.paper_id=c.paper_id AND v.version=c.version
+             LEFT JOIN pdf_candidate_current c ON c.paper_id=p.id
+             LEFT JOIN pdf_candidate_versions v ON v.paper_id=c.paper_id AND v.version=c.version
              JOIN runtime_server_state s ON s.singleton=1 AND s.quiescing=0
              LEFT JOIN runtime_paper_epochs e ON e.paper_id=p.id
-             WHERE f.paper_id=?1 AND f.id=?2 AND f.extraction_engine='xberg-embedded-image'
+             WHERE f.paper_id=?1 AND f.id=?2
              AND NOT EXISTS (SELECT 1 FROM runtime_tombstones WHERE paper_id=p.id)",
-            params![paper,id],|r|Ok(Figure{paper,id,number:r.get(0)?,caption:r.get(1)?,cached:r.get(2)?,path:r.get(3)?,digest:r.get(4)?,version:r.get(5)?,source:r.get(6)?,title:r.get(7)?,owner:r.get(8)?,revision:r.get(9)?,epoch:r.get(10)?}))
-            .optional().map_err(db_sql_error)?.ok_or_else(||SasooError::NotFound("Native figure is unavailable".into()))
+            params![paper, id],
+            |r| {
+                let version: Option<String> = r.get(5)?;
+                let source: Option<String> = r.get(6)?;
+                let engine: Option<String> = r.get(11)?;
+                let is_native = engine.as_deref() == Some("xberg-embedded-image") && version.is_some();
+                Ok(Figure {
+                    paper,
+                    id,
+                    number: r.get(0)?,
+                    caption: r.get(1)?,
+                    cached: r.get(2)?,
+                    path: r.get(3)?,
+                    digest: r.get(4)?,
+                    version: version.unwrap_or_default(),
+                    source: source.unwrap_or_default(),
+                    title: r.get(7)?,
+                    is_native,
+                    owner: r.get(8)?,
+                    revision: r.get(9)?,
+                    epoch: r.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(db_sql_error)?
+        .ok_or_else(|| SasooError::NotFound("Figure is unavailable".into()))
     }
 
     impl Figure {
-        pub(crate) fn claim(&self, db: &Db) -> Result<String> {
+        pub(crate) fn claim(
+            &self,
+            db: &Db,
+            production: bool,
+            asset_sha256: Option<String>,
+        ) -> Result<String> {
             let f = self.clone();
-            db.blocking_call(move|conn|{
-                let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
-                if lookup(&tx,f.paper,f.id)?!=f {return Err(SasooError::FenceLost("Figure changed before dispatch".into()));}
-                let blocked:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM runtime_operations
-                    WHERE paper_id=?1 AND kind='FigureInteractive' AND state IN ('active','recovery_unknown')
-                    AND json_extract(expected_versions_json,'$.figure_id')=?2)",params![f.paper,f.id],|r|r.get(0)).map_err(db_sql_error)?;
-                if blocked {return Err(SasooError::OutcomeUnknown("Previous figure request needs reconciliation".into()));}
-                let id=Uuid::new_v4().to_string();
-                let identity=json!({"figure_id":f.id,"asset_sha256":f.digest,"version":f.version,"owner":f.owner,"settings_revision":f.revision});
-                tx.execute("INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,source_sha256,expected_versions_json,state,created_at_ms)
-                VALUES(?1,?2,?3,'FigureInteractive',?4,?5,'active',?6)",params![id,f.paper,f.epoch,f.source,identity.to_string(),now()?]).map_err(db_sql_error)?;
+            db.blocking_call(move |conn| {
+                let tx = conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(db_sql_error)?;
+                if lookup_for(&tx, f.paper, f.id, production)? != f {
+                    return Err(SasooError::FenceLost("Figure changed before dispatch".into()));
+                }
+                let blocked: bool = tx
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM runtime_operations
+                        WHERE paper_id=?1 AND kind='FigureInteractive' AND state IN ('active','recovery_unknown')
+                        AND json_extract(expected_versions_json,'$.figure_id')=?2)",
+                        params![f.paper, f.id],
+                        |r| r.get(0),
+                    )
+                    .map_err(db_sql_error)?;
+                if blocked {
+                    return Err(SasooError::OutcomeUnknown(
+                        "Previous figure request needs reconciliation".into(),
+                    ));
+                }
+                let id = Uuid::new_v4().to_string();
+                let identity = json!({
+                    "figure_id": f.id,
+                    "asset_sha256": f.digest.as_deref().or(asset_sha256.as_deref()),
+                    "version": f.version,
+                    "owner": f.owner,
+                    "settings_revision": f.revision
+                });
+                let source_col = (!f.source.is_empty()).then_some(f.source.as_str());
+                tx.execute(
+                    "INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,source_sha256,expected_versions_json,state,created_at_ms)
+                    VALUES(?1,?2,?3,'FigureInteractive',?4,?5,'active',?6)",
+                    params![id, f.paper, f.epoch, source_col, identity.to_string(), now()?],
+                )
+                .map_err(db_sql_error)?;
                 tx.commit().map_err(db_sql_error)?;
                 Ok(id)
             })
@@ -677,23 +775,48 @@ pub(crate) mod interactive_figure {
             state: &'static str,
             explanation: Option<String>,
             cancel: tokio_util::sync::CancellationToken,
+            production: bool,
         ) -> Result<()> {
-            db.call(move|conn|{
-                let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
-                let cancelled=cancel.is_cancelled();
-                let state=if cancelled && state!="recovery_unknown" {"cancelled"} else {state};
-                if tx.execute("UPDATE runtime_operations SET state=?1,cancel_requested=?2 WHERE operation_id=?3
-                    AND kind='FigureInteractive' AND state='active' AND paper_id=?4",params![state,cancelled,operation,self.paper]).map_err(db_sql_error)?!=1 {
+            db.call(move |conn| {
+                let tx = conn
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(db_sql_error)?;
+                let cancelled = cancel.is_cancelled();
+                let state = if cancelled && state != "recovery_unknown" {
+                    "cancelled"
+                } else {
+                    state
+                };
+                if tx
+                    .execute(
+                        "UPDATE runtime_operations SET state=?1,cancel_requested=?2 WHERE operation_id=?3
+                        AND kind='FigureInteractive' AND state='active' AND paper_id=?4",
+                        params![state, cancelled, operation, self.paper],
+                    )
+                    .map_err(db_sql_error)?
+                    != 1
+                {
                     return Err(SasooError::FenceLost("Figure job is no longer active".into()));
                 }
-                if !cancelled && let Some(text)=explanation {
-                    if lookup(&tx,self.paper,self.id)?!=self {return Err(SasooError::FenceLost("Figure changed while explaining".into()));}
-                    tx.execute("UPDATE figures SET detailed_explanation=?1 WHERE paper_id=?2 AND id=?3",params![text,self.paper,self.id]).map_err(db_sql_error)?;
+                if !cancelled && let Some(text) = explanation {
+                    if lookup_for(&tx, self.paper, self.id, production)? != self {
+                        return Err(SasooError::FenceLost(
+                            "Figure changed while explaining".into(),
+                        ));
+                    }
+                    tx.execute(
+                        "UPDATE figures SET detailed_explanation=?1 WHERE paper_id=?2 AND id=?3",
+                        params![text, self.paper, self.id],
+                    )
+                    .map_err(db_sql_error)?;
                 }
                 tx.commit().map_err(db_sql_error)?;
-                if cancelled{return Err(SasooError::Conflict("그림 설명을 취소했어.".into()));}
+                if cancelled {
+                    return Err(SasooError::Conflict("그림 설명을 취소했어.".into()));
+                }
                 Ok(())
-            }).await
+            })
+            .await
         }
     }
 

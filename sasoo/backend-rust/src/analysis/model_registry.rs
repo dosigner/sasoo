@@ -127,6 +127,38 @@ impl ModelSettings {
     }
 }
 
+/// Resolve effective model settings using credential availability so settings,
+/// analysis, chat, and interactive features agree on the active provider.
+pub fn resolve_effective_model_settings(
+    rows: &BTreeMap<String, String>,
+    credentials: &crate::storage::credentials::CredentialManager,
+) -> Result<ModelSettings> {
+    use crate::storage::credentials::SecretState;
+    use secrecy::ExposeSecret;
+
+    let mut settings = ModelSettings::from_stored_rows(rows)?;
+    let has_key = |provider: ProviderId| {
+        matches!(
+            credentials.read_secret_state(provider),
+            Ok(SecretState::Readable(secret)) if !secret.expose_secret().trim().is_empty()
+        )
+    };
+    let has_openai = has_key(ProviderId::OpenAi);
+    let has_gemini = has_key(ProviderId::Gemini);
+    let stored = match settings.ai_provider {
+        ProviderId::OpenAi => "openai",
+        ProviderId::Gemini => "gemini",
+    };
+    if let Some(active) =
+        crate::http::settings::effective_provider(Some(stored), has_openai, has_gemini)
+    {
+        let resolved = parse_provider(active)?;
+        settings.ai_provider = resolved;
+        settings.image_provider = resolved;
+    }
+    Ok(settings)
+}
+
 fn parse_provider(raw: &str) -> Result<ProviderId> {
     match raw {
         "openai" => Ok(ProviderId::OpenAi),
@@ -256,4 +288,70 @@ pub fn apply_role_registry(
     input.models = models;
     input.efforts = efforts;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::credentials::{
+        CredentialManager, CredentialRepository, EncryptedSecretUpdate, KeyStore, KeyStoreFailure,
+        SecretRecord,
+    };
+    use crate::types::KeyEpoch;
+    use secrecy::SecretString;
+    use std::sync::Arc;
+
+    struct NoKeys;
+    impl KeyStore for NoKeys {
+        fn get_key(&self) -> std::result::Result<Option<SecretString>, KeyStoreFailure> {
+            Ok(None)
+        }
+        fn set_key(&self, _key: &SecretString) -> std::result::Result<(), KeyStoreFailure> {
+            Err(KeyStoreFailure::Unavailable)
+        }
+    }
+
+    struct StaticRepo(std::collections::HashMap<ProviderId, String>);
+    impl CredentialRepository for StaticRepo {
+        fn authorize_write(&self) -> Result<()> {
+            Ok(())
+        }
+        fn read(&self, provider: ProviderId) -> Result<SecretRecord> {
+            Ok(SecretRecord {
+                stored: self.0.get(&provider).cloned(),
+                epoch: KeyEpoch(1),
+            })
+        }
+        fn commit_batch(
+            &self,
+            _secrets: Vec<EncryptedSecretUpdate>,
+            _settings: BTreeMap<String, String>,
+        ) -> Result<Vec<(ProviderId, KeyEpoch)>> {
+            Err(SasooError::Forbidden("read-only".into()))
+        }
+    }
+
+    #[test]
+    fn resolve_effective_model_settings_falls_back_to_available_provider_key() {
+        let rows = BTreeMap::from([("ai_provider".into(), "openai".into())]);
+        let creds = CredentialManager::new(
+            Arc::new(NoKeys),
+            Arc::new(StaticRepo(std::collections::HashMap::from([(
+                ProviderId::Gemini,
+                "gemini-plain-key".into(),
+            )]))),
+            None,
+        );
+        let resolved = resolve_effective_model_settings(&rows, &creds).unwrap();
+        assert_eq!(resolved.ai_provider, ProviderId::Gemini);
+        assert_eq!(resolved.image_provider, ProviderId::Gemini);
+
+        let no_creds = CredentialManager::new(
+            Arc::new(NoKeys),
+            Arc::new(StaticRepo(std::collections::HashMap::new())),
+            None,
+        );
+        let unchanged = resolve_effective_model_settings(&rows, &no_creds).unwrap();
+        assert_eq!(unchanged.ai_provider, ProviderId::OpenAi);
+    }
 }

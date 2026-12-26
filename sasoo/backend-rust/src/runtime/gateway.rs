@@ -575,8 +575,9 @@ impl ProviderGateway for LedgerGateway {
             let key = self.keys.get(&spec.provider).ok_or_else(|| {
                 SasooError::CredentialUnavailable("Provider credential is unavailable".into())
             })?;
+            let allow_production_retry = live_budget.as_ref().is_some_and(|b| b.production);
             let retry_delays = RETRY_DELAYS_SECS.map(Some).into_iter().chain([None]);
-            for delay in retry_delays.skip(if spec.single_attempt {
+            for delay in retry_delays.skip(if spec.single_attempt && !allow_production_retry {
                 RETRY_DELAYS_SECS.len()
             } else {
                 0
@@ -702,7 +703,16 @@ impl ProviderGateway for LedgerGateway {
                         "Analysis cancellation was requested".into(),
                     ));
                 }
-                let retry = is_retryable(&outcome);
+                // Never retry 408/504 or unknown outcomes in production (they settle as remote_unknown).
+                let retry = if allow_production_retry {
+                    outcome.terminal == RequestOutcome::Failed
+                        && matches!(
+                            crate::providers::types::http_status(&outcome),
+                            Some(429 | 500 | 502 | 503 | 529)
+                        )
+                } else {
+                    is_retryable(&outcome)
+                };
                 let Some(delay) = delay.filter(|_| retry) else {
                     return Ok((id, outcome));
                 };

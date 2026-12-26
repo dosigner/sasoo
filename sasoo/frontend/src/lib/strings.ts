@@ -710,6 +710,8 @@ export const S = {
     expertExplanation: '전문가 상세 설명',
     explanationFailed: '설명을 만들지 못했어요',
     retry: '다시 시도',
+    unconfirmedCharge: '이전 요청의 비용이 이미 청구됐을 수 있어요. 계속하면 예약 금액 전액을 비용에 반영하고 새로 요청해요.',
+    settleAndRetry: '비용 반영 후 다시 설명',
     explanationLoading: 'AI가 그림을 분석하고 있어요...',
     clickForExplanation: '그림을 누르면 AI 전문가가 자세히 설명해요.',
     prevFigure: '이전 그림',

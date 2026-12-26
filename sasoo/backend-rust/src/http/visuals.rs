@@ -173,9 +173,13 @@ fn item_response(item: &mut Value) {
 }
 
 pub(crate) fn plan(reader: &LibraryReader, paper: PaperId) -> Result<Value> {
+    let mut legacy = false;
     let mut plan = match snapshot(reader, paper)? {
         Some(s) => s.plan,
-        None => reader.analysis(paper, "visualizations")?,
+        None => {
+            legacy = true;
+            reader.analysis(paper, "visualizations")?
+        }
     };
     if let Some(fields) = plan.as_object_mut() {
         // Native executions use run_token and have no numeric analysis_results row.
@@ -183,6 +187,12 @@ pub(crate) fn plan(reader: &LibraryReader, paper: PaperId) -> Result<Value> {
         fields.entry("run_token").or_insert(Value::Null);
         fields.entry("planned_at").or_insert(Value::Null);
         fields.entry("model_used").or_insert_with(|| json!(""));
+        if legacy {
+            fields.insert("can_edit_html".into(), json!(false));
+            fields.insert("can_regenerate".into(), json!(false));
+            fields.insert("can_generate_image".into(), json!(false));
+            fields.insert("image_model".into(), Value::Null);
+        }
         if let Some(items) = fields.get_mut("items").and_then(Value::as_array_mut) {
             items.iter_mut().for_each(item_response);
         }

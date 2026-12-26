@@ -6,7 +6,7 @@ import { S } from '@/lib/strings';
 import { assetExtension, downloadBlob, safeAssetFilename } from '@/lib/download';
 import { resolveArtifactPlaceholder } from '@/lib/artifactState';
 import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
-import { cancelFigureExplanation, generateFigureExplanation } from '@/lib/api';
+import { cancelFigureExplanation, generateFigureExplanation, reconcileFigureExplanation } from '@/lib/api';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { AppIcon } from '@/components/icons';
 import { Badge, CopyButton, Tooltip } from '@/components/ui';
@@ -247,6 +247,9 @@ function Lightbox({
   const [explanations, setExplanations] = useState<Record<number, CachedExplanation>>({});
   const [loadingId, setLoadingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The server refuses to explain this figure again until the user accepts a possible second charge.
+  const [unconfirmedId, setUnconfirmedId] = useState<number | null>(null);
+  const [reconciling, setReconciling] = useState(false);
   const [partial, setPartial] = useState<{ figureId: number; text: string } | null>(null);
   const [retryCount, setRetryCount] = useState(0);
   const [scrolled, setScrolled] = useState(false);
@@ -326,6 +329,7 @@ function Lightbox({
       .catch((err) => {
         if (cancelled) return;
         setError(err.message || S.figures.explanationFailed);
+        setUnconfirmedId(err.needsReconciliation ? figureId : null);
         setLoadingId(null);
       });
 
@@ -356,6 +360,24 @@ function Lightbox({
   const cached = explanations[figureId];
   const isLoading = loadingId === figureId;
   const streamedText = partial?.figureId === figureId ? partial.text : '';
+  const unconfirmed = unconfirmedId === figureId;
+
+  const retry = async () => {
+    if (unconfirmed) {
+      setReconciling(true);
+      try {
+        await reconcileFigureExplanation(paperId, figureId);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : S.figures.explanationFailed);
+        return;
+      } finally {
+        setReconciling(false);
+      }
+      setUnconfirmedId(null);
+    }
+    setPartial(null);
+    setRetryCount((count) => count + 1);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
@@ -493,15 +515,13 @@ function Lightbox({
                     <Markdown>{streamedText}</Markdown>
                   </div>
                 )}
+                {unconfirmed && <p className="text-xs text-fg-secondary mb-3">{S.figures.unconfirmedCharge}</p>}
                 <button
-                  onClick={() => {
-                    setPartial(null);
-                    setRetryCount((count) => count + 1);
-                  }}
+                  onClick={() => void retry()}
+                  disabled={reconciling}
                   className="btn-secondary text-xs"
-                  aria-label={S.figures.retry}
                 >
-                  {S.figures.retry}
+                  {unconfirmed ? S.figures.settleAndRetry : S.figures.retry}
                 </button>
               </div>
             ) : cached || streamedText ? (

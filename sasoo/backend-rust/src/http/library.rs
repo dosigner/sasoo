@@ -609,7 +609,11 @@ impl LibraryReader {
             }
             if matches!(resource, "recipe" | "synthesis" | "visualizations") {
                 let response = runtime.results(id)?;
-                if resource == "visualizations" {
+                let is_legacy_only = response["status"]["validation_state"] == "legacy_unverified"
+                    && response["status"]["execution_id"].is_null();
+                if resource == "visualizations" && is_legacy_only {
+                    // Fall through to the legacy read-only `analysis_results` visualization reader.
+                } else if resource == "visualizations" {
                     let mut plan = response["current_results"]["visualization"].clone();
                     let original = &response["status"]["visualization_execution_id"];
                     if (response["status"]["analysis_core_status"] == "completed"
@@ -643,26 +647,27 @@ impl LibraryReader {
                         other => other,
                     };
                     return Ok(json!({"paper_id":id.0,"total_count":0,"items":[],"status":status}));
+                } else {
+                    let mut current = response["current_results"][resource].clone();
+                    if current.is_null() || current["skipped"] == true {
+                        return Err(SasooError::NotFound(
+                            "No result for the current execution".into(),
+                        ));
+                    }
+                    let phase = response["status"]["phases"]
+                        .as_array()
+                        .and_then(|phases| phases.iter().find(|p| p["phase"] == resource));
+                    if resource == "recipe" {
+                        return Ok(
+                            json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":reproduction::check(self,id,&response["status"]["execution_id"],&current),"model_used":phase.map(|p| &p["model_used"]),"created_at":phase.map(|p| &p["completed_at"])}),
+                        );
+                    }
+                    current["paper_id"] = json!(id.0);
+                    current["model_used"] = Value::Null;
+                    current["cost_usd"] = Value::Null;
+                    current["created_at"] = Value::Null;
+                    return Ok(current);
                 }
-                let mut current = response["current_results"][resource].clone();
-                if current.is_null() || current["skipped"] == true {
-                    return Err(SasooError::NotFound(
-                        "No result for the current execution".into(),
-                    ));
-                }
-                let phase = response["status"]["phases"]
-                    .as_array()
-                    .and_then(|phases| phases.iter().find(|p| p["phase"] == resource));
-                if resource == "recipe" {
-                    return Ok(
-                        json!({"paper_id":id.0,"recipe":current,"evidence":crate::analysis::recipe::evidence_anchors(&current),"reproduction_check":reproduction::check(self,id,&response["status"]["execution_id"],&current),"model_used":phase.map(|p| &p["model_used"]),"created_at":phase.map(|p| &p["completed_at"])}),
-                    );
-                }
-                current["paper_id"] = json!(id.0);
-                current["model_used"] = Value::Null;
-                current["cost_usd"] = Value::Null;
-                current["created_at"] = Value::Null;
-                return Ok(current);
             }
         }
         if resource == "discussion" {

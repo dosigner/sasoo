@@ -147,6 +147,151 @@ pub(crate) fn ensure_idle(conn: &rusqlite::Connection) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn ensure_idle_for_production(conn: &rusqlite::Connection) -> Result<()> {
+    let analyzing: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM papers WHERE status = 'analyzing'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if analyzing > 0 {
+        return Err(SasooError::Conflict(
+            "진행 중인 논문이 남아 있어 업그레이드를 완료할 수 없습니다.".into(),
+        ));
+    }
+    let has_runs: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runs {
+        let active: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM analysis_runs WHERE status NOT IN ('completed','error','cancelled','partial')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(db_sql_error)?;
+        if active > 0 {
+            return Err(SasooError::Conflict(
+                "대기 또는 실행 중인 분석이 남아 있어 업그레이드를 완료할 수 없습니다.".into(),
+            ));
+        }
+    }
+    let has_runtime: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_executions')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runtime {
+        let executions: i64 = conn
+            .query_row("SELECT COUNT(*) FROM runtime_executions", [], |row| {
+                row.get(0)
+            })
+            .map_err(db_sql_error)?;
+        if executions > 0 {
+            return Err(SasooError::Conflict(
+                "기존 실행 이력이 있어 자동 초기 전환을 중단했습니다.".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Normalize active runs that Python left behind to `cancelled` when production
+/// Rust boots (after `before-rust-*` backup is verified). This covers the first
+/// upgrade and every return from a Python rollback.
+/// Fails closed if any recorded legacy Python worker PID is still alive.
+/// Leaves `partial` rows and runs owned by a Rust execution untouched.
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) fn settle_legacy_active_for_production_upgrade(
+    tx: &rusqlite::Transaction<'_>,
+) -> Result<usize> {
+    let has_runtime: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='runtime_server_state')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    // Rust stores an execution with each active run. A run without one belongs to Python.
+    let python_owned = |paper: &str| {
+        if has_runtime {
+            format!(
+                " AND NOT EXISTS(SELECT 1 FROM runtime_executions e WHERE e.paper_id={paper}
+                    AND e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit'))"
+            )
+        } else {
+            String::new()
+        }
+    };
+    let active_runs = format!(
+        "status NOT IN ('completed','error','cancelled','partial','failed'){}",
+        python_owned("analysis_runs.paper_id")
+    );
+    let mut updated = 0usize;
+    let has_runs: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_runs')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_runs {
+        let mut stmt = tx
+            .prepare(&format!(
+                "SELECT pid,CAST(strftime('%s',heartbeat_at) AS INTEGER)*1000 FROM analysis_runs
+                 WHERE {active_runs} AND pid IS NOT NULL"
+            ))
+            .map_err(db_sql_error)?;
+        let pids: Vec<(i64, Option<i64>)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(db_sql_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(db_sql_error)?;
+        drop(stmt);
+        for (pid, heartbeat_ms) in pids {
+            if pid > 0
+                && let Ok(pid_u32) = u32::try_from(pid)
+                && crate::runtime::recovery::process_may_be_alive(pid_u32)?
+                && !crate::runtime::recovery::pid_reused_after(pid_u32, heartbeat_ms)
+            {
+                return Err(SasooError::Conflict(
+                    "이전 Python 분석 프로세스가 아직 실행 중입니다. 기존 Sasoo 앱을 완전히 종료한 뒤 다시 실행해 주세요.".into(),
+                ));
+            }
+        }
+        updated += tx
+            .execute(
+                &format!(
+                    "UPDATE analysis_runs
+                     SET status='cancelled',
+                         pid=NULL,
+                         error_message=COALESCE(error_message,'업그레이드 중 중단되어 취소되었습니다. 필요하면 다시 분석해 주세요.'),
+                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE {active_runs}"
+                ),
+                [],
+            )
+            .map_err(db_sql_error)?;
+    }
+    updated += tx
+        .execute(
+            &format!(
+                "UPDATE papers SET status='cancelled' WHERE status='analyzing'{}",
+                python_owned("papers.id")
+            ),
+            [],
+        )
+        .map_err(db_sql_error)?;
+    Ok(updated)
+}
+
 fn paper_not_found(id: PaperId) -> SasooError {
     SasooError::NotFound(format!("Paper {} not found.", id.0))
 }
@@ -938,11 +1083,30 @@ fn stage_delete(
         ensure_mutable(&tx, owner, id)?;
     }
     let dir = reader.paper_dir(&row)?;
-    let library = reader.root.join("library");
-    if library.canonicalize()? != library
-        || dir.parent() != Some(library.as_path())
-        || row["folder_name"].as_str().unwrap_or("").contains('/')
-    {
+    let folder_name = row["folder_name"].as_str().unwrap_or("");
+    let library = if reader.production {
+        let mut matched = None;
+        for candidate in &reader.assets.search_roots {
+            if let Ok(meta) = fs::symlink_metadata(candidate)
+                && !meta.file_type().is_symlink()
+                && meta.is_dir()
+                && let Ok(canon) = candidate.canonicalize()
+                && canon == *candidate
+                && dir.parent() == Some(canon.as_path())
+            {
+                matched = Some(canon);
+                break;
+            }
+        }
+        matched.ok_or_else(|| SasooError::Forbidden("Unsafe paper folder.".into()))?
+    } else {
+        let library = reader.root.join("library");
+        if library.canonicalize()? != library || dir.parent() != Some(library.as_path()) {
+            return Err(SasooError::Forbidden("Unsafe paper folder.".into()));
+        }
+        library
+    };
+    if folder_name.contains('/') || folder_name.contains('\\') {
         return Err(SasooError::Forbidden("Unsafe paper folder.".into()));
     }
     let intent = uuid::Uuid::new_v4().to_string();

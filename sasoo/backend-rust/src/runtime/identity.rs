@@ -13,6 +13,8 @@ pub(crate) struct WorkerIdentity {
     pub owner_id: String,
     pub pid: u32,
     pub instance_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process_started_at_ms: Option<i64>,
 }
 
 pub(crate) async fn register_worker(

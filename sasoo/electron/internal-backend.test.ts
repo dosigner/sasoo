@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
 import {
   candidateEnabled,
+  handlePublicStartupFailure,
   readNextBackend,
   saveNextBackend,
   internalBackend,
@@ -148,4 +149,32 @@ describe('public stage 2 backend switch', () => {
     fs.writeFileSync(path.join(root, 'sasoo.db'), '');
     await expect(prepareProductionPythonRollback(binary, root)).rejects.toThrow('Python 복귀');
   });
+
+  it.runIf(process.platform !== 'win32')('shows why the Python switch was refused', async () => {
+    const root = profileDir();
+    const binary = path.join(root, 'refuse');
+    fs.writeFileSync(binary, '#!/bin/sh\necho "보관함 폴더를 찾을 수 없습니다" >&2\nexit 1\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(root, 'sasoo.db'), '');
+    await expect(prepareProductionPythonRollback(binary, root)).rejects.toThrow('보관함 폴더를 찾을 수 없습니다');
+  });
+
+  it.each([['rust', 'python'], ['python', 'rust']] as const)(
+    'switches from a failed %s server to %s only when the user asks',
+    (failed, target) => {
+      const profile = profileDir();
+      saveNextBackend(profile, failed);
+      const actions = { relaunch: vi.fn(), exit: vi.fn(), quit: vi.fn() };
+
+      expect(handlePublicStartupFailure(1, profile, target, actions)).toBe('closed');
+      expect(readNextBackend(profile)).toBe(failed);
+      expect(actions.relaunch).not.toHaveBeenCalled();
+      expect(actions.quit).toHaveBeenCalledOnce();
+
+      expect(handlePublicStartupFailure(0, profile, target, actions)).toBe('switched');
+      expect(readNextBackend(profile)).toBe(target);
+      expect(actions.relaunch).toHaveBeenCalledOnce();
+      expect(actions.exit).toHaveBeenCalledWith(0);
+      expect(actions.quit).toHaveBeenCalledOnce();
+    },
+  );
 });

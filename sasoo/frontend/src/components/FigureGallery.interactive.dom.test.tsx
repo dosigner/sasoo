@@ -6,7 +6,7 @@ import FigureGallery from './FigureGallery';
 import type { Figure } from '@/lib/api';
 
 const api = vi.hoisted(() => ({
-  generateFigureExplanation: vi.fn(), cancelFigureExplanation: vi.fn(), getLibraryAssetUrl: () => '/figure.png',
+  generateFigureExplanation: vi.fn(), cancelFigureExplanation: vi.fn(), reconcileFigureExplanation: vi.fn(), getLibraryAssetUrl: () => '/figure.png',
 }));
 vi.mock('@/lib/api', () => api);
 vi.mock('@/components/Markdown', () => ({ Markdown: ({ children }: { children: string }) => <p>{children}</p> }));
@@ -58,6 +58,24 @@ it('preserves partial text after a confirmed interruption, then allows retry', a
   await act(async () => container.querySelector<HTMLButtonElement>('.figure-explanation-panel button')!.click());
   expect(container.textContent).toContain('완료된 설명');
   expect(container.textContent).not.toContain('첫 문장');
+  expect(api.generateFigureExplanation).toHaveBeenCalledTimes(2);
+});
+
+it('explains an unconfirmed figure again only after the user accepts the charge', async () => {
+  const locked = Object.assign(new Error('사용량을 확인할 수 없어.'), { needsReconciliation: true });
+  api.generateFigureExplanation.mockRejectedValueOnce(locked).mockResolvedValueOnce({ explanation: '새 설명', model_used: 'test' });
+  api.reconcileFigureExplanation.mockRejectedValueOnce(new Error('정산 실패')).mockResolvedValueOnce(undefined);
+  await open(true);
+  expect(container.textContent).toContain('이미 청구됐을 수 있어요');
+  expect(api.reconcileFigureExplanation).not.toHaveBeenCalled();
+  const click = async () => act(async () => [...container.querySelectorAll('button')]
+    .find((button) => button.textContent === '비용 반영 후 다시 설명')!.click());
+  await click();
+  expect(container.textContent).toContain('정산 실패');
+  expect(api.generateFigureExplanation).toHaveBeenCalledTimes(1);
+  await click();
+  expect(api.reconcileFigureExplanation).toHaveBeenLastCalledWith('7', 3);
+  expect(container.textContent).toContain('새 설명');
   expect(api.generateFigureExplanation).toHaveBeenCalledTimes(2);
 });
 

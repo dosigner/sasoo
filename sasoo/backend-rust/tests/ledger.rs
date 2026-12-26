@@ -1661,4 +1661,78 @@ mod gateway_tests {
             Err(SasooError::BudgetBlocked(_))
         ));
     }
+
+    #[tokio::test]
+    async fn production_monthly_budget_blocks_live_admission_at_ceiling() {
+        let f = fixture();
+        let (gw, _) = gateway(&f, vec![]);
+        f.db.blocking_call(|c| {
+            c.execute(
+                "INSERT INTO settings(key, value) VALUES('monthly_budget_usd', '1.00')",
+                [],
+            )
+            .map_err(sasoo_backend::storage::db::db_sql_error)?;
+            c.execute(
+                "INSERT INTO analysis_results(paper_id, phase, result, model_used, cost_usd, created_at)
+                 VALUES(1, 'screening', '{}', 'gpt-6-luna', 1.00, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                [],
+            )
+            .map_err(sasoo_backend::storage::db::db_sql_error)?;
+            Ok(())
+        })
+        .unwrap();
+        let mut prod = helium_budget(4, "5.00");
+        prod.production = true;
+        let res = f.ledger.prepare_admit_live(
+            &gw.scope,
+            &gw.owner_id,
+            gw.worker_instance_id,
+            helium_request(24_000),
+            &prod,
+            [5; 32],
+        );
+        match res {
+            Err(SasooError::BudgetBlocked(m)) => {
+                assert!(m.contains("월간 예산 한도"), "got {m}");
+            }
+            Err(other) => panic!("expected BudgetBlocked, got {other:?}"),
+            Ok(_) => panic!("expected BudgetBlocked"),
+        }
+    }
+
+    #[tokio::test]
+    async fn production_gateway_retries_429_and_503_but_never_408_504_or_401() {
+        for retry_status in [429u16, 503u16] {
+            let f = fixture();
+            let (mut gw, transport) = gateway(&f, vec![Some(retry_status), Some(400)]);
+            gw.keys
+                .insert(ProviderId::Gemini, SecretString::from("synthetic"));
+            let mut prod = helium_budget(4, "5.00");
+            prod.production = true;
+            gw.live_budget = Some(prod);
+            let (_, outcome) = gw.call(helium_request(24_000)).await.unwrap();
+            assert_eq!(outcome.terminal, RequestOutcome::Failed);
+            assert_eq!(
+                transport.calls.load(Ordering::SeqCst),
+                2,
+                "expected retry on HTTP {retry_status}"
+            );
+        }
+        for no_retry_status in [408u16, 504u16, 401u16] {
+            let f = fixture();
+            let (mut gw, transport) = gateway(&f, vec![Some(no_retry_status), Some(400)]);
+            gw.keys
+                .insert(ProviderId::Gemini, SecretString::from("synthetic"));
+            let mut prod = helium_budget(4, "5.00");
+            prod.production = true;
+            gw.live_budget = Some(prod);
+            let (_, outcome) = gw.call(helium_request(24_000)).await.unwrap();
+            assert_eq!(outcome.terminal, RequestOutcome::Failed);
+            assert_eq!(
+                transport.calls.load(Ordering::SeqCst),
+                1,
+                "must NOT retry HTTP {no_retry_status}"
+            );
+        }
+    }
 }

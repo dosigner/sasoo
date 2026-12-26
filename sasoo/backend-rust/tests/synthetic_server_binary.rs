@@ -1,6 +1,5 @@
 use std::{
     fs,
-    net::TcpListener,
     path::Path,
     process::{Child, Command, Stdio},
     time::Duration,
@@ -18,6 +17,8 @@ use serde_json::Value;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+#[path = "support/free_port.rs"]
+mod free_port;
 #[path = "support/full_fixture.rs"]
 mod full_fixture;
 use full_fixture::synthetic as synthetic_replay;
@@ -147,9 +148,7 @@ fn isolated_backend_command() -> Command {
 }
 
 fn spawn_server(root: &Path) -> (Server, String) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = free_port::free_port();
     let server = Server(
         isolated_backend_command()
             .env("SASOO_RUST_ISOLATED_ROOT", root)
@@ -1871,23 +1870,20 @@ async fn binary_shutdown_electron_pipe_eof_closes_development_server() {
     )
     .unwrap();
     fs::write(root.join(".sasoo-rust-development"), "isolated-replay-v1\n").unwrap();
-    let addr = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let port = free_port::free_port();
     let mut server = Server(
         isolated_backend_command()
             .env("SASOO_RUST_ISOLATED_ROOT", &root)
             .env("SASOO_RUST_DEV_RUNTIME", "1")
             .env("SASOO_ELECTRON_PARENT", "1")
             .env("SASOO_API_TOKEN", "synthetic-token")
-            .args(["--host", "127.0.0.1", "--port", &addr.port().to_string()])
+            .args(["--host", "127.0.0.1", "--port", &port.to_string()])
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
-    let base = format!("http://{addr}");
+    let base = format!("http://127.0.0.1:{port}");
     ready(&mut server, &reqwest::Client::new(), &base).await;
     drop(server.0.stdin.take());
     expect_closed(&mut server, &base).await;
