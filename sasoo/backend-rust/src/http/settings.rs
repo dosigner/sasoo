@@ -555,6 +555,20 @@ mod development {
         patch: SettingsPatch,
     }
 
+    fn clean_path_string(path: &Path) -> String {
+        let raw = path.to_string_lossy().into_owned();
+        #[cfg(windows)]
+        {
+            if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+                return format!(r"\\{rest}");
+            }
+            if let Some(rest) = raw.strip_prefix(r"\\?\") {
+                return rest.to_owned();
+            }
+        }
+        raw
+    }
+
     fn settings_with_mode(
         db: &Db,
         root: &Path,
@@ -563,7 +577,7 @@ mod development {
         update: Option<Update>,
         keys: Arc<dyn KeyStore>,
     ) -> Result<Value> {
-        let library = library_root.to_string_lossy().into_owned();
+        let library = clean_path_string(library_root);
         let mut snapshot = Arc::new(Snapshot::load(db)?);
         if let Some(request) = update {
             if request
@@ -608,7 +622,7 @@ mod development {
                             "Library path must be a non-symlink directory.".into(),
                         ));
                     }
-                    Ok(parsed.canonicalize()?.to_string_lossy().into_owned())
+                    Ok(clean_path_string(&parsed.canonicalize()?))
                 } else {
                     if raw != library {
                         return Err(SasooError::InvalidInput(
@@ -640,9 +654,28 @@ mod development {
             snapshot = Arc::new(Snapshot::load(db)?);
         }
         let manager = CredentialManager::new(keys, snapshot.clone(), Some(root));
-        let dto = settings_from_rows(&snapshot.rows, &library, describe_secrets(&manager)?)?;
+        let configured_library = if production {
+            let platform = crate::storage::paths::host_platform();
+            let home = std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .map(std::path::PathBuf::from);
+            home.and_then(|home| {
+                snapshot
+                    .rows
+                    .get(platform.setting_key())
+                    .or_else(|| snapshot.rows.get("library_path"))
+                    .and_then(|raw| crate::storage::paths::usable_library_path(raw, &home, platform))
+                    .map(|p| clean_path_string(&p))
+            })
+            .unwrap_or_else(|| library.clone())
+        } else {
+            library.clone()
+        };
+        let dto = settings_from_rows(&snapshot.rows, &configured_library, describe_secrets(&manager)?)?;
         let mut response = serde_json::to_value(dto)
             .map_err(|_| SasooError::Internal("Cannot encode settings.".into()))?;
+        response["active_library_path"] = json!(library);
+        response["library_restart_required"] = json!(configured_library != library);
         let overrides = snapshot
             .rows
             .get("agent_overrides")

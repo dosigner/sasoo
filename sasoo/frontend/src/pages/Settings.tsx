@@ -70,6 +70,7 @@ export default function Settings() {
   const [overrides, setOverrides] = useState<AgentOverrides>({});
   const [conflict, setConflict] = useState(false);
   const nativeSettings = baselineSettings.settings_revision !== undefined;
+  const libraryPathLocked = baselineSettings.backend_mode === 'rust-development';
   const [libraryPath, setLibraryPath] = useState('');
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? 'light');
   const [autoAnalyze, setAutoAnalyze] = useState(false);
@@ -630,7 +631,7 @@ export default function Settings() {
           <SettingRow full label={S.settings.libraryPath} labelFor="settings-library-path">
             <div className="flex flex-wrap gap-2">
               <input
-                readOnly={nativeSettings}
+                readOnly={libraryPathLocked}
                 id="settings-library-path"
                 type="text"
                 value={libraryPath}
@@ -640,7 +641,7 @@ export default function Settings() {
               />
               <button
                 type="button"
-                disabled={nativeSettings}
+                disabled={libraryPathLocked}
                 onClick={handleBrowseDirectory}
                 className="btn-ghost px-3 shrink-0"
                 title={S.settings.browseFolder}
@@ -662,8 +663,13 @@ export default function Settings() {
                 {saving ? S.settings.saving : S.settings.save}
               </button>
             </div>
+            {baselineSettings.library_restart_required && (
+              <p className="text-xs text-warning-fg bg-warning/10 border border-warning/20 rounded-control px-2.5 py-1.5 mt-2">
+                보관함 경로 변경을 저장했어요. 앱을 다시 시작하면 적용돼요 (현재: {baselineSettings.active_library_path || '기본 경로'} → 저장됨: {baselineSettings.library_path}).
+              </p>
+            )}
             <p className="text-2xs text-fg-muted mt-1">
-              {nativeSettings ? '개발 모드에서는 격리된 보관함 경로를 사용해요.' : S.settings.libraryPathHelp}
+              {libraryPathLocked ? '개발 모드에서는 격리된 보관함 경로를 사용해요.' : S.settings.libraryPathHelp}
             </p>
           </SettingRow>
         </SettingSection>

@@ -471,3 +471,52 @@ it('still surfaces the exact error message for a failed phase or incomplete core
   await act(async () => { await observed?.refresh(); });
   expect(observed?.error).toBe('핵심 요약 산출물이 없습니다.');
 });
+
+it('loads legacy Python visualizations read-only before any Rust execution', async () => {
+  const legacyStatus: AnalysisStatus = {
+    ...status('pending'),
+    validation_state: 'legacy_unverified',
+    execution_id: undefined,
+  };
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.endsWith('/status')) {
+      return { ok: true, status: 200, json: async () => legacyStatus };
+    }
+    if (url.endsWith('/results')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          paper_id: 1,
+          status: legacyStatus,
+          current_results: {
+            visualization: { total_count: 1, items: [{ id: 1, tool: 'mermaid', title: 'legacy diagram' }] },
+          },
+        }),
+      };
+    }
+    if (url.endsWith('/visualizations')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          paper_id: 1,
+          total_count: 1,
+          items: [{ id: 1, tool: 'mermaid', title: 'legacy diagram', mermaid_code: 'graph TD; A-->B;' }],
+          model_used: 'legacy',
+          planned_at: null,
+          can_edit_html: false,
+          can_regenerate: false,
+          can_generate_image: false,
+        }),
+      };
+    }
+    throw new Error(`Unexpected API: ${url}`);
+  }));
+  let observed: ReturnType<typeof useAnalysis> | undefined;
+  function Probe() { observed = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(observed?.visualizations?.items[0].title).toBe('legacy diagram');
+  expect(observed?.visualizations?.can_edit_html).toBe(false);
+});

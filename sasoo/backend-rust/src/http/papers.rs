@@ -1065,11 +1065,30 @@ fn stage_delete(
         ensure_mutable(&tx, owner, id)?;
     }
     let dir = reader.paper_dir(&row)?;
-    let library = reader.root.join("library");
-    if library.canonicalize()? != library
-        || dir.parent() != Some(library.as_path())
-        || row["folder_name"].as_str().unwrap_or("").contains('/')
-    {
+    let folder_name = row["folder_name"].as_str().unwrap_or("");
+    let library = if reader.production {
+        let mut matched = None;
+        for candidate in &reader.assets.search_roots {
+            if let Ok(meta) = fs::symlink_metadata(candidate)
+                && !meta.file_type().is_symlink()
+                && meta.is_dir()
+                && let Ok(canon) = candidate.canonicalize()
+                && canon == *candidate
+                && dir.parent() == Some(canon.as_path())
+            {
+                matched = Some(canon);
+                break;
+            }
+        }
+        matched.ok_or_else(|| SasooError::Forbidden("Unsafe paper folder.".into()))?
+    } else {
+        let library = reader.root.join("library");
+        if library.canonicalize()? != library || dir.parent() != Some(library.as_path()) {
+            return Err(SasooError::Forbidden("Unsafe paper folder.".into()));
+        }
+        library
+    };
+    if folder_name.contains('/') || folder_name.contains('\\') {
         return Err(SasooError::Forbidden("Unsafe paper folder.".into()));
     }
     let intent = uuid::Uuid::new_v4().to_string();

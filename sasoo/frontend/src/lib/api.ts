@@ -488,6 +488,8 @@ export interface Settings {
   image_provider: 'openai' | 'gemini';
   image_quality: 'low' | 'medium' | 'high';
   library_path: string;
+  active_library_path?: string;
+  library_restart_required?: boolean;
   theme: 'dark' | 'light';
   default_domain: string;
   auto_analyze: boolean;

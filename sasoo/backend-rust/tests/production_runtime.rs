@@ -667,3 +667,173 @@ async fn production_upgrades_legacy_v130_queued_running_and_partial_dbs_safely()
         "unexpected stderr: {stderr}"
     );
 }
+
+#[tokio::test]
+async fn production_serves_legacy_visualizations_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("library/legacy_viz")).unwrap();
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    conn.execute(
+        "INSERT INTO papers(id, title, folder_name, status, domain) VALUES(1, 'Legacy Viz Paper', 'legacy_viz', 'completed', 'optics')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO analysis_results(paper_id, phase, result, model_used, cost_usd)
+         VALUES(1, 'visualization', '{\"total_count\":1,\"items\":[{\"id\":1,\"tool\":\"mermaid\",\"title\":\"Saved Flow\",\"mermaid_code\":\"graph TD; A-->B;\"}]}', 'gpt-6-luna', 0.01)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+
+    let res = http
+        .get(format!("{base}/api/analysis/1/visualizations"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let body: Value = res.json().await.unwrap();
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(body["items"][0]["title"], "Saved Flow");
+    assert_eq!(body["can_edit_html"], false);
+    assert_eq!(body["can_regenerate"], false);
+    assert_eq!(body["can_generate_image"], false);
+
+    shutdown(server, &http, &base).await;
+}
+
+#[tokio::test]
+async fn production_preserves_pending_library_path_supports_custom_delete_and_rejects_missing_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let custom_lib = tempfile::tempdir().unwrap();
+    let custom_path = custom_lib.path().canonicalize().unwrap();
+    let next_lib = tempfile::tempdir().unwrap();
+    let next_path = next_lib.path().canonicalize().unwrap();
+
+    // Pre-configure custom_lib before boot so production runs on it.
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    let key = if cfg!(target_os = "macos") {
+        "library_path_darwin"
+    } else if cfg!(target_os = "windows") {
+        "library_path_win32"
+    } else {
+        "library_path_linux"
+    };
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES(?1, ?2)",
+        rusqlite::params![key, custom_path.to_string_lossy().as_ref()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+
+    // P1-3a: upload and delete inside custom library must return 204 (not 403).
+    let paper_id = upload_synthetic_pdf(&http, &base).await;
+    let del = http
+        .delete(format!("{base}/api/papers/{paper_id}"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(del.status(), StatusCode::NO_CONTENT);
+
+    // P1-2: update library_path, then save theme while echoing the saved path — must keep next_path.
+    let settings: Value = http
+        .get(format!("{base}/api/settings"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let updated: Value = http
+        .put(format!("{base}/api/settings"))
+        .bearer_auth(API_TOKEN)
+        .json(&json!({
+            "settings_revision": settings["settings_revision"],
+            "library_path": next_path.to_string_lossy(),
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(updated["library_path"], next_path.to_string_lossy().as_ref());
+    assert_eq!(updated["active_library_path"], custom_path.to_string_lossy().as_ref());
+    assert_eq!(updated["library_restart_required"], true);
+
+    let after_theme: Value = http
+        .put(format!("{base}/api/settings"))
+        .bearer_auth(API_TOKEN)
+        .json(&json!({
+            "settings_revision": updated["settings_revision"],
+            "library_path": updated["library_path"],
+            "theme": "dark",
+        }))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(after_theme["library_path"], next_path.to_string_lossy().as_ref());
+    assert_eq!(after_theme["library_restart_required"], true);
+
+    shutdown(server, &http, &base).await;
+
+    // P1-3b: missing configured custom library must fail explicitly (no silent fallback).
+    let missing_dir = dir.path().join("definitely-missing-library");
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+        rusqlite::params![key, missing_dir.to_string_lossy().as_ref()],
+    )
+    .unwrap();
+    drop(conn);
+
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
+    cmd.env_clear()
+        .env("HOME", dir.path())
+        .env("SASOO_ENV", "production")
+        .env("SASOO_RUST_PRODUCTION", "1")
+        .env("SASOO_APP_DATA_ROOT", dir.path())
+        .env("SASOO_API_TOKEN", API_TOKEN)
+        .env("SASOO_SHUTDOWN_TOKEN", STOP_TOKEN)
+        .args(["--host", "127.0.0.1", "--port", &port.to_string()])
+        .stdout(Stdio::null());
+    #[cfg(windows)]
+    {
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        cmd.env("TEMP", dir.path()).env("TMP", dir.path());
+    }
+    let output = cmd.output().unwrap();
+    assert!(!output.status.success(), "Missing custom library must fail closed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("설정된 보관함 폴더를 찾을 수 없습니다"),
+        "unexpected stderr: {stderr}"
+    );
+}
