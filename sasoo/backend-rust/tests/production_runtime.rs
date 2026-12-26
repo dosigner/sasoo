@@ -1,5 +1,8 @@
 #![cfg(feature = "pdf-xberg-native")]
 
+#[path = "support/free_port.rs"]
+mod free_port;
+
 use reqwest::StatusCode;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -27,11 +30,7 @@ impl Drop for Server {
 }
 
 async fn start_production(root: &Path, http: &reqwest::Client) -> (Server, String) {
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port::free_port();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
     cmd.env_clear()
         .env("HOME", root)
@@ -706,11 +705,7 @@ async fn production_upgrades_legacy_v130_queued_running_and_partial_dbs_safely()
     .unwrap();
     drop(conn);
 
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port::free_port();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
     cmd.env_clear()
         .env("HOME", dir.path())
@@ -877,11 +872,7 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
     .unwrap();
     drop(conn);
 
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = free_port::free_port();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
     cmd.env_clear()
         .env("HOME", dir.path())
