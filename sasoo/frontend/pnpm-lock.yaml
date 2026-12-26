@@ -6,7 +6,7 @@ settings:
 
 overrides:
   '@babel/core@<=7.29.0': 7.29.21
-  brace-expansion@<1.1.21: 1.1.22
+  brace-expansion@<1.1.21: 5.1.6
   brace-expansion@>=4.0.0 <5.0.12: 5.0.12
   js-yaml@>=4.0.0 <4.3.1: 4.3.3
   lodash-es: 4.18.1
