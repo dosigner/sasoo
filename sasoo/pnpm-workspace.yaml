@@ -15,7 +15,7 @@ overrides:
   # tar@^7.0.0 과 범위가 겹친다. 대상이 다르면 pnpm 11 재해석이 낮은 버전을 고른다.
   'tar@<7.5.21': '8.2.1'
   'tmp@<0.2.7': '0.2.7'
-  'source-map-js@>=1.0.0 <1.2.2': '1.2.2'
+  'source-map-js@>=1.0.0 <1.2.2': '1.3.0'
   'http-cache-semantics@<=4.2.0': '4.3.0'
   # global-agent 4 removes roarr and its unpatched sprintf-js dependency.
   'global-agent@^3.0.0': '4.1.11'
