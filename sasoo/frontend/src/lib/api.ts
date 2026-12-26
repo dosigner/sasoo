@@ -870,6 +870,11 @@ export async function cancelFigureExplanation(paperId: string, figureId: number)
   return result.cancel_requested;
 }
 
+/** Charge the full reservation of a figure request whose outcome is unknown and unlock the figure. */
+export async function reconcileFigureExplanation(paperId: string, figureId: number): Promise<void> {
+  await request(`/analysis/${paperId}/figures/${figureId}/explain/reconcile`, { method: 'POST' });
+}
+
 const figureExplanationRequests = new Map<string, {
   promise: Promise<FigureExplanationResponse>;
   text: string;
@@ -901,7 +906,7 @@ export async function generateFigureExplanation(
           text += event.content ?? '';
           for (const listener of listeners) listener(text);
         } else if (event.type === 'error') {
-          throw new ChatStreamError(event.message || SseFigureFailure);
+          throw new ChatStreamError(event.message || SseFigureFailure, event.needs_reconciliation === true);
         } else if (event.type === 'done') {
           result = event.result;
           if (!result || result.figure_id !== figureId || result.paper_id !== Number(paperId)
@@ -1129,7 +1134,7 @@ export interface ChatOptions {
 
 /** Raised when the backend reports a failure through the SSE `error` event. */
 export class ChatStreamError extends Error {
-  constructor(message: string) {
+  constructor(message: string, public needsReconciliation = false) {
     super(message);
     this.name = 'ChatStreamError';
   }
@@ -1139,6 +1144,7 @@ interface StreamEvent {
   type?: string;
   content?: string;
   message?: string;
+  needs_reconciliation?: boolean;
   tokens_in?: number;
   tokens_out?: number;
   cost_usd?: number;
