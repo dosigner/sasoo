@@ -131,6 +131,18 @@ function verifyZip(zipPath) {
     if (appCandidates.length !== 1) {
       fail(`Expected exactly one .app in ${zipPath}, found ${appCandidates.length}`);
     }
+    const appPath = appCandidates[0];
+    for (const rel of [
+      path.join('Contents', 'Resources', 'backend-rust', 'sasoo-backend'),
+      path.join('Contents', 'Resources', 'backend', 'sasoo-backend', 'sasoo-backend'),
+    ]) {
+      const target = path.join(appPath, rel);
+      if (!fs.existsSync(target) || fs.statSync(target).size === 0) {
+        fail(`Missing or empty bundled backend binary: ${rel}`);
+      }
+      fs.accessSync(target, fs.constants.X_OK);
+    }
+    log('Verified bundled Rust and Python rollback binaries inside .app.');
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

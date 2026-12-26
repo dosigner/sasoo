@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { isolatedEnvironment } from './internal-backend';
+import { isolatedEnvironment, productionRustEnvironment } from './internal-backend';
 
 type BackendProcessLaunchConfig = {
   readonly backendPath: string;
@@ -10,6 +10,7 @@ type BackendProcessLaunchConfig = {
   readonly pythonPath: string;
   readonly backendMode?: 'python' | 'rust' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
   readonly internalMode?: boolean;
+  readonly productionRust?: boolean;
   readonly rustRoot?: string;
   readonly rustBinary?: string;
 };
@@ -63,6 +64,22 @@ export function launchBackendProcess(
   config: BackendProcessLaunchConfig,
   credentials: BackendProcessCredentials,
 ): ChildProcess {
+  if (config.productionRust === true && config.backendMode === 'rust') {
+    if (config.isDev || config.internalMode || !config.rustBinary) {
+      throw new Error('Production Rust launch requires a packaged non-internal Rust binary');
+    }
+    return spawn(config.rustBinary, ['--host', '127.0.0.1', '--port', String(config.port)], {
+      cwd: path.dirname(config.rustBinary),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      env: {
+        ...productionRustEnvironment(process.env),
+        SASOO_ELECTRON_PARENT: '1',
+        SASOO_API_TOKEN: credentials.apiToken,
+        SASOO_SHUTDOWN_TOKEN: credentials.shutdownToken,
+      },
+    });
+  }
   if (config.internalMode && (!config.rustRoot || !config.rustBinary ||
       (config.backendMode !== 'rust' && config.backendMode !== 'python'))) {
     throw new Error('Internal launch requires an isolated root, binary and backend choice');
@@ -112,6 +129,9 @@ export function launchBackendProcess(
   } : process.env;
   if (config.internalMode && !config.isDev && !bundledBackend) {
     throw new Error('Internal Python bundle is missing');
+  }
+  if (config.productionRust === true && config.backendMode === 'python' && !bundledBackend) {
+    throw new Error('Bundled Python fallback backend is missing');
   }
 
   if (bundledBackend && !config.isDev) {

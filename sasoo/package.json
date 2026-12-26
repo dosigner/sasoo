@@ -1,6 +1,7 @@
 {
   "name": "sasoo",
-  "version": "1.3.0",
+  "version": "1.4.0",
+  "sasooRustPublicDefault": true,
   "description": "Sasoo - AI-powered academic paper analysis tool",
   "private": true,
   "main": "dist-electron/main.js",
@@ -16,12 +17,13 @@
     "build:internal": "pnpm build:backend && pnpm build:frontend && pnpm build:electron && node scripts/stage-internal-rust.js && electron-builder --config scripts/electron-builder-internal.js --dir --publish never",
     "build:electron": "tsc -p electron/tsconfig.json",
     "build:backend": "node scripts/build-backend.js",
+    "build:rust:release": "node scripts/stage-release-rust.js",
     "build": "pnpm build:frontend && pnpm build:electron && electron-builder",
     "clean:win": "node scripts/prepare-win-build.js",
-    "build:win": "pnpm clean:win && pnpm build:backend && pnpm build:frontend && pnpm build:electron && electron-builder --win --publish never",
+    "build:win": "pnpm clean:win && pnpm build:backend && pnpm build:rust:release && pnpm build:frontend && pnpm build:electron && electron-builder --win --publish never",
     "build:win:release": "pnpm build:win && pnpm verify:win-artifact",
     "clean:mac": "node scripts/prepare-mac-build.js",
-    "build:mac": "pnpm clean:mac && pnpm build:backend && pnpm build:frontend && pnpm build:electron && electron-builder --mac --publish never",
+    "build:mac": "pnpm clean:mac && pnpm build:backend && pnpm build:rust:release && pnpm build:frontend && pnpm build:electron && electron-builder --mac --publish never",
     "build:mac:release": "pnpm build:mac && pnpm verify:mac-artifact",
     "build:linux": "pnpm build:backend && pnpm build:frontend && pnpm build:electron && electron-builder --linux",
     "verify:mac-artifact": "node scripts/verify-mac-artifacts.js",
@@ -71,6 +73,14 @@
         "to": "backend/sasoo-backend",
         "filter": [
           "**/*"
+        ]
+      },
+      {
+        "from": "backend-rust/target/release-stage",
+        "to": "backend-rust",
+        "filter": [
+          "sasoo-backend",
+          "sasoo-backend.exe"
         ]
       }
     ],

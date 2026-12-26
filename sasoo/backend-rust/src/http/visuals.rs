@@ -117,9 +117,23 @@ fn snapshot(reader: &LibraryReader, paper: PaperId) -> Result<Option<Snapshot>> 
     plan["planned_at"] = Value::Null;
     let writable = settled && reader.db.access() == DbAccess::ServerOwner;
     plan["can_edit_html"] = json!(writable);
-    plan["can_regenerate"] =
-        json!(writable && interactive::enabled(&reader.root, paper.0, "visualization"));
-    let model = interactive::approved_model(&reader.root, paper.0, "image");
+    plan["can_regenerate"] = json!(
+        writable
+            && interactive::enabled_for(
+                &reader.db,
+                &reader.root,
+                reader.production,
+                paper.0,
+                "visualization"
+            )
+    );
+    let model = interactive::approved_model_for(
+        &reader.db,
+        &reader.root,
+        reader.production,
+        paper.0,
+        "image",
+    );
     plan["can_generate_image"] = json!(writable && model.is_some());
     plan["image_model"] = json!(model);
     Ok(Some(Snapshot {
@@ -336,7 +350,13 @@ fn image_item(reply: &Value, paper: PaperId, id: i64, input: &Value) -> Result<V
 fn replay_repair(reader: &LibraryReader, s: &Snapshot, input: &Value) -> Result<Option<Value>> {
     use crate::runtime::synthetic_server::{child_dir, read_file};
     if !input["error_message"].is_string()
-        || interactive::enabled(&reader.root, s.paper.0, "visualization")
+        || interactive::enabled_for(
+            &reader.db,
+            &reader.root,
+            reader.production,
+            s.paper.0,
+            "visualization",
+        )
     {
         return Ok(None);
     }
@@ -411,10 +431,17 @@ async fn generate(
         Some("paperbanana") => {
             let mut request =
                 InteractiveRequest::new(s.paper.0, "image", image_prompt(&s.source, input)?);
-            request.model = interactive::approved_model(&reader.root, s.paper.0, "image");
-            let reply = interactive::call(
+            request.model = interactive::approved_model_for(
                 &reader.db,
                 &reader.root,
+                reader.production,
+                s.paper.0,
+                "image",
+            );
+            let reply = interactive::call_for(
+                &reader.db,
+                &reader.root,
+                reader.production,
                 request,
                 CancellationToken::new(),
                 None,
@@ -437,9 +464,10 @@ async fn generate(
             let reply = match replay_repair(reader, s, input)? {
                 Some(saved) => saved,
                 None => {
-                    interactive::call(
+                    interactive::call_for(
                         &reader.db,
                         &reader.root,
+                        reader.production,
                         request,
                         CancellationToken::new(),
                         None,

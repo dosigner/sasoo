@@ -547,6 +547,7 @@ mod gateway_tests {
     fn budget(max_requests: u32, max_usd: &str) -> LiveBudget {
         LiveBudget {
             one_shot_epoch: None,
+            production: false,
             policy_version: "a".repeat(64),
             config_sha256: [7; 32],
             source_sha256: [7; 32],
@@ -1147,6 +1148,7 @@ mod gateway_tests {
     fn helium_budget(max_requests: u32, max_usd: &str) -> LiveBudget {
         LiveBudget {
             one_shot_epoch: None,
+            production: false,
             policy_version: "b".repeat(64),
             config_sha256: [7; 32],
             source_sha256: [7; 32],
@@ -1569,5 +1571,94 @@ mod gateway_tests {
                 Err(SasooError::BudgetBlocked(_))
             ));
         }
+    }
+
+    #[tokio::test]
+    async fn production_interactive_permits_do_not_block_analysis_but_live_analysis_does() {
+        for permit_state in ["reserved", "remote_unknown"] {
+            let f = fixture();
+            let (gw, _) = gateway(&f, vec![]);
+            f.db.blocking_call({
+                let state = permit_state.to_owned();
+                move |c| {
+                    c.execute(
+                        "INSERT INTO runtime_permits(request_id,class,policy_version,state,created_at_ms) VALUES('interactive-1','interactive','p1',?1,1)",
+                        [state],
+                    )
+                    .map_err(sasoo_backend::storage::db::db_sql_error)?;
+                    Ok(())
+                }
+            })
+            .unwrap();
+
+            let mut non_prod = helium_budget(4, "5.00");
+            non_prod.production = false;
+            assert!(matches!(
+                f.ledger.prepare_admit_live(
+                    &gw.scope,
+                    &gw.owner_id,
+                    gw.worker_instance_id,
+                    helium_request(24_000),
+                    &non_prod,
+                    [1; 32],
+                ),
+                Err(SasooError::BudgetBlocked(_))
+            ));
+
+            let mut prod = helium_budget(4, "5.00");
+            prod.production = true;
+            assert!(
+                f.ledger
+                    .prepare_admit_live(
+                        &gw.scope,
+                        &gw.owner_id,
+                        gw.worker_instance_id,
+                        helium_request(24_000),
+                        &prod,
+                        [2; 32],
+                    )
+                    .is_ok(),
+                "production analysis must not be blocked by interactive permit in {permit_state}"
+            );
+
+            // A live_validation permit in reserved/remote_unknown must still block production analysis.
+            assert!(matches!(
+                f.ledger.prepare_admit_live(
+                    &gw.scope,
+                    &gw.owner_id,
+                    gw.worker_instance_id,
+                    helium_request(24_000),
+                    &prod,
+                    [3; 32],
+                ),
+                Err(SasooError::BudgetBlocked(_))
+            ));
+        }
+
+        // Also explicitly verify remote_unknown live_validation blocks production analysis.
+        let f = fixture();
+        let (gw, _) = gateway(&f, vec![]);
+        f.db.blocking_call(|c| {
+            c.execute(
+                "INSERT INTO runtime_permits(request_id,class,policy_version,state,created_at_ms) VALUES('live-1','live_validation','p1','remote_unknown',1)",
+                [],
+            )
+            .map_err(sasoo_backend::storage::db::db_sql_error)?;
+            Ok(())
+        })
+        .unwrap();
+        let mut prod = helium_budget(4, "5.00");
+        prod.production = true;
+        assert!(matches!(
+            f.ledger.prepare_admit_live(
+                &gw.scope,
+                &gw.owner_id,
+                gw.worker_instance_id,
+                helium_request(24_000),
+                &prod,
+                [4; 32],
+            ),
+            Err(SasooError::BudgetBlocked(_))
+        ));
     }
 }

@@ -16,6 +16,7 @@ use std::path::Path;
 use uuid::Uuid;
 
 pub(super) const APPROVAL: &str = "development_analysis_approval";
+pub(super) const PRODUCTION_POLICY: &str = "production_runtime_policy";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -174,4 +175,119 @@ pub(super) fn verify_approval(
         return Err(invalid());
     }
     check_roles(frozen, manifest.provider)
+}
+
+pub(super) fn prepare_production(
+    db: &crate::storage::db::Db,
+    root: &Path,
+    paper: PaperId,
+    path: &Path,
+    receipt: &VersionReceipt,
+    document: &DocumentArtifact,
+) -> Result<Fixture> {
+    use crate::{
+        analysis::model_registry::{CORE_ANALYSIS_ROLES, ModelSettings, apply_role_registry},
+        storage::{
+            credentials::{CredentialManager, OsKeyStore},
+            settings::read_settings,
+        },
+        types::SecretRef,
+    };
+    use std::{collections::BTreeMap, sync::Arc};
+
+    let rows = read_settings(db)?;
+    let model_settings = ModelSettings::from_stored_rows(&rows)?;
+    let provider = model_settings.ai_provider;
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    if credentials.read_secret(provider)?.is_none() {
+        return Err(SasooError::CredentialUnavailable(
+            "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
+                .into(),
+        ));
+    }
+    let epoch = credentials.epoch(provider)?;
+
+    let text = full_text(&page_text(document));
+    if text.trim().is_empty() {
+        return Err(SasooError::InvalidInput(
+            "Live analysis requires extracted text".into(),
+        ));
+    }
+    let pdf = read_bounded(path, 50_000_000)?;
+    if Sha256::digest(&pdf).as_slice() != document.source_sha256 {
+        return Err(invalid());
+    }
+    let serialized = serde_json::to_vec(document).map_err(|_| invalid())?;
+
+    let mut input = ConfigInput {
+        schema_version: 1,
+        provider_roles: BTreeMap::new(),
+        models: BTreeMap::new(),
+        efforts: BTreeMap::new(),
+        prompt_schema_hashes: BTreeMap::new(),
+        raw_agent_hash: None,
+        frozen_agent_catalog: crate::analysis::agents::catalog(root)?
+            .into_values()
+            .map(|entry| entry.frozen)
+            .collect(),
+        agent_selection_policy_version: crate::analysis::agents::DEVELOPMENT_POLICY.into(),
+        profile: crate::analysis::agents::reader_settings(db)?,
+        focus: serde_json::json!({}),
+        pdf_identity: crate::analysis::config::PdfIdentity {
+            source_sha256: document.source_sha256,
+            engine: document.engine.name.clone(),
+            engine_revision: document.engine.revision.clone().ok_or_else(invalid)?,
+            options_hash: document.extraction_options_sha256.ok_or_else(invalid)?,
+        },
+        limits: BTreeMap::from([("single_attempt".into(), 1)]),
+        cache_version: "production-v1".into(),
+        secret_refs: vec![SecretRef { provider, epoch }],
+    };
+    apply_role_registry(&mut input, &CORE_ANALYSIS_ROLES, &model_settings)?;
+    super::development::apply_paper_analysis_options(db, paper, &mut input)?;
+    let policy_digest: [u8; 32] = Sha256::digest(PRODUCTION_POLICY.as_bytes()).into();
+    input
+        .prompt_schema_hashes
+        .insert(PRODUCTION_POLICY.into(), policy_digest);
+
+    let model = input.models.get("visual").ok_or_else(invalid)?.clone();
+    let (context, max_out, input_price, output_price, max_usd) =
+        super::validation_input::model_budget_spec(provider, &model)?;
+    let max_output_tokens = 32_000.min(max_out);
+    let max_requests = 30;
+    let (uploads, polls) = match provider {
+        ProviderId::OpenAi => (0, 0),
+        ProviderId::Gemini => (2, 12),
+    };
+    let config = resolve_config(&input)?;
+    let manifest = serde_json::json!({
+        "approval_ref": Uuid::new_v4(),
+        "source_sha256": receipt.source_sha256,
+        "text_sha256": format!("{:x}", Sha256::digest(text.as_bytes())),
+        "document_sha256": format!("{:x}", Sha256::digest(&serialized)),
+        "config_sha256": super::validation_input::hex(&config.sha256()),
+        "provider": provider,
+        "model": model,
+        "max_requests": max_requests,
+        "max_input_tokens": context,
+        "max_output_tokens": max_output_tokens,
+        "input_usd_per_million": input_price,
+        "output_usd_per_million": output_price,
+        "max_usd": max_usd,
+        "max_upload_requests": uploads,
+        "max_poll_requests": polls
+    });
+    Ok(Fixture {
+        config,
+        extraction_version: receipt.version.clone(),
+        files: vec![
+            (
+                "manifest.json".into(),
+                serde_json::to_vec(&manifest).map_err(|_| invalid())?,
+            ),
+            ("source.pdf".into(), pdf),
+            ("document.json".into(), serialized),
+            ("full_text.txt".into(), text.into_bytes()),
+        ],
+    })
 }

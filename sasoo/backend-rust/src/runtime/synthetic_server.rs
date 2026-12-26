@@ -276,7 +276,8 @@ fn reconcile_child_exit(db: &Db, lease: &crate::runtime::supervisor::Lease) -> R
     })
 }
 
-fn materialize(root: &Path, fixture: &Fixture, execution: Uuid) -> Result<()> {
+fn materialize(root: &Path, fixture: &Fixture, execution: Uuid, production: bool) -> Result<()> {
+    let _ = production;
     let base = if fixture.live_manifest().is_some() {
         child_dir(root, "validation", true)?
     } else {
@@ -299,7 +300,7 @@ fn materialize(root: &Path, fixture: &Fixture, execution: Uuid) -> Result<()> {
         file.sync_all()?;
     }
     #[cfg(feature = "pdf-xberg-native")]
-    if fixture.live_manifest().is_some() {
+    if !production && fixture.live_manifest().is_some() {
         let approvals = child_dir(root, "live-analysis", false)?;
         let snapshot = fixture.config.snapshot();
         let name = format!(
@@ -390,6 +391,26 @@ pub(super) fn open_queue(
     shutdown: watch::Receiver<bool>,
     preserve_status: bool,
 ) -> Result<Arc<AnalysisService>> {
+    open_queue_with_mode(
+        root,
+        db,
+        executable,
+        fixtures,
+        shutdown,
+        preserve_status,
+        false,
+    )
+}
+
+pub(super) fn open_queue_with_mode(
+    root: PathBuf,
+    db: Db,
+    executable: PathBuf,
+    fixtures: FixtureSource,
+    shutdown: watch::Receiver<bool>,
+    preserve_status: bool,
+    production: bool,
+) -> Result<Arc<AnalysisService>> {
     let spool = child_dir(&root, "replay-spool", true)?;
     let recovery = recover_owner(&db, &spool)?;
     if recovery.replayed_outcomes != 0 || recovery.recovered_runs != 0 {
@@ -418,7 +439,7 @@ pub(super) fn open_queue(
     });
     let signal = notify.clone();
     let (done_tx, done_rx) = watch::channel(false);
-    let service = AnalysisService::new(db.clone(), reader, prepare)?;
+    let service = AnalysisService::new_with_mode(db.clone(), reader, prepare, production)?;
     let service = if preserve_status {
         service.with_synthetic_accept()
     } else {
@@ -444,7 +465,7 @@ pub(super) fn open_queue(
         result
     });
     tokio::spawn(async move {
-        let result = supervise(db, root, executable, fixtures, notify, stopping).await;
+        let result = supervise(db, root, executable, fixtures, notify, stopping, production).await;
         match (result, fence.await) {
             (Ok(observed), Ok(Ok(revoked))) => {
                 match shutdown_receipt(&receipt_db, revoked, observed).await {
@@ -468,6 +489,7 @@ async fn supervise(
     fixtures: FixtureSource,
     notify: Arc<Notify>,
     mut shutdown: watch::Receiver<bool>,
+    production: bool,
 ) -> Result<Option<Uuid>> {
     let policy = QueuePolicy {
         max_active: 1,
@@ -517,7 +539,7 @@ async fn supervise(
                         return Err(SasooError::Conflict("Prepared extraction or configuration changed".into()));
                     }
                     // Serialize creation with deletion on the owner connection.
-                    materialize(&root, &fixture, execution)?;
+                    materialize(&root, &fixture, execution, production)?;
                     Ok(Some(fixture.live_manifest()))
                 })
             });
@@ -537,6 +559,9 @@ async fn supervise(
                 }
             };
             let spawned = match manifest {
+                Some(hash) if production => {
+                    super::supervisor::spawn_production_claim(&db, &lease, &executable, hash).await
+                }
                 Some(hash) => {
                     super::supervisor::spawn_validation_claim(&db, &lease, &executable, hash).await
                 }
@@ -752,7 +777,7 @@ mod approval_tests {
             assert!(!prompt.contains(excluded));
         }
         let execution = Uuid::new_v4();
-        materialize(&root, &fixture, execution).unwrap();
+        materialize(&root, &fixture, execution, false).unwrap();
         let run = root.join("validation").join(execution.to_string());
         let manifest = fs::read(run.join("manifest.json")).unwrap();
         assert_eq!(
@@ -769,7 +794,7 @@ mod approval_tests {
         );
         fs::write(run.join("approval.json"), "{}").unwrap();
         assert!(live_analysis::verify_approval(&run, fixture.config.snapshot(), &parsed).is_err());
-        assert!(materialize(&root, &fixture, Uuid::new_v4()).is_err());
+        assert!(materialize(&root, &fixture, Uuid::new_v4(), false).is_err());
         assert_eq!(validation_input::hex(&hash), receipt.source_sha256);
     }
 

@@ -174,6 +174,19 @@ for (const exePath of exeFiles) {
   log(`Verified installer ${path.basename(exePath)} (${Math.round(stat.size / 1024 / 1024)} MB).`);
 }
 
+const resourcesDir = path.join(DIST_DIR, 'win-unpacked', 'resources');
+for (const rel of [
+  path.join('backend-rust', 'sasoo-backend.exe'),
+  path.join('backend', 'sasoo-backend', 'sasoo-backend.exe'),
+]) {
+  const binaryPath = path.join(resourcesDir, rel);
+  if (!fs.existsSync(binaryPath) || fs.statSync(binaryPath).size === 0) {
+    fail(`Missing or empty bundled backend binary: ${binaryPath}`);
+  }
+  verifyPortableExecutable(binaryPath);
+}
+log('Verified bundled Rust and Python rollback binaries in win-unpacked/resources.');
+
 log(
   ALLOW_UNSIGNED
     ? 'Windows artifacts passed installer and update manifest checks (UNSIGNED: Authenticode skipped).'

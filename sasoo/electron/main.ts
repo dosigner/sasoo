@@ -6,7 +6,19 @@ import * as crypto from 'crypto';
 import * as os from 'os';
 import { registerGracefulBackendQuit } from './app-quit-handler';
 import { installStdioEpipeGuard } from './stdio-epipe-guard';
-import { candidateEnabled, readNextBackend, saveNextBackend, internalBackend, internalRoot, preparePythonRollback, rustRecovery } from './internal-backend';
+import {
+  candidateEnabled,
+  readNextBackend,
+  saveNextBackend,
+  internalBackend,
+  internalRoot,
+  preparePythonRollback,
+  prepareProductionPythonRollback,
+  publicRustEnabled,
+  publicRustRecovery,
+  resolvePublicBackend,
+  rustRecovery,
+} from './internal-backend';
 import { developmentBackend, developmentRoot } from './development-backend';
 import { PythonManager } from './python-manager';
 import {
@@ -29,33 +41,42 @@ const metadata = isDev ? {} : JSON.parse(
 );
 const internalBuild = metadata.sasooInternal === true;
 const candidate = candidateEnabled(metadata);
+const publicStage2 = !isDev && publicRustEnabled(metadata);
+let publicMode: 'rust' | 'python' | undefined;
 let internalMode: 'rust' | 'python' | undefined;
 let internalData: string | undefined;
 let selectionError: string | undefined;
 let requestedBackend: string | undefined;
 let devRoot: string | undefined;
 try {
-  requestedBackend = developmentBackend(process.env, isDev);
-  if (requestedBackend === 'rust') {
-    devRoot = developmentRoot(app.getPath('appData'), process.env.SASOO_RUST_ISOLATED_ROOT);
+  if (publicStage2) {
+    publicMode = resolvePublicBackend(process.env, app.getPath('userData'));
   } else {
-    internalMode = internalBackend(process.env, isDev, internalBuild);
-  }
-  if (internalMode) {
-    internalData = internalRoot(process.env.SASOO_RUST_ISOLATED_ROOT);
-  }
-  const profileRoot = devRoot ?? internalData;
-  if (profileRoot) {
-    const profile = path.join(profileRoot, '.electron-profile');
-    fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
-    app.setPath('userData', profile);
-    if (candidate && process.env.SASOO_BACKEND === undefined) {
-      internalMode = readNextBackend(profile);
+    requestedBackend = developmentBackend(process.env, isDev);
+    if (requestedBackend === 'rust') {
+      devRoot = developmentRoot(app.getPath('appData'), process.env.SASOO_RUST_ISOLATED_ROOT);
+    } else {
+      internalMode = internalBackend(process.env, isDev, internalBuild);
+    }
+    if (internalMode) {
+      internalData = internalRoot(process.env.SASOO_RUST_ISOLATED_ROOT);
+    }
+    const profileRoot = devRoot ?? internalData;
+    if (profileRoot) {
+      const profile = path.join(profileRoot, '.electron-profile');
+      fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+      app.setPath('userData', profile);
+      if (candidate && process.env.SASOO_BACKEND === undefined) {
+        internalMode = readNextBackend(profile);
+      }
     }
   }
 } catch (error) {
   selectionError = error instanceof Error && !('code' in error)
-    ? error.message : 'SASOO_RUST_ISOLATED_ROOT 경로와 두 개발용 표시 파일을 확인해 주세요.';
+    ? error.message
+    : publicStage2
+      ? '분석 서버 설정을 확인할 수 없어요.'
+      : 'SASOO_RUST_ISOLATED_ROOT 경로와 두 개발용 표시 파일을 확인해 주세요.';
   app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'sasoo-invalid-selection-')));
 }
 const savedResultsDev = requestedBackend === 'rust-validation-results';
@@ -240,7 +261,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('backend:preference', (event, ...args: unknown[]) => {
-    if (!candidate || !internalMode || !isMainWindowSender(event)
+    const activeBackend = publicMode ?? (candidate ? internalMode : undefined);
+    if (!activeBackend || !isMainWindowSender(event)
       || event.senderFrame !== event.sender.mainFrame) return null;
     const profile = app.getPath('userData');
     const overridden = process.env.SASOO_BACKEND !== undefined;
@@ -252,10 +274,10 @@ function registerIpcHandlers(): void {
       } catch (error) {
         if (!overridden) throw error;
         // An explicit launch can repair a corrupt preference.
-        next = internalMode;
+        next = activeBackend;
       }
     }
-    return { active: internalMode, next, overridden };
+    return { active: activeBackend, next, overridden };
   });
 
   ipcMain.handle('backend:getAuthToken', (event) => {
@@ -322,7 +344,7 @@ async function initialize(): Promise<void> {
     currentBackendPort = await resolveBackendPort();
   } catch (error) {
     console.error('[Main] Invalid backend selection or port:', error);
-    dialog.showErrorBox('Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Backend port를 확인할 수 없어요.');
+    dialog.showErrorBox(publicStage2 ? 'Sasoo 시작 오류' : 'Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Backend port를 확인할 수 없어요.');
     app.quit();
     return;
   }
@@ -338,6 +360,19 @@ async function initialize(): Promise<void> {
         process.platform === 'win32' ? 'sasoo-backend.exe' : 'sasoo-backend',
       );
       if (internalMode === 'python') await preparePythonRollback(rustBinary, rustRoot);
+    } else if (publicMode) {
+      rustBinary = path.join(
+        process.resourcesPath,
+        'backend-rust',
+        process.platform === 'win32' ? 'sasoo-backend.exe' : 'sasoo-backend',
+      );
+      if (!fs.existsSync(rustBinary)) {
+        throw new Error('패키지에 Rust 분석 서버 바이너리가 포함되어 있지 않습니다.');
+      }
+      if (publicMode === 'python') {
+        const appDataRoot = process.env.SASOO_APP_DATA_ROOT || path.join(app.getPath('appData'), 'Sasoo');
+        await prepareProductionPythonRollback(rustBinary, appDataRoot);
+      }
     } else if (rustDev) {
       const requestedRoot = devRoot ?? process.env.SASOO_RUST_ISOLATED_ROOT;
       if (!requestedRoot || !path.isAbsolute(requestedRoot)) {
@@ -359,17 +394,19 @@ async function initialize(): Promise<void> {
     }
   } catch (error) {
     console.error('[Main] Invalid Rust development selection:', error);
-    dialog.showErrorBox('Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Rust 실행 설정을 확인할 수 없어요.');
+    dialog.showErrorBox(publicStage2 ? 'Sasoo 시작 오류' : 'Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Rust 실행 설정을 확인할 수 없어요.');
     app.quit();
     return;
   }
 
+  const activeBackendMode = publicMode ?? internalMode ?? uploadMode ?? (normalRustDev ? 'rust' : savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python');
   pythonManager = new PythonManager({
     backendPath: getBackendPath(),
     port: currentBackendPort,
     isDev,
     internalMode: !!internalMode,
-    backendMode: internalMode ?? uploadMode ?? (normalRustDev ? 'rust' : savedResultsDev ? 'rust-validation-results' : rustDev ? 'rust-synthetic' : 'python'),
+    productionRust: !!publicMode,
+    backendMode: activeBackendMode,
     ...(uploadMode && { maxRestartAttempts: 0 }),
     rustRoot,
     rustBinary,
@@ -377,13 +414,17 @@ async function initialize(): Promise<void> {
 
   try {
     await pythonManager.start();
-    console.log(`[Main] ${internalMode ?? uploadMode ?? (normalRustDev ? 'Rust development' : savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python')} backend started successfully`);
+    console.log(`[Main] ${publicMode ? `Production ${publicMode}` : internalMode ?? uploadMode ?? (normalRustDev ? 'Rust development' : savedResultsDev ? 'Rust saved results' : rustDev ? 'Rust synthetic' : 'Python')} backend started successfully`);
   } catch (error) {
     console.error('[Main] Failed to start backend:', error);
     await pythonManager.stop();
     dialog.showErrorBox(
       'Sasoo를 시작할 수 없습니다',
-      internalMode === 'rust' ? rustRecovery : '내부 분석 서버를 안전하게 시작하지 못했습니다. 앱을 다시 실행해 주세요.',
+      publicMode === 'rust'
+        ? publicRustRecovery
+        : internalMode === 'rust'
+          ? rustRecovery
+          : '내부 분석 서버를 안전하게 시작하지 못했습니다. 앱을 다시 실행해 주세요.',
     );
     app.quit();
     return;

@@ -136,3 +136,61 @@ describe('internal binary isolation', () => {
     expect(options?.env).not.toHaveProperty('SASOO_RUST_DEV_RUNTIME');
   });
 });
+
+describe('public stage 2 production launch', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.SASOO_RUST_ISOLATED_ROOT;
+    delete process.env.SASOO_RUST_DEV_RUNTIME;
+    delete process.env.SASOO_RUST_SYNTHETIC_REPLAY;
+    delete process.env.SASOO_RUST_VALIDATION_RESULTS;
+    delete process.env.SASOO_RUST_PDF_CANDIDATE;
+  });
+
+  const base = {
+    backendPath: '/tmp/nonexistent-backend',
+    port: 8765,
+    isDev: false,
+    internalMode: false,
+    productionRust: true,
+    pythonPath: '',
+    rustBinary: '/tmp/resources/backend-rust/sasoo-backend',
+  };
+  const credentials = { apiToken: 'prod-token', shutdownToken: 'prod-stop' };
+
+  it('spawns packaged production Rust with stripped dev/isolated flags', () => {
+    vi.mocked(spawn).mockReturnValue(new ChildProcess());
+    process.env.SASOO_RUST_ISOLATED_ROOT = '/tmp/dev';
+    process.env.SASOO_RUST_DEV_RUNTIME = '1';
+    process.env.SASOO_RUST_SYNTHETIC_REPLAY = '1';
+    process.env.SASOO_RUST_VALIDATION_RESULTS = '1';
+    process.env.SASOO_RUST_PDF_CANDIDATE = '1';
+
+    launchBackendProcess({ ...base, backendMode: 'rust' }, credentials);
+    const [program, args, options] = vi.mocked(spawn).mock.calls.at(-1)!;
+    expect(program).toBe(base.rustBinary);
+    expect(args).toEqual(['--host', '127.0.0.1', '--port', '8765']);
+    expect(options?.env).toMatchObject({
+      SASOO_ENV: 'production',
+      SASOO_RUST_PRODUCTION: '1',
+      SASOO_ELECTRON_PARENT: '1',
+      SASOO_API_TOKEN: 'prod-token',
+      SASOO_SHUTDOWN_TOKEN: 'prod-stop',
+    });
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_ISOLATED_ROOT');
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_DEV_RUNTIME');
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_SYNTHETIC_REPLAY');
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_VALIDATION_RESULTS');
+    expect(options?.env).not.toHaveProperty('SASOO_RUST_PDF_CANDIDATE');
+  });
+
+  it('refuses invalid production Rust launches', () => {
+    expect(() => launchBackendProcess({ ...base, isDev: true, backendMode: 'rust' }, credentials)).toThrow();
+    expect(() => launchBackendProcess({ ...base, internalMode: true, backendMode: 'rust' }, credentials)).toThrow();
+    expect(() => launchBackendProcess({ ...base, rustBinary: undefined, backendMode: 'rust' }, credentials)).toThrow();
+  });
+
+  it('fails closed when public Python rollback bundle is missing', () => {
+    expect(() => launchBackendProcess({ ...base, backendMode: 'python' }, credentials)).toThrow('Bundled Python fallback backend is missing');
+  });
+});

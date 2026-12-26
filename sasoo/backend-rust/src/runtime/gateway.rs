@@ -52,6 +52,14 @@ impl LedgerGateway {
             }
             let (model, context, output, input_rate, output_rate) =
                 super::validation_input::development_model(provider);
+            let (context, output, input_rate, output_rate, _) =
+                super::validation_input::model_budget_spec(provider, model).unwrap_or((
+                    context,
+                    output,
+                    input_rate,
+                    output_rate,
+                    "15.00",
+                ));
             budget.provider = provider;
             budget.model = model.into();
             budget.max_input_tokens = context;

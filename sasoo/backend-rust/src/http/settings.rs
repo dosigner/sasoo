@@ -555,13 +555,15 @@ mod development {
         patch: SettingsPatch,
     }
 
-    fn settings(
+    fn settings_with_mode(
         db: &Db,
         root: &Path,
+        library_root: &Path,
+        production: bool,
         update: Option<Update>,
         keys: Arc<dyn KeyStore>,
     ) -> Result<Value> {
-        let library = root.join("library").to_string_lossy().into_owned();
+        let library = library_root.to_string_lossy().into_owned();
         let mut snapshot = Arc::new(Snapshot::load(db)?);
         if let Some(request) = update {
             if request
@@ -580,16 +582,50 @@ mod development {
                     "Settings changed. Reload settings and try again.".into(),
                 ));
             }
-            let mut patch = prepare_settings_patch(request.patch, "library_path", |raw| {
-                if raw != library {
-                    return Err(SasooError::InvalidInput(
-                        "The development library is fixed to its isolated root.".into(),
-                    ));
+            let platform = crate::storage::paths::host_platform();
+            let setting_key = if production {
+                platform.setting_key()
+            } else {
+                "library_path"
+            };
+            let mut patch = prepare_settings_patch(request.patch, setting_key, |raw| {
+                if production {
+                    let home = std::env::var_os("HOME")
+                        .or_else(|| std::env::var_os("USERPROFILE"))
+                        .map(std::path::PathBuf::from)
+                        .ok_or_else(|| {
+                            SasooError::InvalidInput("HOME directory is not set.".into())
+                        })?;
+                    let parsed = crate::storage::paths::usable_library_path(raw, &home, platform)
+                        .ok_or_else(|| {
+                        SasooError::InvalidInput("Library path must be absolute.".into())
+                    })?;
+                    let meta = std::fs::symlink_metadata(&parsed).map_err(|_| {
+                        SasooError::InvalidInput("Library directory does not exist.".into())
+                    })?;
+                    if meta.file_type().is_symlink() || !meta.is_dir() {
+                        return Err(SasooError::InvalidInput(
+                            "Library path must be a non-symlink directory.".into(),
+                        ));
+                    }
+                    Ok(parsed.canonicalize()?.to_string_lossy().into_owned())
+                } else {
+                    if raw != library {
+                        return Err(SasooError::InvalidInput(
+                            "The development library is fixed to its isolated root.".into(),
+                        ));
+                    }
+                    Ok(library.clone())
                 }
-                Ok(library.clone())
             })?;
-            // The desktop form always echoes the path. It cannot redirect a running server.
-            patch.stored_updates.remove("library_path");
+            if production {
+                if let Some(updated) = patch.library_path.clone() {
+                    patch.stored_updates.insert("library_path".into(), updated);
+                }
+            } else {
+                // The desktop form always echoes the path. It cannot redirect a running server.
+                patch.stored_updates.remove("library_path");
+            }
             let manager = CredentialManager::new(keys.clone(), snapshot.clone(), Some(root));
             // Fail before committing unrelated settings if a saved key cannot be accessed.
             for (name, provider) in [
@@ -618,13 +654,27 @@ mod development {
         response["settings_revision"] = json!(snapshot.revision);
         response["credential_epochs"] =
             json!({"openai":snapshot.epochs[0].1.0,"gemini":snapshot.epochs[1].1.0});
-        response["backend_mode"] = json!("rust-development");
+        response["backend_mode"] = json!(if production {
+            "rust"
+        } else {
+            "rust-development"
+        });
         response["credentials_access"] = json!("os_key_store");
         response["generation_supported"] = json!(true);
         response["interactive_supported"] = json!(true);
         response["mutation_supported"] = json!(true);
         response["upload_analysis_supported"] = json!(true);
         Ok(response)
+    }
+
+    #[cfg(test)]
+    fn settings(
+        db: &Db,
+        root: &Path,
+        update: Option<Update>,
+        keys: Arc<dyn KeyStore>,
+    ) -> Result<Value> {
+        settings_with_mode(db, root, &root.join("library"), false, update, keys)
     }
 
     pub(crate) async fn dispatch(
@@ -674,9 +724,24 @@ mod development {
         };
         let db = reader.db.clone();
         let root = reader.root.clone();
-        let result =
-            tokio::task::spawn_blocking(move || settings(&db, &root, update, Arc::new(OsKeyStore)))
-                .await;
+        let library_root = reader
+            .assets
+            .search_roots
+            .first()
+            .cloned()
+            .unwrap_or_else(|| root.join("library"));
+        let production = reader.production;
+        let result = tokio::task::spawn_blocking(move || {
+            settings_with_mode(
+                &db,
+                &root,
+                &library_root,
+                production,
+                update,
+                Arc::new(OsKeyStore),
+            )
+        })
+        .await;
         let (status, detail) = match result {
             Ok(Ok(value)) => return Some(Json(value).into_response()),
             Ok(Err(SasooError::InvalidInput(message))) => (StatusCode::BAD_REQUEST, message),

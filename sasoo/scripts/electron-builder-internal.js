@@ -15,11 +15,12 @@ module.exports = {
   extraMetadata: {
     sasooInternal: true,
     sasooRustDefault: process.env.SASOO_INTERNAL_RUST_DEFAULT === '1',
+    sasooRustPublicDefault: false,
   },
   directories: { ...build.directories, output: 'dist/internal' },
   files: ['dist-electron/**/*.js', 'frontend/dist/**/*'],
   extraResources: [
-    ...build.extraResources,
+    ...build.extraResources.filter((entry) => entry.to !== 'backend-rust'),
     { from: rust, to: 'backend-rust', filter: [binary] },
   ],
   publish: null,
