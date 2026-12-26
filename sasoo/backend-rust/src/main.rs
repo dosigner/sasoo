@@ -87,16 +87,36 @@ fn main() {
     runtime.shutdown_timeout(Duration::from_secs(1));
 }
 
+/// Electron offers to pick another library folder on this exit code (`internal-backend.ts`).
+const LIBRARY_UNAVAILABLE_EXIT_CODE: i32 = 78;
+
 async fn async_main() {
     if let Err(error) = run().await {
         eprintln!("{error}");
-        std::process::exit(1);
+        std::process::exit(match error {
+            SasooError::LibraryUnavailable(_) => LIBRARY_UNAVAILABLE_EXIT_CODE,
+            _ => 1,
+        });
     }
 }
+
+fn production_mode() -> bool {
+    env::var("SASOO_ENV").as_deref() == Ok("production")
+        && env::var("SASOO_RUST_PRODUCTION").as_deref() == Ok("1")
+}
+
 async fn run() -> Result<()> {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     match parse_cli(&args)? {
         Mode::PreparePythonRollback => sasoo_backend::storage::rollback::prepare_python_from_env(),
+        Mode::SetLibrary(folder) => {
+            if !production_mode() {
+                return Err(SasooError::Forbidden(
+                    "The library folder can change in production mode only".into(),
+                ));
+            }
+            sasoo_backend::storage::paths::save_production_library_from_env(&folder)
+        }
         Mode::Worker { .. } => Err(SasooError::Unsupported(
             "Worker execution is not connected before the runtime acceptance gate".into(),
         )),
@@ -120,9 +140,7 @@ async fn run() -> Result<()> {
                         })?,
                 ),
             };
-            let production_mode = env::var("SASOO_ENV").as_deref() == Ok("production")
-                && env::var("SASOO_RUST_PRODUCTION").as_deref() == Ok("1");
-            if production_mode {
+            if production_mode() {
                 if env::var("SASOO_API_TOKEN").unwrap_or_default().is_empty()
                     || env::var_os("SASOO_RUST_ISOLATED_ROOT").is_some()
                     || [
