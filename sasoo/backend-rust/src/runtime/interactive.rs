@@ -47,6 +47,7 @@ pub struct InteractiveRequest {
     pub schema: Option<Json>,
     pub previous_id: Option<String>,
     pub model: Option<String>,
+    pub operation_id: Option<String>,
 }
 
 impl InteractiveRequest {
@@ -344,13 +345,14 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
 // Persist hashes and usage only, never prompts, inline images or API keys.
 #[cfg(test)]
 fn admit(db: &Db, p: &Approval, request: &HttpRequest) -> Result<LocalRequestId> {
-    admit_with_mode(db, p, request, false)
+    admit_with_mode(db, p, request, None, false)
 }
 
 fn admit_with_mode(
     db: &Db,
     p: &Approval,
     request: &HttpRequest,
+    operation_id: Option<String>,
     production: bool,
 ) -> Result<LocalRequestId> {
     let reserve = p.reservation()?;
@@ -410,8 +412,9 @@ fn admit_with_mode(
         }
         let now=now_ms();
         let rid=id.0.to_string();
+        let op_id = operation_id.unwrap_or_else(|| Uuid::new_v4().to_string());
         tx.execute("INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
-            VALUES(?1,?2,?3,'dispatched',?4,?5,?5)",params![rid,p.paper_id,Uuid::new_v4().to_string(),spec,now]).map_err(db_sql_error)?;
+            VALUES(?1,?2,?3,'dispatched',?4,?5,?5)",params![rid,p.paper_id,op_id,spec,now]).map_err(db_sql_error)?;
         tx.execute("INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
             VALUES(?1,?2,'interactive',?3,?4,'reserved',?5)",params![rid,provider,reserve.to_string(),session,now]).map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)?;
@@ -455,6 +458,7 @@ pub async fn call_for(
     let key = credentials.read_secret(p.provider)?.ok_or_else(|| {
         SasooError::CredentialUnavailable("Interactive credential is unavailable".into())
     })?;
+    let operation_id = request.operation_id.clone();
     let wire = wire(request, &p, key.expose_secret(), tokens.is_some())?;
     let ledger = Ledger::open(db.clone(), child_dir(root, "interactive-spool", true)?)?;
     dispatch_with_mode(
@@ -465,6 +469,7 @@ pub async fn call_for(
         Arc::new(HttpsTransport::new()?),
         cancel,
         tokens,
+        operation_id,
         production,
     )
     .await
@@ -480,7 +485,7 @@ async fn dispatch(
     cancel: CancellationToken,
     tokens: Option<mpsc::Sender<String>>,
 ) -> Result<Json> {
-    dispatch_with_mode(db, p, wire, ledger, transport, cancel, tokens, false).await
+    dispatch_with_mode(db, p, wire, ledger, transport, cancel, tokens, None, false).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -492,6 +497,7 @@ async fn dispatch_with_mode(
     transport: Arc<dyn Transport>,
     cancel: CancellationToken,
     tokens: Option<mpsc::Sender<String>>,
+    operation_id: Option<String>,
     production: bool,
 ) -> Result<Json> {
     if cancel.is_cancelled() || tokens.as_ref().is_some_and(|tx| tx.is_closed()) {
@@ -499,7 +505,7 @@ async fn dispatch_with_mode(
             "Interactive call was cancelled".into(),
         ));
     }
-    let id = admit_with_mode(db, &p, &wire, production)?;
+    let id = admit_with_mode(db, &p, &wire, operation_id, production)?;
     let stop = cancel.clone();
     let producer = tokio::spawn(async move {
         let outcome = receive(&p, transport.as_ref(), wire, tokens, &stop)
