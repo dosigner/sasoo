@@ -43,6 +43,7 @@ struct Job {
 static JOBS: LazyLock<Mutex<HashMap<Key, Job>>> = LazyLock::new(Default::default);
 
 fn failure(error: SasooError) -> Reply {
+    let needs_reconciliation = matches!(error, SasooError::OutcomeUnknown(_));
     let (status, message) = match error {
         SasooError::NotFound(_) => (StatusCode::NOT_FOUND, "그림을 찾지 못했어."),
         SasooError::BudgetBlocked(_) => (
@@ -72,7 +73,7 @@ fn failure(error: SasooError) -> Reply {
     };
     (
         status,
-        json!({"detail":message,"usage":{"usage_complete":false,"cost_usd":null}}),
+        json!({"detail":message,"needs_reconciliation":needs_reconciliation,"usage":{"usage_complete":false,"cost_usd":null}}),
     )
 }
 
@@ -343,7 +344,7 @@ async fn response(mut job: Job, stream: bool) -> Response {
                 let event = if status.is_success() {
                     json!({"type":"done","result":value})
                 } else {
-                    json!({"type":"error","message":value["detail"],"usage":value["usage"]})
+                    json!({"type":"error","message":value["detail"],"needs_reconciliation":value["needs_reconciliation"],"usage":value["usage"]})
                 };
                 let _ = out.write_all(format!("data: {event}\n\n").as_bytes()).await;
                 break;
@@ -699,6 +700,13 @@ mod tests {
             text.contains("\"type\":\"error\"") && !text.contains("\"type\":\"done\""),
             "{text}"
         );
+        // A retry must ask for confirmation instead of a second paid request.
+        let retry = dispatch(&reader, &format!("{api}/stream"), &mut request)
+            .await
+            .unwrap();
+        let bytes = retry.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(text.contains("\"needs_reconciliation\":true"), "{text}");
         assert!(reader.analysis(PaperId(paper),"figures").unwrap()["figures"][0]["detailed_explanation"].is_null());
     }
 

@@ -100,6 +100,56 @@ async fn shutdown(mut server: Server, http: &reqwest::Client, base: &str) {
     );
 }
 
+/// Settings never show the Windows verbatim prefix that `canonicalize` adds.
+fn shown_path(path: &Path) -> String {
+    let raw = path.to_string_lossy().into_owned();
+    raw.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(raw)
+}
+
+fn prepare_python_rollback(root: &Path) -> std::process::Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
+    cmd.env_clear()
+        .env("HOME", root)
+        .env("SASOO_ENV", "production")
+        .env("SASOO_RUST_PRODUCTION", "1")
+        .env("SASOO_APP_DATA_ROOT", root)
+        .arg("--prepare-python-rollback");
+    #[cfg(windows)]
+    {
+        for key in ["SystemRoot", "WINDIR"] {
+            if let Some(val) = std::env::var_os(key) {
+                cmd.env(key, val);
+            }
+        }
+        cmd.env("TEMP", root).env("TMP", root);
+    }
+    cmd.output().unwrap()
+}
+
+/// Insert an analysis execution whose remote outcome is unknown and whose worker is gone.
+fn insert_stuck_execution(conn: &Connection, paper: i64) -> (String, String) {
+    let (execution, request) = (
+        uuid::Uuid::new_v4().to_string(),
+        uuid::Uuid::new_v4().to_string(),
+    );
+    conn.execute_batch(&format!(
+        "INSERT INTO runtime_paper_epochs(paper_id,paper_epoch,source_sha256,current_execution_id)
+             VALUES({paper},1,zeroblob(32),'{execution}');
+         INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,current_attempt_id,generation,created_at_ms)
+             VALUES('{execution}',{paper},1,zeroblob(32),'v1',x'00',zeroblob(32),0,'needs_reconciliation','a-{paper}',1,1);
+         INSERT INTO runtime_attempts(attempt_id,execution_id,paper_id,generation,state,claim_nonce,boot_id,started_at_ms)
+             VALUES('a-{paper}','{execution}',{paper},1,'needs_reconciliation','n','b',1);
+         INSERT INTO analysis_runs(paper_id,status,generation,attempts) VALUES({paper},'needs_reconciliation',1,1);
+         UPDATE papers SET status='analyzing' WHERE id={paper};
+         INSERT INTO runtime_requests(request_id,paper_id,execution_id,attempt_id,generation,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES('{request}',{paper},'{execution}','a-{paper}',1,'outcome_unknown','{{}}',1,1);
+         INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES('{request}','openai','live_validation','1.25','p1','remote_unknown',1);"
+    ))
+    .unwrap();
+    (execution, request)
+}
+
 async fn upload_synthetic_pdf(http: &reqwest::Client, base: &str) -> i64 {
     let boundary = "sasoo-prod-test-boundary";
     let mut payload = Vec::new();
@@ -792,14 +842,8 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         .json()
         .await
         .unwrap();
-    assert_eq!(
-        updated["library_path"],
-        next_path.to_string_lossy().as_ref()
-    );
-    assert_eq!(
-        updated["active_library_path"],
-        custom_path.to_string_lossy().as_ref()
-    );
+    assert_eq!(updated["library_path"], shown_path(&next_path));
+    assert_eq!(updated["active_library_path"], shown_path(&custom_path));
     assert_eq!(updated["library_restart_required"], true);
 
     let after_theme: Value = http
@@ -818,10 +862,7 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         .json()
         .await
         .unwrap();
-    assert_eq!(
-        after_theme["library_path"],
-        next_path.to_string_lossy().as_ref()
-    );
+    assert_eq!(after_theme["library_path"], shown_path(&next_path));
     assert_eq!(after_theme["library_restart_required"], true);
 
     shutdown(server, &http, &base).await;
@@ -915,5 +956,244 @@ async fn production_blocks_analysis_when_monthly_budget_is_exhausted() {
         "unexpected body: {body}"
     );
 
+    shutdown(server, &http, &base).await;
+}
+
+#[tokio::test]
+async fn production_cancels_runs_that_a_python_rollback_left_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("sasoo.db");
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let queued = upload_synthetic_pdf(&http, &base).await;
+    let running = upload_synthetic_pdf(&http, &base).await;
+    let rust_failed = upload_synthetic_pdf(&http, &base).await;
+    let rust_stuck = upload_synthetic_pdf(&http, &base).await;
+    shutdown(server, &http, &base).await;
+    let rollback = prepare_python_rollback(dir.path());
+    assert!(rollback.status.success(), "{rollback:?}");
+
+    // Python v1.3.0 requeues on quit and leaves `running` after a crash. The PID now belongs to
+    // a process that started long after the last heartbeat.
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO analysis_runs(paper_id,status,generation) VALUES({queued},'queued',2),({rust_failed},'failed',1);
+         INSERT INTO analysis_runs(paper_id,status,generation,pid,heartbeat_at)
+             VALUES({running},'running',2,{},'2026-01-01T00:00:00+00:00');
+         UPDATE papers SET status='analyzing' WHERE id IN ({queued},{running});",
+        std::process::id()
+    ))
+    .unwrap();
+    insert_stuck_execution(&conn, rust_stuck);
+
+    let (server, base) = start_production(dir.path(), &http).await;
+    let status = |paper: i64| -> (String, String) {
+        conn.query_row(
+            "SELECT r.status,p.status FROM analysis_runs r JOIN papers p ON p.id=r.paper_id WHERE p.id=?1",
+            [paper],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    let cancelled = ("cancelled".to_owned(), "cancelled".to_owned());
+    assert_eq!(status(queued), cancelled);
+    assert_eq!(status(running), cancelled);
+    assert_eq!(status(rust_failed).0, "failed");
+    assert_eq!(status(rust_stuck).0, "needs_reconciliation");
+    assert_eq!(status(rust_stuck).1, "analyzing");
+    let deleted = http
+        .delete(format!("{base}/api/papers/{queued}"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    shutdown(server, &http, &base).await;
+}
+
+#[tokio::test]
+async fn interrupted_chat_is_charged_and_does_not_block_a_python_rollback() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let paper = upload_synthetic_pdf(&http, &base).await;
+    let stuck = upload_synthetic_pdf(&http, &base).await;
+    shutdown(server, &http, &base).await;
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    for (request, state, permit) in [
+        ("quit", "dispatched", "reserved"),
+        ("cancelled", "outcome_unknown", "remote_unknown"),
+    ] {
+        conn.execute(
+            "INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES(?1,?2,?1,?3,'{\"purpose\":\"chat\"}',1,1)",
+            rusqlite::params![request, paper, state],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES(?1,'openai','interactive','0.50','p1',?2,1)",
+            [request, permit],
+        )
+        .unwrap();
+    }
+    let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+
+    // An unconfirmed analysis still refuses the switch.
+    insert_stuck_execution(&conn, stuck);
+    let refused = prepare_python_rollback(dir.path());
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("미확인 상태 정리"));
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM runtime_permits WHERE class='live_validation' AND state='remote_unknown'"
+        ),
+        1
+    );
+    conn.execute_batch(
+        "DELETE FROM runtime_permits WHERE class='live_validation'; DELETE FROM runtime_requests WHERE execution_id IS NOT NULL;
+         DELETE FROM analysis_runs; UPDATE runtime_attempts SET state='failed'; UPDATE runtime_executions SET state='failed';",
+    )
+    .unwrap();
+
+    let rollback = prepare_python_rollback(dir.path());
+    assert!(rollback.status.success(), "{rollback:?}");
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM runtime_permits WHERE state='settled_usage_unknown' AND reservation_decimal='0.50'"
+        ),
+        2
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM runtime_requests WHERE state='settled'"),
+        2
+    );
+}
+
+#[tokio::test]
+async fn late_response_after_reconciliation_corrects_the_charge_and_does_not_stop_startup() {
+    use sha2::{Digest, Sha256};
+    for (terminal, usage, permit, expected) in [
+        (
+            "complete",
+            json!({"state":"reported","tokens_in":10,"tokens_out":5}),
+            "settled_known",
+            "settled_known",
+        ),
+        (
+            "unknown",
+            json!({"state":"unknown"}),
+            "remote_unknown",
+            "settled_usage_unknown",
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let http = reqwest::Client::new();
+        let (server, base) = start_production(dir.path(), &http).await;
+        let paper = upload_synthetic_pdf(&http, &base).await;
+        let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+        let (execution, request) = insert_stuck_execution(&conn, paper);
+        let reconcile = |body: Value| {
+            http.post(format!("{base}/api/analysis/{paper}/reconcile"))
+                .bearer_auth(API_TOKEN)
+                .json(&body)
+                .send()
+        };
+        let state = || -> (String, String) {
+            conn.query_row(
+                "SELECT p.state,r.state FROM runtime_permits p JOIN runtime_requests r USING(request_id) WHERE request_id=?1",
+                [&request],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+        };
+
+        // A malformed identity must not settle the current execution.
+        let invalid = reconcile(json!({"execution_id": 7})).await.unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(state().0, "remote_unknown");
+        let settled = reconcile(json!({"execution_id": execution})).await.unwrap();
+        assert_eq!(settled.status(), StatusCode::OK);
+        assert_eq!(state().0, "settled_usage_unknown");
+        shutdown(server, &http, &base).await;
+
+        // The worker saved this response, then died before its database commit.
+        let record = serde_json::to_vec(&json!({
+            "request_id": request, "remote_id": null, "terminal": terminal, "content": {},
+            "usage": usage, "raw_response_b64": "", "permit": ["live_validation", permit],
+        }))
+        .unwrap();
+        let hash: String = Sha256::digest(&record)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        fs::write(
+            dir.path()
+                .join("replay-spool")
+                .join(format!("{request}-{hash}.json")),
+            &record,
+        )
+        .unwrap();
+        let (server, base) = start_production(dir.path(), &http).await;
+        assert_eq!(state(), (expected.to_owned(), "settled".to_owned()));
+        shutdown(server, &http, &base).await;
+    }
+}
+
+#[tokio::test]
+async fn quitting_during_a_figure_explanation_can_be_reconciled_after_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let paper = upload_synthetic_pdf(&http, &base).await;
+    shutdown(server, &http, &base).await;
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,expected_versions_json,state,created_at_ms)
+             VALUES('fig-op',{paper},0,'FigureInteractive','{{\"figure_id\":3}}','active',1);
+         INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES('fig-req',{paper},'r-op','dispatched','{{\"purpose\":\"figure\"}}',1,1);
+         INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES('fig-req','openai','interactive','0.50','p1','reserved',1);"
+    ))
+    .unwrap();
+
+    let (server, base) = start_production(dir.path(), &http).await;
+    let reply: Value = http
+        .post(format!(
+            "{base}/api/analysis/{paper}/figures/3/explain/reconcile"
+        ))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reply["reconciled"], true, "{reply}");
+    let states: (String, String, String) = conn
+        .query_row(
+            "SELECT (SELECT state FROM runtime_operations WHERE operation_id='fig-op'),
+                    (SELECT state FROM runtime_requests WHERE request_id='fig-req'),
+                    (SELECT state FROM runtime_permits WHERE request_id='fig-req')",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        states,
+        (
+            "failed".into(),
+            "settled".into(),
+            "settled_usage_unknown".into()
+        )
+    );
+    let deleted = http
+        .delete(format!("{base}/api/papers/{paper}"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
     shutdown(server, &http, &base).await;
 }

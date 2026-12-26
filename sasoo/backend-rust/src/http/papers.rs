@@ -203,10 +203,11 @@ pub(crate) fn ensure_idle_for_production(conn: &rusqlite::Connection) -> Result<
     Ok(())
 }
 
-/// Normalize interrupted v1.3.0 legacy active runs to `cancelled` during the
-/// first production Rust boot (after `before-rust-*` backup is verified).
+/// Normalize active runs that Python left behind to `cancelled` when production
+/// Rust boots (after `before-rust-*` backup is verified). This covers the first
+/// upgrade and every return from a Python rollback.
 /// Fails closed if any recorded legacy Python worker PID is still alive.
-/// Leaves `partial` rows untouched.
+/// Leaves `partial` rows and runs owned by a Rust execution untouched.
 #[cfg(feature = "pdf-xberg-native")]
 pub(crate) fn settle_legacy_active_for_production_upgrade(
     tx: &rusqlite::Transaction<'_>,
@@ -218,9 +219,21 @@ pub(crate) fn settle_legacy_active_for_production_upgrade(
             |row| row.get(0),
         )
         .map_err(db_sql_error)?;
-    if has_runtime {
-        return Ok(0);
-    }
+    // Rust stores an execution with each active run. A run without one belongs to Python.
+    let python_owned = |paper: &str| {
+        if has_runtime {
+            format!(
+                " AND NOT EXISTS(SELECT 1 FROM runtime_executions e WHERE e.paper_id={paper}
+                    AND e.state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit'))"
+            )
+        } else {
+            String::new()
+        }
+    };
+    let active_runs = format!(
+        "status NOT IN ('completed','error','cancelled','partial','failed'){}",
+        python_owned("analysis_runs.paper_id")
+    );
     let mut updated = 0usize;
     let has_runs: bool = tx
         .query_row(
@@ -231,22 +244,22 @@ pub(crate) fn settle_legacy_active_for_production_upgrade(
         .map_err(db_sql_error)?;
     if has_runs {
         let mut stmt = tx
-            .prepare(
-                "SELECT pid FROM analysis_runs
-                 WHERE status NOT IN ('completed','error','cancelled','partial')
-                   AND pid IS NOT NULL",
-            )
+            .prepare(&format!(
+                "SELECT pid,CAST(strftime('%s',heartbeat_at) AS INTEGER)*1000 FROM analysis_runs
+                 WHERE {active_runs} AND pid IS NOT NULL"
+            ))
             .map_err(db_sql_error)?;
-        let pids: Vec<i64> = stmt
-            .query_map([], |row| row.get(0))
+        let pids: Vec<(i64, Option<i64>)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
             .map_err(db_sql_error)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(db_sql_error)?;
         drop(stmt);
-        for pid in pids {
+        for (pid, heartbeat_ms) in pids {
             if pid > 0
                 && let Ok(pid_u32) = u32::try_from(pid)
                 && crate::runtime::recovery::process_may_be_alive(pid_u32)?
+                && !crate::runtime::recovery::pid_reused_after(pid_u32, heartbeat_ms)
             {
                 return Err(SasooError::Conflict(
                     "이전 Python 분석 프로세스가 아직 실행 중입니다. 기존 Sasoo 앱을 완전히 종료한 뒤 다시 실행해 주세요.".into(),
@@ -255,19 +268,24 @@ pub(crate) fn settle_legacy_active_for_production_upgrade(
         }
         updated += tx
             .execute(
-                "UPDATE analysis_runs
-                 SET status='cancelled',
-                     pid=NULL,
-                     error_message=COALESCE(error_message,'업그레이드 중 중단되어 취소되었습니다. 필요하면 다시 분석해 주세요.'),
-                     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE status NOT IN ('completed','error','cancelled','partial')",
+                &format!(
+                    "UPDATE analysis_runs
+                     SET status='cancelled',
+                         pid=NULL,
+                         error_message=COALESCE(error_message,'업그레이드 중 중단되어 취소되었습니다. 필요하면 다시 분석해 주세요.'),
+                         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                     WHERE {active_runs}"
+                ),
                 [],
             )
             .map_err(db_sql_error)?;
     }
     updated += tx
         .execute(
-            "UPDATE papers SET status='cancelled' WHERE status='analyzing'",
+            &format!(
+                "UPDATE papers SET status='cancelled' WHERE status='analyzing'{}",
+                python_owned("papers.id")
+            ),
             [],
         )
         .map_err(db_sql_error)?;

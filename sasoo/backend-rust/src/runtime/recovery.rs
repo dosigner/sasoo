@@ -177,6 +177,16 @@ pub(crate) fn process_start_time_ms(_pid: u32) -> Option<i64> {
     None
 }
 
+/// A worker starts right after its claim records a heartbeat. A process that
+/// started later than that only reuses the number.
+#[cfg(feature = "pdf-xberg-native")]
+pub(crate) fn pid_reused_after(pid: u32, heartbeat_ms: Option<i64>) -> bool {
+    matches!(
+        (process_start_time_ms(pid), heartbeat_ms),
+        (Some(started), Some(heartbeat)) if started > heartbeat.saturating_add(60_000)
+    )
+}
+
 fn worker_process_may_be_alive(worker: &WorkerIdentity) -> Result<bool> {
     if !process_may_be_alive(worker.pid)? {
         return Ok(false);
@@ -269,6 +279,7 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
              UPDATE runtime_requests SET state='recovery_unknown' WHERE state IN ('dispatched','outcome_unknown');
              UPDATE runtime_permits SET state='remote_unknown' WHERE state='reserved'
                  AND request_id IN (SELECT request_id FROM runtime_requests WHERE state='recovery_unknown');
+             UPDATE runtime_operations SET state='recovery_unknown' WHERE kind='FigureInteractive' AND state='active';
              UPDATE runtime_attempts SET state='cancelled'
                  WHERE state IN ('claimed','spawning','spawned','running','cancelling','paused_for_quit')
                  AND EXISTS(SELECT 1 FROM runtime_executions e JOIN runtime_tombstones t ON t.paper_id=e.paper_id

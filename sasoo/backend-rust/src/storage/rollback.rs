@@ -303,6 +303,43 @@ pub fn backup_before_rust_in(db: &Db, production: bool) -> Result<()> {
     select(root, &snapshot(db, root, "rust", production)?)
 }
 
+/// Chat, image and figure calls end with the server that sent them. This process owns the
+/// database, so none is still running: charge the full reservation and never resend.
+/// The operation row still makes the user confirm before a figure is explained again.
+fn settle_interrupted_interactive(db: &Db) -> Result<()> {
+    if inspect_schema(db)?.runtime_revision.is_none() {
+        return Ok(());
+    }
+    let root = db.path().parent().ok_or_else(refused)?;
+    if root.join("interactive-spool").try_exists()? {
+        let spool = crate::runtime::synthetic_server::child_dir(root, "interactive-spool", false)?;
+        let ledger = crate::runtime::ledger::Ledger::open(db.clone(), spool)?;
+        for entry in fs::read_dir(ledger.spool_root())? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().ends_with(".json") {
+                ledger.replay_spool(&entry.path())?;
+            }
+        }
+    }
+    db.blocking_call(|conn| {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        tx.execute_batch(
+            "UPDATE runtime_requests
+             SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'),
+                 settled_at_ms=COALESCE(settled_at_ms,CAST(strftime('%s','now') AS INTEGER)*1000)
+             WHERE state IN ('dispatched','outcome_unknown','recovery_unknown')
+               AND execution_id IS NULL
+               AND request_id IN (SELECT request_id FROM runtime_permits WHERE class='interactive');
+             UPDATE runtime_permits SET state='settled_usage_unknown'
+             WHERE class='interactive' AND state IN ('reserved','remote_unknown');",
+        )
+        .map_err(db_sql_error)?;
+        tx.commit().map_err(db_sql_error)
+    })
+}
+
 pub fn prepare_python_from_env() -> Result<()> {
     let production = env::var("SASOO_ENV").as_deref() == Ok("production")
         && env::var("SASOO_RUST_PRODUCTION").as_deref() == Ok("1");
@@ -324,6 +361,7 @@ pub fn prepare_python_from_env() -> Result<()> {
         paths
     };
     let db = open_db(&paths, DbAccess::ServerOwner)?;
+    settle_interrupted_interactive(&db)?;
     let frozen = freeze(&db)?;
     let schema = inspect_schema(&db)?;
     if !schema.runtime_collisions.is_empty()
@@ -344,7 +382,7 @@ pub fn prepare_python_from_env() -> Result<()> {
         [], |row| row.get(0)).map_err(db_sql_error)?;
         if busy {
             return Err(SasooError::Conflict(
-                "Settle outstanding work before switching to Python".into(),
+                "끝나지 않았거나 결과를 확인하지 못한 분석이 있습니다. Rust 서버에서 분석을 끝내거나 '미확인 상태 정리'를 누른 뒤 Python으로 전환해 주세요.".into(),
             ));
         }
     } else {
