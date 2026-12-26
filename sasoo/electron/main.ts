@@ -13,13 +13,17 @@ import {
   saveNextBackend,
   internalBackend,
   internalRoot,
+  libraryUnavailableExitCode,
+  LibraryUnavailableError,
   preparePythonRollback,
   prepareProductionPythonRollback,
   publicPythonRecovery,
   publicRustEnabled,
   publicRustRecovery,
+  recoverLibraryFolder,
   resolvePublicBackend,
   rustRecovery,
+  saveProductionLibrary,
 } from './internal-backend';
 import { developmentBackend, developmentRoot } from './development-backend';
 import { PythonManager } from './python-manager';
@@ -369,6 +373,30 @@ function offerOtherBackend(failed: 'rust' | 'python', reason: string): void {
   }
 }
 
+/** The library folder is missing, for example on an unplugged drive. */
+async function offerLibraryFolder(binary: string, reason: string): Promise<void> {
+  const answers = ['retry', 'choose', 'close'] as const;
+  const again = await recoverLibraryFolder(reason, {
+    ask: (shown) => answers[dialog.showMessageBoxSync({
+      type: 'error',
+      title: 'Sasoo를 시작할 수 없습니다',
+      message: '보관함 폴더를 열지 못했습니다.',
+      detail: `${shown}\n\n외장 드라이브라면 연결한 뒤 다시 시도해 주세요. 폴더를 옮겼다면 새 위치를 선택해 주세요. 논문 파일은 자동으로 옮기지 않습니다.`,
+      buttons: ['다시 시도', '폴더 다시 선택', '닫기'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    })],
+    pick: () => dialog.showOpenDialogSync({
+      title: '보관함 폴더 선택',
+      properties: ['openDirectory', 'createDirectory'],
+    })?.[0],
+    save: (folder) => saveProductionLibrary(binary, folder),
+  });
+  if (again) return initialize();
+  app.quit();
+}
+
 async function initialize(): Promise<void> {
   try {
     if (selectionError) throw new Error(selectionError);
@@ -425,6 +453,9 @@ async function initialize(): Promise<void> {
     }
   } catch (error) {
     console.error('[Main] Invalid Rust development selection:', error);
+    if (rustBinary && error instanceof LibraryUnavailableError) {
+      return offerLibraryFolder(rustBinary, error.message);
+    }
     if (publicMode === 'python') {
       offerOtherBackend('python', error instanceof Error ? error.message : '');
       return;
@@ -453,6 +484,9 @@ async function initialize(): Promise<void> {
   } catch (error) {
     console.error('[Main] Failed to start backend:', error);
     await pythonManager.stop();
+    if (publicMode === 'rust' && rustBinary && pythonManager.getLastExitCode() === libraryUnavailableExitCode) {
+      return offerLibraryFolder(rustBinary, pythonManager.getLastErrorOutput());
+    }
     if (publicMode) {
       offerOtherBackend(publicMode, pythonManager.getLastErrorOutput());
       return;

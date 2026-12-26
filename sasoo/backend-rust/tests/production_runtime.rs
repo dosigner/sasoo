@@ -106,13 +106,20 @@ fn shown_path(path: &Path) -> String {
 }
 
 fn prepare_python_rollback(root: &Path) -> std::process::Output {
+    run_backend(root, &["--prepare-python-rollback"])
+}
+
+/// Run a command that ends by itself, including a server that refuses to start.
+fn run_backend(root: &Path, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
     cmd.env_clear()
         .env("HOME", root)
         .env("SASOO_ENV", "production")
         .env("SASOO_RUST_PRODUCTION", "1")
         .env("SASOO_APP_DATA_ROOT", root)
-        .arg("--prepare-python-rollback");
+        .env("SASOO_API_TOKEN", API_TOKEN)
+        .env("SASOO_SHUTDOWN_TOKEN", STOP_TOKEN)
+        .args(args);
     #[cfg(windows)]
     {
         for key in ["SystemRoot", "WINDIR"] {
@@ -902,6 +909,72 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         stderr.contains("설정된 보관함 폴더를 찾을 수 없습니다"),
         "unexpected stderr: {stderr}"
     );
+}
+
+#[tokio::test]
+async fn a_moved_library_folder_can_be_selected_again_while_the_server_cannot_start() {
+    const LIBRARY_UNAVAILABLE: Option<i32> = Some(78);
+    let dir = tempfile::tempdir().unwrap();
+    let drives = tempfile::tempdir().unwrap();
+    let drives = drives.path().canonicalize().unwrap();
+    let (before, after) = (drives.join("before"), drives.join("새 드라이브"));
+    fs::create_dir(&before).unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    let port = free_port::free_port().to_string();
+    let start = ["--host", "127.0.0.1", "--port", &port];
+    // A database that Rust never opened: v1.3.0 users can meet this on their first start.
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES('library_path', ?1)",
+        [text(&drives.join("unplugged"))],
+    )
+    .unwrap();
+    drop(conn);
+    let refused = run_backend(dir.path(), &start);
+    assert_eq!(refused.status.code(), LIBRARY_UNAVAILABLE);
+    let saved = run_backend(dir.path(), &["--set-library", &text(&before)]);
+    assert!(saved.status.success(), "{saved:?}");
+
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let paper = upload_synthetic_pdf(&http, &base).await;
+    shutdown(server, &http, &base).await;
+
+    fs::rename(&before, &after).unwrap();
+    for args in [&start[..], &["--prepare-python-rollback"]] {
+        let refused = run_backend(dir.path(), args);
+        assert_eq!(refused.status.code(), LIBRARY_UNAVAILABLE, "{refused:?}");
+    }
+    // A wrong choice changes nothing, so the next start still names the old folder.
+    let wrong = run_backend(dir.path(), &["--set-library", &text(&before)]);
+    assert_eq!(wrong.status.code(), Some(1));
+    let refused = run_backend(dir.path(), &start);
+    assert_eq!(refused.status.code(), LIBRARY_UNAVAILABLE);
+
+    let saved = run_backend(dir.path(), &["--set-library", &text(&after)]);
+    assert!(saved.status.success(), "{saved:?}");
+    let (server, base) = start_production(dir.path(), &http).await;
+    let settings: Value = http
+        .get(format!("{base}/api/settings"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(settings["active_library_path"], shown_path(&after));
+    assert_eq!(settings["library_restart_required"], false);
+    let pdf = http
+        .get(format!("{base}/api/papers/{paper}/pdf"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(pdf.status(), StatusCode::OK);
+    assert_eq!(pdf.bytes().await.unwrap(), SYNTHETIC_PDF);
+    shutdown(server, &http, &base).await;
 }
 
 #[tokio::test]

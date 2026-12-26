@@ -6,6 +6,7 @@ import * as os from 'node:os';
 import {
   candidateEnabled,
   handlePublicStartupFailure,
+  LibraryUnavailableError,
   readNextBackend,
   saveNextBackend,
   internalBackend,
@@ -15,6 +16,8 @@ import {
   resolvePublicBackend,
   productionRustEnvironment,
   prepareProductionPythonRollback,
+  recoverLibraryFolder,
+  saveProductionLibrary,
 } from './internal-backend';
 
 describe('internal backend switch', () => {
@@ -156,6 +159,42 @@ describe('public stage 2 backend switch', () => {
     fs.writeFileSync(binary, '#!/bin/sh\necho "보관함 폴더를 찾을 수 없습니다" >&2\nexit 1\n', { mode: 0o700 });
     fs.writeFileSync(path.join(root, 'sasoo.db'), '');
     await expect(prepareProductionPythonRollback(binary, root)).rejects.toThrow('보관함 폴더를 찾을 수 없습니다');
+  });
+
+  it.runIf(process.platform !== 'win32')('tells a missing library folder apart from other refusals', async () => {
+    const root = profileDir();
+    const binary = path.join(root, 'backend');
+    fs.writeFileSync(path.join(root, 'sasoo.db'), '');
+    fs.writeFileSync(binary, '#!/bin/sh\necho "폴더 없음" >&2\nexit 78\n', { mode: 0o700 });
+    const missing = prepareProductionPythonRollback(binary, root);
+    await expect(missing).rejects.toBeInstanceOf(LibraryUnavailableError);
+    await expect(missing).rejects.toThrow(/^폴더 없음$/);
+  });
+
+  it.runIf(process.platform !== 'win32')('passes the selected folder to the backend unchanged', async () => {
+    const root = profileDir();
+    const binary = path.join(root, 'backend');
+    fs.writeFileSync(binary, '#!/bin/sh\nprintf "%s|" "$SASOO_RUST_PRODUCTION" "$@" > args\n[ "$2" != /bad ] || { echo "사용할 수 없음" >&2; exit 1; }\n', { mode: 0o700 });
+    await saveProductionLibrary(binary, '/Volumes/논문 "보관함"');
+    expect(fs.readFileSync(path.join(root, 'args'), 'utf8')).toBe('1|--set-library|/Volumes/논문 "보관함"|');
+    await expect(saveProductionLibrary(binary, '/bad')).rejects.toThrow('사용할 수 없음');
+  });
+
+  it('starts again after a retry or a saved folder, and asks again otherwise', async () => {
+    const run = async (answers: ('retry' | 'choose' | 'close')[], folders: (string | undefined)[] = []) => {
+      const ask = vi.fn((_reason: string) => answers.shift()!);
+      const save = vi.fn(async (folder: string) => {
+        if (folder === '/bad') throw new Error('저장 실패');
+      });
+      const again = await recoverLibraryFolder('폴더 없음', { ask, pick: () => folders.shift(), save });
+      return { again, asked: ask.mock.calls.flat(), saved: save.mock.calls.flat() };
+    };
+
+    expect(await run(['retry'])).toEqual({ again: true, asked: ['폴더 없음'], saved: [] });
+    expect(await run(['close'])).toEqual({ again: false, asked: ['폴더 없음'], saved: [] });
+    expect(await run(['choose', 'choose', 'choose'], [undefined, '/bad', '/good'])).toEqual({
+      again: true, asked: ['폴더 없음', '폴더 없음', '저장 실패'], saved: ['/bad', '/good'],
+    });
   });
 
   it.each([['rust', 'python'], ['python', 'rust']] as const)(

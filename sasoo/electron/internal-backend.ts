@@ -10,6 +10,34 @@ export const publicPythonRecovery = '이전 Python 서버를 시작하지 못했
 
 export type Backend = 'rust' | 'python';
 
+/** The Rust binary exits with this code when the saved library folder is missing (`main.rs`). */
+export const libraryUnavailableExitCode = 78;
+export class LibraryUnavailableError extends Error {}
+
+/** Ask until the user wants to start again or closes the app. The other backend needs the same folder. */
+export async function recoverLibraryFolder(
+  reason: string,
+  actions: {
+    ask: (reason: string) => 'retry' | 'choose' | 'close';
+    pick: () => string | undefined;
+    save: (folder: string) => Promise<void>;
+  },
+): Promise<boolean> {
+  let shown = reason;
+  for (;;) {
+    const answer = actions.ask(shown);
+    if (answer !== 'choose') return answer === 'retry';
+    const folder = actions.pick();
+    if (!folder) continue;
+    try {
+      await actions.save(folder);
+      return true;
+    } catch (error) {
+      shown = error instanceof Error ? error.message : reason;
+    }
+  }
+}
+
 /** Both directions need a way back: the saved choice survives a restart. */
 export function handlePublicStartupFailure(
   choiceIndex: number,
@@ -132,6 +160,24 @@ export function productionRustEnvironment(baseEnv: NodeJS.ProcessEnv = process.e
   return env;
 }
 
+export async function saveProductionLibrary(
+  binary: string,
+  folder: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  try {
+    await promisify(execFile)(binary, ['--set-library', folder], {
+      cwd: path.dirname(binary),
+      env: productionRustEnvironment(baseEnv),
+      windowsHide: true,
+      timeout: 30_000,
+    });
+  } catch (error) {
+    const reason = String((error as { stderr?: unknown }).stderr ?? '').trim().slice(-500);
+    throw new Error([`선택한 폴더를 보관함으로 저장하지 못했습니다: ${folder}`, reason].filter(Boolean).join('\n\n'));
+  }
+}
+
 export async function prepareProductionPythonRollback(
   binary: string,
   appDataRoot: string,
@@ -147,6 +193,7 @@ export async function prepareProductionPythonRollback(
     });
   } catch (error) {
     const reason = String((error as { stderr?: unknown }).stderr ?? '').trim().slice(-500);
+    if ((error as { code?: unknown }).code === libraryUnavailableExitCode) throw new LibraryUnavailableError(reason);
     throw new Error(['Python 복귀 전 백업 또는 호환성 검사를 완료하지 못했습니다. 실행 중인 서버, 라이브러리 경로와 디스크 공간을 확인해 주세요.', reason].filter(Boolean).join('\n\n'));
   }
 }

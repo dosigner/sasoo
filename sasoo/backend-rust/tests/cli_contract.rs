@@ -32,6 +32,16 @@ fn default_and_explicit_server_keep_legacy_flags() {
 }
 
 #[test]
+fn library_folder_is_a_single_explicit_argument() {
+    assert_eq!(
+        parse_cli(&args(&["--set-library", "/Volumes/논문 보관함"])).unwrap(),
+        Mode::SetLibrary("/Volumes/논문 보관함".into())
+    );
+    assert!(parse_cli(&args(&["--set-library"])).is_err());
+    assert!(parse_cli(&args(&["--set-library", "/a", "--port", "1"])).is_err());
+}
+
+#[test]
 fn legacy_worker_does_not_invent_missing_attempt_identity() {
     assert_eq!(
         parse_cli(&args(&["--analyze-paper", "7", "--run-generation", "3"])).unwrap(),

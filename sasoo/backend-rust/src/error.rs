@@ -6,6 +6,8 @@ pub type Result<T> = std::result::Result<T, SasooError>;
 pub enum SasooError {
     NotFound(String),
     InvalidInput(String),
+    /// The saved library folder is missing or is not a folder.
+    LibraryUnavailable(String),
     Unauthorized(String),
     Forbidden(String),
     Conflict(String),
@@ -27,6 +29,7 @@ impl fmt::Display for SasooError {
             Self::Io(error) => write!(f, "{error}"),
             Self::NotFound(message)
             | Self::InvalidInput(message)
+            | Self::LibraryUnavailable(message)
             | Self::Unauthorized(message)
             | Self::Forbidden(message)
             | Self::Conflict(message)

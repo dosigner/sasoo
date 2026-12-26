@@ -30,6 +30,7 @@ export class PythonManager {
   private shutdownToken: string = '';
   private apiToken: string = '';
   private lastErrorOutput: string = '';
+  private lastExitCode: number | null = null;
   private logForwarder: ((level: string, message: string) => void) | null = null;
   // One IPC message per backend log line scales with request volume, so lines
   // are batched before crossing to the renderer.
@@ -63,6 +64,10 @@ export class PythonManager {
     return this.lastErrorOutput;
   }
 
+  getLastExitCode(): number | null {
+    return this.lastExitCode;
+  }
+
   getApiToken(): string {
     return this.apiToken;
   }
@@ -79,6 +84,7 @@ export class PythonManager {
 
     this.isShuttingDown = false;
     this.lastErrorOutput = '';
+    this.lastExitCode = null;
     const launchApiToken = crypto.randomBytes(32).toString('hex');
     this.apiToken = launchApiToken;
     this.shutdownToken = crypto.randomBytes(32).toString('hex');
@@ -118,6 +124,7 @@ export class PythonManager {
       if (this.process !== child) {
         return;
       }
+      this.lastExitCode = code;
       this.stopHealthChecks();
       this.process = null;
       if (launchReady) {

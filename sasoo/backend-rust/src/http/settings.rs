@@ -526,6 +526,7 @@ mod development {
         http::library::LibraryReader,
         storage::{
             credentials::{KeyStore, OsKeyStore},
+            paths::{checked_library_dir, clean_path_string},
             settings::development::Snapshot,
         },
     };
@@ -553,20 +554,6 @@ mod development {
         credential_epochs: Epochs,
         #[serde(flatten)]
         patch: SettingsPatch,
-    }
-
-    fn clean_path_string(path: &Path) -> String {
-        let raw = path.to_string_lossy().into_owned();
-        #[cfg(windows)]
-        {
-            if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
-                return format!(r"\\{rest}");
-            }
-            if let Some(rest) = raw.strip_prefix(r"\\?\") {
-                return rest.to_owned();
-            }
-        }
-        raw
     }
 
     fn settings_with_mode(
@@ -604,25 +591,7 @@ mod development {
             };
             let mut patch = prepare_settings_patch(request.patch, setting_key, |raw| {
                 if production {
-                    let home = std::env::var_os("HOME")
-                        .or_else(|| std::env::var_os("USERPROFILE"))
-                        .map(std::path::PathBuf::from)
-                        .ok_or_else(|| {
-                            SasooError::InvalidInput("HOME directory is not set.".into())
-                        })?;
-                    let parsed = crate::storage::paths::usable_library_path(raw, &home, platform)
-                        .ok_or_else(|| {
-                        SasooError::InvalidInput("Library path must be absolute.".into())
-                    })?;
-                    let meta = std::fs::symlink_metadata(&parsed).map_err(|_| {
-                        SasooError::InvalidInput("Library directory does not exist.".into())
-                    })?;
-                    if meta.file_type().is_symlink() || !meta.is_dir() {
-                        return Err(SasooError::InvalidInput(
-                            "Library path must be a non-symlink directory.".into(),
-                        ));
-                    }
-                    Ok(clean_path_string(&parsed.canonicalize()?))
+                    checked_library_dir(raw)
                 } else {
                     if raw != library {
                         return Err(SasooError::InvalidInput(

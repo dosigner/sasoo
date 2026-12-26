@@ -193,7 +193,7 @@ describe('PythonManager shutdown', () => {
     expect(replacementKill).not.toHaveBeenCalled();
   });
 
-  it('keeps the last error output of a backend that did not start', async () => {
+  it('keeps the last error output and exit code of a backend that did not start', async () => {
     const child = new ChildProcess();
     child.stderr = new PassThrough();
     vi.mocked(launchBackendProcess).mockReturnValue(child);
@@ -202,13 +202,14 @@ describe('PythonManager shutdown', () => {
     const startup = manager as unknown as { waitForStartup(): Promise<boolean> };
     vi.spyOn(startup, 'waitForStartup').mockImplementation(async () => {
       child.stderr?.emit('data', Buffer.from('보관함 폴더를 찾을 수 없습니다\n'));
-      child.emit('exit', 1, null);
+      child.emit('exit', 78, null);
       return false;
     });
 
     await expect(manager.start()).rejects.toThrow('failed to start');
 
     expect(manager.getLastErrorOutput()).toBe('보관함 폴더를 찾을 수 없습니다');
+    expect(manager.getLastExitCode()).toBe(78);
   });
 
   it('rejects startup if ownership is lost after health reports success', async () => {

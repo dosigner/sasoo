@@ -13,6 +13,7 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
     PreparePythonRollback,
+    SetLibrary(String),
     Server {
         host: IpAddr,
         port: u16,
@@ -32,6 +33,14 @@ fn invalid(message: &str) -> SasooError {
 pub fn parse_cli(args: &[OsString]) -> Result<Mode> {
     if args == [OsString::from("--prepare-python-rollback")] {
         return Ok(Mode::PreparePythonRollback);
+    }
+    if let [flag, folder] = args
+        && flag == "--set-library"
+    {
+        let folder = folder
+            .to_str()
+            .ok_or_else(|| invalid("Arguments must be valid UTF-8"))?;
+        return Ok(Mode::SetLibrary(folder.into()));
     }
     let mut host = IpAddr::V4(Ipv4Addr::LOCALHOST);
     let mut port = 8000;
