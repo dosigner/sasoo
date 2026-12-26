@@ -958,12 +958,17 @@ impl Ledger {
                     || (target == "settled_known" && (usage_state != "reported" || reported_usage(&record.usage).is_err())) {
                     return Err(SasooError::Incomplete("Invalid permit outcome".into()));
                 }
-                let changed = tx.execute("UPDATE runtime_permits SET state=?1 WHERE request_id=?2 AND class=?3 AND state IN ('reserved','remote_unknown')",params![target,request,class]).map_err(db_sql_error)?;
+                // A user may reconcile a request before its late response arrives. The response can
+                // correct the charge, but it must not lock the request again or stop startup.
+                let changed = tx.execute("UPDATE runtime_permits SET state=CASE WHEN state='settled_usage_unknown' AND ?1='remote_unknown' THEN state ELSE ?1 END
+                    WHERE request_id=?2 AND class=?3 AND state IN ('reserved','remote_unknown','settled_usage_unknown')",params![target,request,class]).map_err(db_sql_error)?;
                 if changed != 1 {
                     return Err(SasooError::Conflict("Permit is missing or already settled".into()));
                 }
             }
-            let next = if terminal == "conflicting" || record.terminal == "unknown" {
+            let next = if terminal == "conflicting"
+                || (record.terminal == "unknown" && state != "settled")
+            {
                 "outcome_unknown"
             } else {
                 "settled"

@@ -814,14 +814,18 @@ pub(crate) async fn dispatch(
             let execution: Option<String> = if bytes.is_empty() {
                 None
             } else {
-                serde_json::from_slice::<Value>(&bytes)
+                // Settling costs money. Never fall back to the current execution.
+                match serde_json::from_slice::<Value>(&bytes)
                     .ok()
-                    .and_then(|value| {
-                        value
-                            .get("execution_id")
-                            .and_then(Value::as_str)
-                            .map(str::to_owned)
-                    })
+                    .and_then(|value| value["execution_id"].as_str().map(str::to_owned))
+                {
+                    Some(id) => Some(id),
+                    None => {
+                        return Some(error_response(SasooError::InvalidInput(
+                            "Invalid execution_id".into(),
+                        )));
+                    }
+                }
             };
             crate::storage::executions::reconcile_execution(&service.db, id, execution.as_deref())
                 .await

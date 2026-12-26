@@ -6,19 +6,22 @@ import { promisify } from 'node:util';
 
 export const rustRecovery = 'Rust 서버를 시작하지 못했습니다. 자동으로 다른 서버를 실행하지 않았습니다. 같은 격리 폴더를 지정하고 SASOO_BACKEND=python으로 다시 실행해 주세요.';
 export const publicRustRecovery = 'Rust 분석 서버를 시작하지 못했습니다. 자동으로 다른 서버로 전환하지 않았습니다. 아래 버튼으로 이전 Python 서버로 전환해 다시 시작하거나, 앱을 닫고 문제를 확인해 주세요.';
+export const publicPythonRecovery = '이전 Python 서버를 시작하지 못했습니다. 아래 버튼으로 Rust 서버로 돌아가 다시 시작하거나, 앱을 닫고 문제를 확인해 주세요.';
 
 export type Backend = 'rust' | 'python';
 
-export function handlePublicRustStartupFailure(
+/** Both directions need a way back: the saved choice survives a restart. */
+export function handlePublicStartupFailure(
   choiceIndex: number,
   profile: string,
+  target: Backend,
   actions: { relaunch: () => void; exit: (code: number) => void; quit: () => void },
-): 'switched_python' | 'closed' {
+): 'switched' | 'closed' {
   if (choiceIndex === 0) {
-    saveNextBackend(profile, 'python');
+    saveNextBackend(profile, target);
     actions.relaunch();
     actions.exit(0);
-    return 'switched_python';
+    return 'switched';
   }
   actions.quit();
   return 'closed';
@@ -142,8 +145,9 @@ export async function prepareProductionPythonRollback(
       windowsHide: true,
       timeout: 120_000,
     });
-  } catch {
-    throw new Error('Python 복귀 전 백업 또는 호환성 검사를 완료하지 못했습니다. 실행 중인 서버, 라이브러리 경로와 디스크 공간을 확인해 주세요.');
+  } catch (error) {
+    const reason = String((error as { stderr?: unknown }).stderr ?? '').trim().slice(-500);
+    throw new Error(['Python 복귀 전 백업 또는 호환성 검사를 완료하지 못했습니다. 실행 중인 서버, 라이브러리 경로와 디스크 공간을 확인해 주세요.', reason].filter(Boolean).join('\n\n'));
   }
 }
 
