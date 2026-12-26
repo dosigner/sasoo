@@ -720,7 +720,12 @@ pub(crate) mod interactive_figure {
     }
 
     impl Figure {
-        pub(crate) fn claim(&self, db: &Db, production: bool, asset_sha256: Option<String>) -> Result<String> {
+        pub(crate) fn claim(
+            &self,
+            db: &Db,
+            production: bool,
+            asset_sha256: Option<String>,
+        ) -> Result<String> {
             let f = self.clone();
             db.blocking_call(move |conn| {
                 let tx = conn

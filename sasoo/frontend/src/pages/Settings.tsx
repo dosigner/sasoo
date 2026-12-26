@@ -70,7 +70,7 @@ export default function Settings() {
   const [overrides, setOverrides] = useState<AgentOverrides>({});
   const [conflict, setConflict] = useState(false);
   const nativeSettings = baselineSettings.settings_revision !== undefined;
-  const libraryPathLocked = baselineSettings.backend_mode === 'rust-development';
+  const libraryPathLocked = nativeSettings && baselineSettings.backend_mode !== 'rust';
   const [libraryPath, setLibraryPath] = useState('');
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? 'light');
   const [autoAnalyze, setAutoAnalyze] = useState(false);

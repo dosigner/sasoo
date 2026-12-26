@@ -528,10 +528,16 @@ mod migration_tests {
             Ok(())
         }
         fn read(&self, provider: ProviderId) -> Result<SecretRecord> {
-            Ok(self.0.lock().unwrap().get(&provider).cloned().unwrap_or(SecretRecord {
-                stored: None,
-                epoch: KeyEpoch(0),
-            }))
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .get(&provider)
+                .cloned()
+                .unwrap_or(SecretRecord {
+                    stored: None,
+                    epoch: KeyEpoch(0),
+                }))
         }
         fn commit_batch(
             &self,
@@ -568,7 +574,9 @@ mod migration_tests {
         }
         let encrypted = format!(
             "{ENCRYPTED_PREFIX}{}",
-            Fernet::new(&legacy_key).unwrap().encrypt(b"sk-legacy-1234567890")
+            Fernet::new(&legacy_key)
+                .unwrap()
+                .encrypt(b"sk-legacy-1234567890")
         );
         let keys = Arc::new(MemKeyStore(Mutex::new(None)));
         let repo = Arc::new(MemRepo(Mutex::new(HashMap::from([(
@@ -589,7 +597,11 @@ mod migration_tests {
         // Reading without legacy fallback works with the new keystore key.
         let clean = CredentialManager::new(keys, repo, Some(dir.path()));
         assert_eq!(
-            clean.read_secret(ProviderId::OpenAi).unwrap().unwrap().expose_secret(),
+            clean
+                .read_secret(ProviderId::OpenAi)
+                .unwrap()
+                .unwrap()
+                .expose_secret(),
             "sk-legacy-1234567890"
         );
     }

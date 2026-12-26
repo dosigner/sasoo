@@ -635,11 +635,7 @@ pub fn migrate_pdf_candidate(db: &Db, receipt: &BackupReceipt) -> Result<()> {
     migrate_pdf_candidate_in(db, receipt, false)
 }
 
-pub fn migrate_pdf_candidate_in(
-    db: &Db,
-    receipt: &BackupReceipt,
-    production: bool,
-) -> Result<()> {
+pub fn migrate_pdf_candidate_in(db: &Db, receipt: &BackupReceipt, production: bool) -> Result<()> {
     if db.owner_id()? != receipt.owner_id
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256
@@ -675,11 +671,7 @@ pub fn migrate_pdf_process(db: &Db, receipt: &BackupReceipt) -> Result<()> {
     migrate_pdf_process_in(db, receipt, false)
 }
 
-pub fn migrate_pdf_process_in(
-    db: &Db,
-    receipt: &BackupReceipt,
-    production: bool,
-) -> Result<()> {
+pub fn migrate_pdf_process_in(db: &Db, receipt: &BackupReceipt, production: bool) -> Result<()> {
     if db.owner_id()? != receipt.owner_id
         || db.path() != receipt.source
         || hash_file(&receipt.destination)? != receipt.destination_sha256

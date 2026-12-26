@@ -381,7 +381,10 @@ async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation(
         .unwrap();
     assert_eq!(chat_res.status(), StatusCode::OK);
     let chat_text = chat_res.text().await.unwrap();
-    assert!(chat_text.contains("\"type\":\"done\""), "chat output: {chat_text}");
+    assert!(
+        chat_text.contains("\"type\":\"done\""),
+        "chat output: {chat_text}"
+    );
 
     let conn = Connection::open(&db_path).unwrap();
     let adopted: bool = conn
@@ -391,7 +394,10 @@ async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation(
             |r| r.get(0),
         )
         .unwrap();
-    assert!(adopted, "Legacy paper should have been adopted into pdf_candidate_current");
+    assert!(
+        adopted,
+        "Legacy paper should have been adopted into pdf_candidate_current"
+    );
     let title: String = conn
         .query_row("SELECT title FROM papers WHERE id = 1", [], |r| r.get(0))
         .unwrap();
@@ -472,8 +478,11 @@ async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_pap
             [stuck_paper],
         )
         .unwrap();
-        conn.execute("UPDATE papers SET status='analyzing' WHERE id=?1", [stuck_paper])
-            .unwrap();
+        conn.execute(
+            "UPDATE papers SET status='analyzing' WHERE id=?1",
+            [stuck_paper],
+        )
+        .unwrap();
         conn.execute(
             "INSERT INTO runtime_requests(request_id, paper_id, execution_id, attempt_id, generation, state, spec_json, created_at_ms, dispatched_at_ms)
              VALUES(?1, ?2, ?3, ?4, 1, 'outcome_unknown', '{\"spec\":{\"provider\":\"openai\",\"model\":\"gpt-6-luna\"}}', 1, 1)",
@@ -519,7 +528,13 @@ async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_pap
     assert_eq!(rec_body["settled_figure_operations"], 1);
 
     let conn = Connection::open(&db_path).unwrap();
-    let (exec_state, permit_state, req_state, paper_status, op_state): (String, String, String, String, String) = conn
+    let (exec_state, permit_state, req_state, paper_status, op_state): (
+        String,
+        String,
+        String,
+        String,
+        String,
+    ) = conn
         .query_row(
             "SELECT
                 (SELECT state FROM runtime_executions WHERE execution_id=?1),
@@ -578,7 +593,13 @@ async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_pap
 async fn production_upgrades_legacy_v130_queued_running_and_partial_dbs_safely() {
     for (paper_status, run_status, pid, expected_paper, expected_run) in [
         ("pending", "queued", None, "pending", "cancelled"),
-        ("analyzing", "running", Some(999_999_i64), "cancelled", "cancelled"),
+        (
+            "analyzing",
+            "running",
+            Some(999_999_i64),
+            "cancelled",
+            "cancelled",
+        ),
         ("completed", "partial", None, "completed", "partial"),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -708,7 +729,8 @@ async fn production_serves_legacy_visualizations_read_only() {
 }
 
 #[tokio::test]
-async fn production_preserves_pending_library_path_supports_custom_delete_and_rejects_missing_root() {
+async fn production_preserves_pending_library_path_supports_custom_delete_and_rejects_missing_root()
+{
     let dir = tempfile::tempdir().unwrap();
     let custom_lib = tempfile::tempdir().unwrap();
     let custom_path = custom_lib.path().canonicalize().unwrap();
@@ -770,8 +792,14 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         .json()
         .await
         .unwrap();
-    assert_eq!(updated["library_path"], next_path.to_string_lossy().as_ref());
-    assert_eq!(updated["active_library_path"], custom_path.to_string_lossy().as_ref());
+    assert_eq!(
+        updated["library_path"],
+        next_path.to_string_lossy().as_ref()
+    );
+    assert_eq!(
+        updated["active_library_path"],
+        custom_path.to_string_lossy().as_ref()
+    );
     assert_eq!(updated["library_restart_required"], true);
 
     let after_theme: Value = http
@@ -790,7 +818,10 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         .json()
         .await
         .unwrap();
-    assert_eq!(after_theme["library_path"], next_path.to_string_lossy().as_ref());
+    assert_eq!(
+        after_theme["library_path"],
+        next_path.to_string_lossy().as_ref()
+    );
     assert_eq!(after_theme["library_restart_required"], true);
 
     shutdown(server, &http, &base).await;
@@ -830,7 +861,10 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         cmd.env("TEMP", dir.path()).env("TMP", dir.path());
     }
     let output = cmd.output().unwrap();
-    assert!(!output.status.success(), "Missing custom library must fail closed");
+    assert!(
+        !output.status.success(),
+        "Missing custom library must fail closed"
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("설정된 보관함 폴더를 찾을 수 없습니다"),

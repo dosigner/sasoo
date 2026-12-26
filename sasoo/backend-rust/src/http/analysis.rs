@@ -823,13 +823,9 @@ pub(crate) async fn dispatch(
                             .map(str::to_owned)
                     })
             };
-            crate::storage::executions::reconcile_execution(
-                &service.db,
-                id,
-                execution.as_deref(),
-            )
-            .await
-            .map(|v| Json(v).into_response())
+            crate::storage::executions::reconcile_execution(&service.db, id, execution.as_deref())
+                .await
+                .map(|v| Json(v).into_response())
         }
         _ => return None,
     };

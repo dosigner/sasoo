@@ -673,14 +673,20 @@ mod development {
                     .rows
                     .get(platform.setting_key())
                     .or_else(|| snapshot.rows.get("library_path"))
-                    .and_then(|raw| crate::storage::paths::usable_library_path(raw, &home, platform))
+                    .and_then(|raw| {
+                        crate::storage::paths::usable_library_path(raw, &home, platform)
+                    })
                     .map(|p| clean_path_string(&p))
             })
             .unwrap_or_else(|| library.clone())
         } else {
             library.clone()
         };
-        let dto = settings_from_rows(&snapshot.rows, &configured_library, describe_secrets(&manager)?)?;
+        let dto = settings_from_rows(
+            &snapshot.rows,
+            &configured_library,
+            describe_secrets(&manager)?,
+        )?;
         let mut response = serde_json::to_value(dto)
             .map_err(|_| SasooError::Internal("Cannot encode settings.".into()))?;
         response["active_library_path"] = json!(library);

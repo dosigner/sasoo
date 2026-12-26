@@ -158,9 +158,7 @@ fn is_confirmed_http_error_event(
     permit_state: &str,
     payload_json: Option<&str>,
 ) -> bool {
-    if req_state != "settled"
-        || terminal != Some("incomplete")
-        || permit_state == "remote_unknown"
+    if req_state != "settled" || terminal != Some("incomplete") || permit_state == "remote_unknown"
     {
         return false;
     }
@@ -203,7 +201,11 @@ pub(crate) fn check_monthly_budget_tx(
     } else {
         None
     };
-    let limit = match raw_limit.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let limit = match raw_limit
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(text) => {
             let parsed = text.parse::<Decimal>().map_err(|_| {
                 SasooError::BudgetBlocked("월간 예산 한도 설정값이 올바르지 않습니다.".into())
@@ -245,9 +247,9 @@ pub(crate) fn check_monthly_budget_tx(
         if legacy_sum.is_finite() && legacy_sum > 0.0 {
             let dec = Decimal::from_str_exact(&format!("{legacy_sum:.8}"))
                 .unwrap_or_else(|_| Decimal::from(legacy_sum.ceil() as i64));
-            spent = spent
-                .checked_add(dec)
-                .ok_or_else(|| SasooError::BudgetBlocked("월간 비용 합계가 범위를 초과했습니다.".into()))?;
+            spent = spent.checked_add(dec).ok_or_else(|| {
+                SasooError::BudgetBlocked("월간 비용 합계가 범위를 초과했습니다.".into())
+            })?;
         }
     }
 
@@ -309,7 +311,9 @@ pub(crate) fn check_monthly_budget_tx(
                 &req_state,
                 terminal.as_deref(),
                 &permit_state,
-                (event_count == 1).then_some(payload_json.as_deref()).flatten(),
+                (event_count == 1)
+                    .then_some(payload_json.as_deref())
+                    .flatten(),
             ) {
                 continue;
             }
@@ -361,7 +365,11 @@ pub(crate) fn check_monthly_budget_tx(
             })?;
         }
     }
-    if spent >= limit || spent.checked_add(upcoming_reserve).is_none_or(|t| t > limit) {
+    if spent >= limit
+        || spent
+            .checked_add(upcoming_reserve)
+            .is_none_or(|t| t > limit)
+    {
         return Err(SasooError::BudgetBlocked(format!(
             "월간 예산 한도(${limit:.2})를 초과하여 요청을 차단했습니다 (현재 사용량: ${spent:.2})."
         )));

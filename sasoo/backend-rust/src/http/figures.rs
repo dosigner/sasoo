@@ -166,7 +166,9 @@ fn legacy_image(reader: &LibraryReader, f: &Figure) -> Result<(String, Vec<u8>)>
     } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         "image/webp"
     } else {
-        return Err(SasooError::InvalidInput("Unsupported figure image format".into()));
+        return Err(SasooError::InvalidInput(
+            "Unsupported figure image format".into(),
+        ));
     };
     Ok((mime.into(), bytes))
 }
@@ -214,7 +216,10 @@ where
     let ((mime, bytes), op) = tokio::task::spawn_blocking(move || {
         let (mime, bytes) = figure_image(&source, &observed)?;
         let digest = hash(&bytes);
-        Ok::<_, SasooError>(((mime, bytes), observed.claim(&source.db, production, Some(digest))?))
+        Ok::<_, SasooError>((
+            (mime, bytes),
+            observed.claim(&source.db, production, Some(digest))?,
+        ))
     })
     .await
     .map_err(|_| SasooError::Internal("Figure reader stopped".into()))??;
@@ -266,7 +271,8 @@ where
         .ok()
         .and_then(|v| v["explanation"].as_str())
         .map(str::to_owned);
-    f.settle(&reader.db, op, state, text, cancel, production).await?;
+    f.settle(&reader.db, op, state, text, cancel, production)
+        .await?;
     answer
 }
 

@@ -151,6 +151,7 @@ export interface AnalysisStatus {
   total_tokens_in: number | null;
   total_tokens_out: number | null;
   runtime_state?: string;
+  validation_state?: string | null;
   interactive_supported?: boolean;
   local_experiment_plan?: boolean;
   execution_id?: string | null;

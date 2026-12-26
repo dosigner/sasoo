@@ -547,10 +547,9 @@ impl PdfCandidate {
     ) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
         match self.analysis_source(id) {
             Err(SasooError::NotFound(_)) if self.production => {
-                let _permit = self
-                    .admission
-                    .try_acquire()
-                    .map_err(|_| SasooError::StorageBusy("A PDF operation is still running".into()))?;
+                let _permit = self.admission.try_acquire().map_err(|_| {
+                    SasooError::StorageBusy("A PDF operation is still running".into())
+                })?;
                 self.adopt_legacy(id, &CancellationToken::new())
             }
             other => other,
