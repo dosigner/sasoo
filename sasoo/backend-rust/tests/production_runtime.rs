@@ -328,3 +328,107 @@ async fn production_prepare_python_rollback_requires_production_flag() {
         serde_json::from_slice(&fs::read(backup_dir.join("receipt.json")).unwrap()).unwrap();
     assert_eq!(receipt["target"], "python");
 }
+
+#[tokio::test]
+async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation() {
+    let dir = tempfile::tempdir().unwrap();
+    let paper_dir = dir.path().join("library/legacy_optics");
+    fs::create_dir_all(&paper_dir).unwrap();
+    fs::write(paper_dir.join("legacy.pdf"), SYNTHETIC_PDF).unwrap();
+    let db_path = dir.path().join("sasoo.db");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    conn.execute(
+        "INSERT INTO papers(id, title, folder_name, status, domain) VALUES(1, 'Legacy Optics Paper', 'legacy_optics', 'completed', 'optics')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO figures(id, paper_id, figure_num, caption, file_path, detailed_explanation, extraction_engine)
+         VALUES(10, 1, 'Fig. 1', 'Legacy chart', 'legacy_optics/figures/fig1.png', 'Saved legacy explanation.', 'legacy_python')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO analysis_results(paper_id, phase, result, model_used, cost_usd)
+         VALUES(1, 'screening', '{\"domain\":\"optics\",\"summary\":\"Legacy summary\"}', 'gpt-6-luna', 0.01)",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+
+    // 1. Saved legacy figure explanation returns 200 without requiring xberg-embedded-image.
+    let fig_res = http
+        .post(format!("{base}/api/analysis/1/figures/10/explain"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(fig_res.status(), StatusCode::OK);
+    let fig_body: Value = fig_res.json().await.unwrap();
+    assert_eq!(fig_body["explanation"], "Saved legacy explanation.");
+
+    // 2. Chat auto-adopts the legacy PDF into pdf_candidate_current without clobbering legacy rows.
+    let chat_res = http
+        .post(format!("{base}/api/analysis/1/chat"))
+        .bearer_auth(API_TOKEN)
+        .json(&json!({ "message": "핵심 내용 요약", "persist": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(chat_res.status(), StatusCode::OK);
+    let chat_text = chat_res.text().await.unwrap();
+    assert!(chat_text.contains("\"type\":\"done\""), "chat output: {chat_text}");
+
+    let conn = Connection::open(&db_path).unwrap();
+    let adopted: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pdf_candidate_current WHERE paper_id = 1)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(adopted, "Legacy paper should have been adopted into pdf_candidate_current");
+    let title: String = conn
+        .query_row("SELECT title FROM papers WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(title, "Legacy Optics Paper");
+    let saved_exp: String = conn
+        .query_row(
+            "SELECT detailed_explanation FROM figures WHERE id = 10",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved_exp, "Saved legacy explanation.");
+    let saved_results: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM analysis_results WHERE paper_id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved_results, 1);
+    drop(conn);
+
+    // 3. Re-analysis returns 400 (missing API key), NOT 404.
+    let run_res = http
+        .post(format!("{base}/api/analysis/1/run"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(run_res.status(), StatusCode::BAD_REQUEST);
+    let run_body: Value = run_res.json().await.unwrap();
+    assert!(
+        run_body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("API 키가 설정되지 않았습니다")
+    );
+
+    shutdown(server, &http, &base).await;
+}

@@ -276,7 +276,7 @@ pub fn open_production(
     let prepare_db = db.clone();
     let root = paths.app_data_root.clone();
     let admit: FixtureSource = Arc::new(move |paper| {
-        let (path, receipt, document) = prepare_pdf.analysis_source(paper)?;
+        let (path, receipt, document) = prepare_pdf.ensure_analysis_source(paper)?;
         let fixture = super::live_analysis::prepare_production(
             &prepare_db,
             &root,

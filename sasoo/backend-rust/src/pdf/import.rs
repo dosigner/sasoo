@@ -33,6 +33,7 @@ pub const CANDIDATE_MARKER: &str = "isolated-native-text-v2\n";
 pub struct PdfCandidate {
     pub db: Db,
     pub library_root: PathBuf,
+    search_roots: Vec<PathBuf>,
     root: PathBuf,
     validation: bool,
     runtime: bool,
@@ -148,6 +149,7 @@ impl PdfCandidate {
         Self::open_in_mode(
             paths.app_data_root.clone(),
             Some(paths.library_root.clone()),
+            Some(paths.library_search_roots.clone()),
             false,
             true,
             true,
@@ -155,12 +157,13 @@ impl PdfCandidate {
     }
 
     fn open_in(root: PathBuf, validation: bool, runtime: bool) -> Result<Self> {
-        Self::open_in_mode(root, None, validation, runtime, false)
+        Self::open_in_mode(root, None, None, validation, runtime, false)
     }
 
     fn open_in_mode(
         root: PathBuf,
         library_override: Option<PathBuf>,
+        search_roots_override: Option<Vec<PathBuf>>,
         validation: bool,
         runtime: bool,
         production: bool,
@@ -258,9 +261,19 @@ impl PdfCandidate {
         }
         // A collision or a partial schema is an error, never an invitation to repair it.
         db.blocking_call(|conn| {conn.prepare("SELECT v.version,v.paper_id,v.filename,v.source_sha256,v.options_sha256,v.document_sha256,c.version FROM pdf_candidate_versions v LEFT JOIN pdf_candidate_current c ON c.paper_id=v.paper_id LIMIT 0").map_err(db_sql_error)?; Ok(())})?;
+        let search_roots = if production {
+            search_roots_override
+                .unwrap_or_else(|| vec![library.clone()])
+                .into_iter()
+                .filter_map(|p| p.canonicalize().ok())
+                .collect()
+        } else {
+            vec![library.clone()]
+        };
         Ok(Self {
             db,
             library_root: library,
+            search_roots,
             root,
             validation,
             runtime,
@@ -378,7 +391,7 @@ impl PdfCandidate {
         Ok(())
     }
 
-    fn folder(&self, id: PaperId) -> Result<PathBuf> {
+    fn folder_with_name(&self, id: PaperId) -> Result<(String, PathBuf)> {
         let folder: String = self.db.blocking_call(move |conn| {
             conn.query_row("SELECT folder_name FROM papers WHERE id=?1", [id.0], |r| {
                 r.get(0)
@@ -388,7 +401,20 @@ impl PdfCandidate {
             .ok_or_else(|| SasooError::NotFound("Paper not found".into()))
         })?;
         component(&folder)?;
-        contained(&self.library_root, &self.library_root.join(folder))
+        if self.production {
+            for root in &self.search_roots {
+                let candidate = root.join(&folder);
+                if candidate.exists() {
+                    return Ok((folder.clone(), contained(root, &candidate)?));
+                }
+            }
+        }
+        let path = contained(&self.library_root, &self.library_root.join(&folder))?;
+        Ok((folder, path))
+    }
+
+    fn folder(&self, id: PaperId) -> Result<PathBuf> {
+        self.folder_with_name(id).map(|(_, path)| path)
     }
 
     fn version_dir(&self, folder: &Path, version: &str) -> Result<PathBuf> {
@@ -502,6 +528,200 @@ impl PdfCandidate {
             receipt,
             document,
         ))
+    }
+
+    /// Ensure a native extraction exists for `id`, adopting a legacy Python
+    /// paper's original PDF in production without touching saved legacy results.
+    pub fn ensure_analysis_source(
+        &self,
+        id: PaperId,
+    ) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
+        match self.analysis_source(id) {
+            Err(SasooError::NotFound(_)) if self.production => {
+                let _permit = self
+                    .admission
+                    .try_acquire()
+                    .map_err(|_| SasooError::StorageBusy("A PDF operation is still running".into()))?;
+                self.adopt_legacy(id, &CancellationToken::new())
+            }
+            other => other,
+        }
+    }
+
+    /// Same as `ensure_analysis_source` when the caller already holds `self.admission`.
+    pub fn ensure_analysis_source_admitted(
+        &self,
+        id: PaperId,
+        cancel: &CancellationToken,
+    ) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
+        match self.analysis_source(id) {
+            Err(SasooError::NotFound(_)) if self.production => self.adopt_legacy(id, cancel),
+            other => other,
+        }
+    }
+
+    fn adopt_legacy(
+        &self,
+        id: PaperId,
+        cancel: &CancellationToken,
+    ) -> Result<(PathBuf, VersionReceipt, DocumentArtifact)> {
+        self.check_authority()?;
+        let deleted: bool = self.db.blocking_call(move |conn| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)",
+                [id.0],
+                |r| r.get(0),
+            )
+            .map_err(db_sql_error)
+        })?;
+        if deleted {
+            return Err(SasooError::NotFound("Paper not found".into()));
+        }
+        let (folder_name, folder) = self.folder_with_name(id)?;
+        let meta = fs::symlink_metadata(&folder).map_err(|_| {
+            SasooError::NotFound("논문 폴더에서 원본 PDF 파일을 찾을 수 없습니다.".into())
+        })?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(SasooError::Forbidden(
+                "Paper folder must be a non-symlink directory".into(),
+            ));
+        }
+        let mut pdfs: Vec<(String, PathBuf)> = Vec::new();
+        for entry in fs::read_dir(&folder)? {
+            let entry = entry?;
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if file_name.starts_with('.') || !file_name.to_ascii_lowercase().ends_with(".pdf") {
+                continue;
+            }
+            let path = entry.path();
+            let entry_meta = fs::symlink_metadata(&path)?;
+            if entry_meta.file_type().is_symlink() || !entry_meta.is_file() {
+                continue;
+            }
+            pdfs.push((file_name, path));
+        }
+        let (filename, pdf_path) = match pdfs.len() {
+            0 => {
+                return Err(SasooError::NotFound(
+                    "논문 폴더에서 원본 PDF 파일을 찾을 수 없습니다.".into(),
+                ));
+            }
+            1 => pdfs.pop().unwrap(),
+            _ => {
+                let preferred = format!("{folder_name}.pdf");
+                let matches: Vec<_> = pdfs
+                    .into_iter()
+                    .filter(|(name, _)| name.eq_ignore_ascii_case(&preferred))
+                    .collect();
+                if matches.len() == 1 {
+                    matches.into_iter().next().unwrap()
+                } else {
+                    return Err(SasooError::Conflict(
+                        "논문 폴더에 여러 PDF 파일이 있어 자동 전환할 수 없습니다.".into(),
+                    ));
+                }
+            }
+        };
+        component(&filename)?;
+        let pdf_path = contained(&folder, &pdf_path)?;
+        let bytes = read_bounded(&pdf_path, MAX_PDF_BYTES as u64)?;
+        if !valid_pdf_header(&bytes) {
+            return Err(SasooError::InvalidInput("Invalid PDF header.".into()));
+        }
+        let source_sha256: [u8; 32] = Sha256::digest(&bytes).into();
+        let operation = self.operation()?;
+        let options = native_options();
+        let mut artifact = self.extract(
+            &PdfInput {
+                path: pdf_path.clone(),
+                source_sha256,
+            },
+            &options,
+            cancel,
+            operation,
+        )?;
+        // Legacy adoption must never modify existing legacy figures or folders.
+        for image in &mut artifact.images {
+            image.encoded.clear();
+        }
+        cancelled(cancel)?;
+        let runtime_dir = folder.join(".sasoo-runtime");
+        if let Ok(m) = fs::symlink_metadata(&runtime_dir)
+            && (m.file_type().is_symlink() || !m.is_dir())
+        {
+            return Err(SasooError::Forbidden(
+                "Runtime directory cannot be a symlink".into(),
+            ));
+        }
+        let parent = runtime_dir.join("pdf");
+        fs::create_dir_all(&parent)?;
+        if parent.symlink_metadata()?.file_type().is_symlink() {
+            return Err(SasooError::Forbidden(
+                "PDF runtime directory cannot be a symlink".into(),
+            ));
+        }
+        let parent = contained(&folder, &parent)?;
+        let version = uuid::Uuid::new_v4().to_string();
+        let receipt = save_version(
+            &parent.join(&version),
+            &version,
+            &artifact,
+            &options,
+            NATIVE_SETTINGS,
+        )?;
+        load_version(&parent.join(&version), &receipt.document_sha256)?;
+        cancelled(cancel)?;
+        self.check_authority()?;
+        let token = cancel.clone();
+        let _publication_guard = self
+            .active
+            .lock()
+            .map_err(|_| SasooError::Internal("PDF publication fence stopped".into()))?;
+        let pdf_check = pdf_path.clone();
+        let name_for_tx = filename.clone();
+        self.db.blocking_call(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(db_sql_error)?;
+            let allowed: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0)
+                     AND EXISTS(SELECT 1 FROM papers WHERE id=?1)
+                     AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)",
+                    [id.0],
+                    |r| r.get(0),
+                )
+                .map_err(db_sql_error)?;
+            if !allowed {
+                return Err(SasooError::Conflict(
+                    "Paper is unavailable or runtime is shutting down".into(),
+                ));
+            }
+            cancelled(&token)?;
+            if let Some(existing) = tx
+                .query_row(
+                    "SELECT version FROM pdf_candidate_current WHERE paper_id=?1",
+                    [id.0],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(db_sql_error)?
+            {
+                publish_operation(&tx, operation, &existing)?;
+                tx.commit().map_err(db_sql_error)?;
+                return Ok(());
+            }
+            if hash(&read_bounded(&pdf_check, MAX_PDF_BYTES as u64)?) != receipt.source_sha256 {
+                return Err(SasooError::Conflict(
+                    "Source PDF changed before legacy adoption commit".into(),
+                ));
+            }
+            insert_version(&tx, id, &name_for_tx, &receipt)?;
+            publish_operation(&tx, operation, &receipt.version)?;
+            tx.commit().map_err(db_sql_error)
+        })?;
+        drop(_publication_guard);
+        self.analysis_source(id)
     }
 
     pub(crate) fn extraction_status(&self, id: PaperId) -> Result<(bool, Value)> {
