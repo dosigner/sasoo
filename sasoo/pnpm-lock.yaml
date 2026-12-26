@@ -6,7 +6,7 @@ settings:
 
 overrides:
   '@xmldom/xmldom@<=0.8.14': 0.9.12
-  brace-expansion@<1.1.21: 1.1.22
+  brace-expansion@<1.1.21: 5.1.6
   brace-expansion@>=2.0.0 <2.1.7: 2.1.8
   brace-expansion@>=4.0.0 <5.0.12: 5.0.12
   form-data@>=4.0.0 <4.0.6: 4.0.7
@@ -395,9 +395,6 @@ packages:
   bluebird@3.7.2:
     resolution: {integrity: sha512-XpNj6GDQzdfW+r2Wnn7xiSAd7TM3jzkxGXBGTtWKuSXv1xUV+azxAm8jdWZN06QTQk+2N2XB9jRDkvbmQmcRtg==}
 
-  brace-expansion@1.1.22:
-    resolution: {integrity: sha512-CKLDTuSsN0+r1ThM0WkzzBI7dnPI6xEGfa/JnVYIK9JNBA1N1NyPwXVHor//NKD/y3sDxp764sZdLhFK7pH8XQ==}
-
   brace-expansion@2.1.8:
     resolution: {integrity: sha512-BnlDzDYQoplTsZSvPi86CNzmbcb07X8ufR8fk1zivaiEJlXJkiq1MQyDCVmlWcsWbj6aWXqHnrwwevbrm/Saig==}
 
@@ -480,9 +477,6 @@ packages:
   compare-version@0.1.2:
     resolution: {integrity: sha512-pJDh5/4wrEnXX/VWRZvruAGHkzKdr46z11OlTPN+VrATlWWhSKewNCJ1futCO5C7eJB3nPMFZA1LeYtcFboZ2A==}
     engines: {node: '>=0.10.0'}
-
-  concat-map@0.0.1:
-    resolution: {integrity: sha512-/Srv4dswyQNBfohGpz9o6Yb3Gz3SrUDqBH5rTuhGR7ahtlbYKnVxw2bCFMRljaA7EXHaXZ8wsHdodFvbkhKmqg==}
 
   concurrently@10.0.7:
     resolution: {integrity: sha512-zMCeLhawVIj3SLbpg0/BWCdJl1wcBSpcHKbNrhaM01P3xAlEWcH30Lea2q+F4uGZ7YM0scDK0dgpWyn1uCJj6w==}
@@ -1838,11 +1832,6 @@ snapshots:
 
   bluebird@3.7.2: {}
 
-  brace-expansion@1.1.22:
-    dependencies:
-      balanced-match: 1.0.2
-      concat-map: 0.0.1
-
   brace-expansion@2.1.8:
     dependencies:
       balanced-match: 1.0.2
@@ -1940,8 +1929,6 @@ snapshots:
       delayed-stream: 1.0.0
 
   compare-version@0.1.2: {}
-
-  concat-map@0.0.1: {}
 
   concurrently@10.0.7:
     dependencies:
@@ -2425,7 +2412,7 @@ snapshots:
 
   minimatch@3.1.5:
     dependencies:
-      brace-expansion: 1.1.22
+      brace-expansion: 5.1.6
 
   minimatch@5.1.9:
     dependencies:
