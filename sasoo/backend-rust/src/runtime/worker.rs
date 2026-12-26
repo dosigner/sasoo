@@ -174,7 +174,12 @@ fn run_validation_inner(
     let provider = input.budget.provider;
     let config = input.context.snapshot.snapshot();
     let same_provider = config.provider_roles.get("deep_dive") == Some(&provider);
-    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    let credentials = if request.production {
+        CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root)
+            .with_legacy_read_only(root)
+    } else {
+        CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root)
+    };
     let mut keys = HashMap::new();
     for reference in &config.secret_refs {
         let id = reference.provider;
@@ -588,6 +593,7 @@ mod tests {
             owner_id,
             pid: std::process::id(),
             instance_id: Uuid::new_v4(),
+            process_started_at_ms: None,
         };
         let encoded = serde_json::to_string(&identity).unwrap();
         db.blocking_call(move |c| {

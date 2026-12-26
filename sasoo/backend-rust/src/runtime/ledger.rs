@@ -150,6 +150,225 @@ pub struct Ledger {
     spool_root: PathBuf,
 }
 
+pub(crate) const DEFAULT_MONTHLY_BUDGET_USD: i64 = 50;
+
+fn is_confirmed_http_error_event(
+    req_state: &str,
+    terminal: Option<&str>,
+    permit_state: &str,
+    payload_json: Option<&str>,
+) -> bool {
+    if req_state != "settled"
+        || terminal != Some("incomplete")
+        || permit_state == "remote_unknown"
+    {
+        return false;
+    }
+    let Some(payload) = payload_json.and_then(|s| serde_json::from_str::<Json>(s).ok()) else {
+        return false;
+    };
+    let status = payload
+        .get("content")
+        .and_then(|c| c.get("http_status"))
+        .and_then(Json::as_u64);
+    let reason = payload
+        .get("usage")
+        .and_then(|u| u.get("reason"))
+        .and_then(Json::as_str);
+    matches!(status, Some(400..=599) if !matches!(status, Some(408 | 504)))
+        && reason == Some("http_error")
+}
+
+/// Enforce the monthly USD ceiling (default $50 USD, or `settings.monthly_budget_usd`)
+/// across legacy `analysis_results` and runtime `runtime_permits` for the current UTC month.
+pub(crate) fn check_monthly_budget_tx(
+    conn: &rusqlite::Connection,
+    upcoming_reserve: Decimal,
+) -> Result<()> {
+    let has_settings: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(db_sql_error)?;
+    let raw_limit: Option<String> = if has_settings {
+        conn.query_row(
+            "SELECT value FROM settings WHERE key='monthly_budget_usd'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_sql_error)?
+    } else {
+        None
+    };
+    let limit = match raw_limit.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(text) => {
+            let parsed = text.parse::<Decimal>().map_err(|_| {
+                SasooError::BudgetBlocked("월간 예산 한도 설정값이 올바르지 않습니다.".into())
+            })?;
+            if parsed <= Decimal::ZERO {
+                return Err(SasooError::BudgetBlocked(
+                    "월간 예산 한도 설정값은 0보다 커야 합니다.".into(),
+                ));
+            }
+            parsed
+        }
+        None => Decimal::from(DEFAULT_MONTHLY_BUDGET_USD),
+    };
+    let month: String = conn
+        .query_row("SELECT strftime('%Y-%m','now')", [], |r| r.get(0))
+        .map_err(db_sql_error)?;
+    let mut spent = Decimal::ZERO;
+
+    let has_legacy: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='analysis_results')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_legacy {
+        let legacy_sum: f64 = conn
+            .query_row(
+                "SELECT COALESCE(SUM(cost_usd), 0.0)
+                 FROM analysis_results
+                 WHERE phase != 'error'
+                   AND COALESCE(input_hash, '') NOT GLOB 'rust-export:*'
+                   AND cost_usd > 0
+                   AND strftime('%Y-%m', created_at) = ?1",
+                [&month],
+                |r| r.get(0),
+            )
+            .map_err(db_sql_error)?;
+        if legacy_sum.is_finite() && legacy_sum > 0.0 {
+            let dec = Decimal::from_str_exact(&format!("{legacy_sum:.8}"))
+                .unwrap_or_else(|_| Decimal::from(legacy_sum.ceil() as i64));
+            spent = spent
+                .checked_add(dec)
+                .ok_or_else(|| SasooError::BudgetBlocked("월간 비용 합계가 범위를 초과했습니다.".into()))?;
+        }
+    }
+
+    let has_permits: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_permits')
+             AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='runtime_requests')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(db_sql_error)?;
+    if has_permits {
+        let mut stmt = conn
+            .prepare(
+                "SELECT r.request_id, p.reservation_decimal, p.state, r.state, r.terminal, r.spec_json,
+                        (SELECT COUNT(*) FROM runtime_usage_events u WHERE u.request_id=r.request_id),
+                        (SELECT u.usage_state FROM runtime_usage_events u WHERE u.request_id=r.request_id LIMIT 1),
+                        (SELECT u.payload_json FROM runtime_usage_events u WHERE u.request_id=r.request_id LIMIT 1)
+                 FROM runtime_permits p
+                 JOIN runtime_requests r ON r.request_id = p.request_id
+                 WHERE strftime('%Y-%m', COALESCE(r.dispatched_at_ms, r.created_at_ms)/1000.0, 'unixepoch') = ?1
+                   AND NOT (
+                     json_valid(r.spec_json)
+                     AND json_extract(r.spec_json,'$.spec.instructions') IN ('gemini_files_upload','gemini_files_poll')
+                   )",
+            )
+            .map_err(db_sql_error)?;
+        let rows = stmt
+            .query_map([&month], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, Option<String>>(8)?,
+                ))
+            })
+            .map_err(db_sql_error)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(db_sql_error)?;
+        drop(stmt);
+        for (
+            req_id,
+            amount,
+            permit_state,
+            req_state,
+            terminal,
+            spec_json,
+            event_count,
+            usage_state,
+            payload_json,
+        ) in rows
+        {
+            if is_confirmed_http_error_event(
+                &req_state,
+                terminal.as_deref(),
+                &permit_state,
+                (event_count == 1).then_some(payload_json.as_deref()).flatten(),
+            ) {
+                continue;
+            }
+            let reserved = match amount.as_deref() {
+                Some(text) => {
+                    let v = text.parse::<Decimal>().map_err(|_| {
+                        SasooError::BudgetBlocked("기존 요청 예약 금액이 올바르지 않습니다.".into())
+                    })?;
+                    if v < Decimal::ZERO {
+                        return Err(SasooError::BudgetBlocked(
+                            "기존 요청 예약 금액이 음수입니다.".into(),
+                        ));
+                    }
+                    v
+                }
+                None => {
+                    if matches!(
+                        permit_state.as_str(),
+                        "reserved" | "remote_unknown" | "settled_usage_unknown" | "over_budget"
+                    ) {
+                        return Err(SasooError::BudgetBlocked(
+                            "기존 요청 예약 금액을 확인할 수 없어 월간 예산을 검증하지 못했습니다."
+                                .into(),
+                        ));
+                    }
+                    Decimal::ZERO
+                }
+            };
+            let charged = if permit_state == "settled_known"
+                && req_state == "settled"
+                && terminal.as_deref() == Some("complete")
+                && event_count == 1
+                && usage_state.as_deref() == Some("reported")
+            {
+                payload_json
+                    .as_deref()
+                    .and_then(|p| settled_known_actual_cost(&req_id, &spec_json, p, reserved))
+                    .unwrap_or(reserved)
+            } else if matches!(
+                permit_state.as_str(),
+                "reserved" | "remote_unknown" | "settled_usage_unknown" | "over_budget"
+            ) {
+                reserved
+            } else {
+                Decimal::ZERO
+            };
+            spent = spent.checked_add(charged).ok_or_else(|| {
+                SasooError::BudgetBlocked("월간 비용 합계가 범위를 초과했습니다.".into())
+            })?;
+        }
+    }
+    if spent >= limit || spent.checked_add(upcoming_reserve).is_none_or(|t| t > limit) {
+        return Err(SasooError::BudgetBlocked(format!(
+            "월간 예산 한도(${limit:.2})를 초과하여 요청을 차단했습니다 (현재 사용량: ${spent:.2})."
+        )));
+    }
+    Ok(())
+}
+
 impl Ledger {
     pub fn open(db: Db, spool_root: PathBuf) -> Result<Self> {
         if !spool_root.is_absolute() {
@@ -352,17 +571,28 @@ impl Ledger {
                 return Err(SasooError::BudgetBlocked("Live approval belongs to another execution".into()));
             }
             let blocked: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id
-                 WHERE r.execution_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown')
-                 OR p.state IN ('over_budget','authentication_failed','rate_limited')))",
+                if policy.production {
+                    "SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id
+                     WHERE r.execution_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown')
+                     OR p.state IN ('over_budget','authentication_failed')))"
+                } else {
+                    "SELECT EXISTS(SELECT 1 FROM runtime_requests r LEFT JOIN runtime_permits p ON p.request_id=r.request_id
+                     WHERE r.execution_id=?1 AND (r.state IN ('outcome_unknown','recovery_unknown')
+                     OR p.state IN ('over_budget','authentication_failed','rate_limited')))"
+                },
                 [&execution], |r| r.get(0),
             ).map_err(db_sql_error)?;
             if blocked {
                 return Err(SasooError::BudgetBlocked("A prior live request blocked this execution".into()));
             }
+            if policy.production {
+                check_monthly_budget_tx(&tx, reserve)?;
+            }
             let mut stmt = tx.prepare(
                 "SELECT p.request_id,p.reservation_decimal,p.policy_version,p.state,r.state,r.terminal,
-                        CASE WHEN p.state='settled_known' AND r.state='settled' AND r.terminal='complete' THEN r.spec_json END
+                        CASE WHEN (p.state='settled_known' AND r.state='settled' AND r.terminal='complete')
+                               OR (r.state='settled' AND r.terminal='incomplete' AND p.state!='remote_unknown')
+                             THEN r.spec_json END
                  FROM runtime_permits p
                  JOIN runtime_requests r ON r.request_id=p.request_id
                  WHERE r.execution_id=?1"
@@ -389,7 +619,36 @@ impl Ledger {
                 if reserved < Decimal::ZERO {
                     return Err(SasooError::BudgetBlocked("Existing live reservation is invalid".into()));
                 }
-                let charged = if permit_state == "settled_known"
+                let charged = if policy.production
+                    && req_state == "settled"
+                    && terminal.as_deref() == Some("incomplete")
+                    && permit_state != "remote_unknown"
+                {
+                    let event_count: i64 = tx.query_row(
+                        "SELECT COUNT(*) FROM runtime_usage_events WHERE request_id=?1",
+                        [&req_id],
+                        |r| r.get(0),
+                    ).map_err(db_sql_error)?;
+                    let payload = if event_count == 1 {
+                        tx.query_row(
+                            "SELECT payload_json FROM runtime_usage_events WHERE request_id=?1",
+                            [&req_id],
+                            |r| r.get::<_, Option<String>>(0),
+                        ).optional().map_err(db_sql_error)?.flatten()
+                    } else {
+                        None
+                    };
+                    if is_confirmed_http_error_event(
+                        &req_state,
+                        terminal.as_deref(),
+                        &permit_state,
+                        payload.as_deref(),
+                    ) {
+                        Decimal::ZERO
+                    } else {
+                        reserved
+                    }
+                } else if permit_state == "settled_known"
                     && req_state == "settled"
                     && terminal.as_deref() == Some("complete")
                 {

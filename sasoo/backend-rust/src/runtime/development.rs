@@ -271,6 +271,16 @@ pub fn open_production(
         migrate_owned_db(&db, &backup)?;
     }
     crate::storage::discussion::ensure_discussion_context_in(&db, true)?;
+    if let Err(error) = crate::storage::credentials::CredentialManager::for_db(
+        Arc::new(crate::storage::credentials::OsKeyStore),
+        db.clone(),
+        &paths.app_data_root,
+    )
+    .with_legacy_read_only(&paths.app_data_root)
+    .migrate_legacy_keys()
+    {
+        eprintln!("Legacy credential migration skipped: {error}");
+    }
 
     let prepare_pdf = pdf.clone();
     let prepare_db = db.clone();

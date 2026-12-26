@@ -181,9 +181,11 @@ fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Resu
         _ => return Err(blocked()),
     };
     let rows = crate::storage::settings::read_settings(db)?;
-    let model_settings = crate::analysis::model_registry::ModelSettings::from_stored_rows(&rows)?;
+    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root)
+        .with_legacy_read_only(root);
+    let model_settings =
+        crate::analysis::model_registry::resolve_effective_model_settings(&rows, &credentials)?;
     let choice = crate::analysis::model_registry::resolve_role(role, &model_settings)?;
-    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
     if credentials.read_secret(choice.provider)?.is_none() {
         return Err(SasooError::CredentialUnavailable(
             "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
@@ -377,10 +379,13 @@ fn admit_with_mode(
     .to_string();
     db.blocking_call(move |conn| {
         let tx=conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
-        if matches!(p.purpose.as_str(),"chat"|"image") {
+        if !production && matches!(p.purpose.as_str(),"chat"|"image") {
             let setting=if p.purpose=="chat" {"ai_provider"} else {"image_provider"};
             let mismatch:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1 AND value!=?2)",params![setting,provider],|r|r.get(0)).map_err(db_sql_error)?;
             if mismatch { return Err(SasooError::BudgetBlocked("Selected provider differs from the interactive approval".into())); }
+        }
+        if production {
+            super::ledger::check_monthly_budget_tx(&tx, reserve)?;
         }
         let valid:bool=tx.query_row(
             if production {
@@ -438,7 +443,12 @@ pub async fn call_for(
         ));
     }
     let p = policy_for(db, root, production, request.paper_id, &request.purpose)?;
-    let credentials = CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root);
+    let credentials = if production {
+        CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root)
+            .with_legacy_read_only(root)
+    } else {
+        CredentialManager::for_db(Arc::new(OsKeyStore), db.clone(), root)
+    };
     if credentials.epoch(p.provider)?.0 != p.credential_epoch {
         return Err(blocked());
     }

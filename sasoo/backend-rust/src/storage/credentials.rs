@@ -180,6 +180,46 @@ impl CredentialManager {
         self
     }
 
+    /// One-time migration for v0.6.x `.sasoo_key`-encrypted rows into the OS key store.
+    /// Leaves `.sasoo_key` untouched for rollback safety.
+    pub fn migrate_legacy_keys(&self) -> Result<usize> {
+        let Some(path) = &self.legacy_key_path else {
+            return Ok(0);
+        };
+        let Some(legacy_key) = read_legacy_key(path)? else {
+            return Ok(0);
+        };
+        let legacy_cipher = parse_key(&legacy_key)?;
+        let primary = self.keys.get_key().map_err(KeyStoreFailure::into_sasoo)?;
+        let primary_cipher = primary.as_ref().map(parse_key).transpose()?;
+        let mut updates = Vec::new();
+        for provider in [ProviderId::OpenAi, ProviderId::Gemini] {
+            let record = self.repository.read(provider)?;
+            let Some(stored) = record.stored.filter(|v| !v.is_empty()) else {
+                continue;
+            };
+            let Some(token) = stored.strip_prefix(ENCRYPTED_PREFIX) else {
+                continue;
+            };
+            if primary_cipher
+                .as_ref()
+                .is_some_and(|cipher| cipher.decrypt(token).is_ok())
+            {
+                continue;
+            }
+            if let Ok(plain) = legacy_cipher.decrypt(token) {
+                let value = decode_plain(plain)?;
+                updates.push((SecretUpdate::Set { provider, value }, record.epoch));
+            }
+        }
+        if updates.is_empty() {
+            return Ok(0);
+        }
+        let count = updates.len();
+        self.apply_settings_update(updates, BTreeMap::new())?;
+        Ok(count)
+    }
+
     pub fn epoch(&self, provider: ProviderId) -> Result<KeyEpoch> {
         Ok(self.repository.read(provider)?.epoch)
     }
@@ -462,5 +502,95 @@ impl DbCredentialRepository {
             tx.commit().map_err(db_sql_error)?;
             Ok(epochs)
         })
+    }
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    struct MemKeyStore(Mutex<Option<String>>);
+    impl KeyStore for MemKeyStore {
+        fn get_key(&self) -> std::result::Result<Option<SecretString>, KeyStoreFailure> {
+            Ok(self.0.lock().unwrap().clone().map(SecretString::from))
+        }
+        fn set_key(&self, key: &SecretString) -> std::result::Result<(), KeyStoreFailure> {
+            *self.0.lock().unwrap() = Some(key.expose_secret().to_owned());
+            Ok(())
+        }
+    }
+
+    struct MemRepo(Mutex<HashMap<ProviderId, SecretRecord>>);
+    impl CredentialRepository for MemRepo {
+        fn authorize_write(&self) -> Result<()> {
+            Ok(())
+        }
+        fn read(&self, provider: ProviderId) -> Result<SecretRecord> {
+            Ok(self.0.lock().unwrap().get(&provider).cloned().unwrap_or(SecretRecord {
+                stored: None,
+                epoch: KeyEpoch(0),
+            }))
+        }
+        fn commit_batch(
+            &self,
+            secrets: Vec<EncryptedSecretUpdate>,
+            _settings: BTreeMap<String, String>,
+        ) -> Result<Vec<(ProviderId, KeyEpoch)>> {
+            let mut map = self.0.lock().unwrap();
+            let mut out = Vec::new();
+            for s in secrets {
+                let next = KeyEpoch(s.expected_epoch.0 + 1);
+                map.insert(
+                    s.provider,
+                    SecretRecord {
+                        stored: s.ciphertext,
+                        epoch: next,
+                    },
+                );
+                out.push((s.provider, next));
+            }
+            Ok(out)
+        }
+    }
+
+    #[test]
+    fn migrate_legacy_keys_reencrypts_into_keystore_and_preserves_legacy_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_key = Fernet::generate_key();
+        let legacy_path = dir.path().join(LEGACY_KEY_FILENAME);
+        std::fs::write(&legacy_path, &legacy_key).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&legacy_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let encrypted = format!(
+            "{ENCRYPTED_PREFIX}{}",
+            Fernet::new(&legacy_key).unwrap().encrypt(b"sk-legacy-1234567890")
+        );
+        let keys = Arc::new(MemKeyStore(Mutex::new(None)));
+        let repo = Arc::new(MemRepo(Mutex::new(HashMap::from([(
+            ProviderId::OpenAi,
+            SecretRecord {
+                stored: Some(encrypted),
+                epoch: KeyEpoch(1),
+            },
+        )]))));
+        let mgr = CredentialManager::new(keys.clone(), repo.clone(), Some(dir.path()))
+            .with_legacy_read_only(dir.path());
+
+        assert_eq!(mgr.migrate_legacy_keys().unwrap(), 1);
+        assert!(keys.0.lock().unwrap().is_some());
+        assert_eq!(std::fs::read_to_string(&legacy_path).unwrap(), legacy_key);
+        // Second run is a no-op because the OS keystore key now decrypts the row.
+        assert_eq!(mgr.migrate_legacy_keys().unwrap(), 0);
+        // Reading without legacy fallback works with the new keystore key.
+        let clean = CredentialManager::new(keys, repo, Some(dir.path()));
+        assert_eq!(
+            clean.read_secret(ProviderId::OpenAi).unwrap().unwrap().expose_secret(),
+            "sk-legacy-1234567890"
+        );
     }
 }

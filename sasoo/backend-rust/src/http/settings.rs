@@ -640,7 +640,12 @@ mod development {
                 // The desktop form always echoes the path. It cannot redirect a running server.
                 patch.stored_updates.remove("library_path");
             }
-            let manager = CredentialManager::new(keys.clone(), snapshot.clone(), Some(root));
+            let manager = if production {
+                CredentialManager::new(keys.clone(), snapshot.clone(), Some(root))
+                    .with_legacy_read_only(root)
+            } else {
+                CredentialManager::new(keys.clone(), snapshot.clone(), Some(root))
+            };
             // Fail before committing unrelated settings if a saved key cannot be accessed.
             for (name, provider) in [
                 ("openai_api_key", ProviderId::OpenAi),
@@ -653,7 +658,11 @@ mod development {
             persist(&manager, patch, &snapshot.epochs)?;
             snapshot = Arc::new(Snapshot::load(db)?);
         }
-        let manager = CredentialManager::new(keys, snapshot.clone(), Some(root));
+        let manager = if production {
+            CredentialManager::new(keys, snapshot.clone(), Some(root)).with_legacy_read_only(root)
+        } else {
+            CredentialManager::new(keys, snapshot.clone(), Some(root))
+        };
         let configured_library = if production {
             let platform = crate::storage::paths::host_platform();
             let home = std::env::var_os("HOME")

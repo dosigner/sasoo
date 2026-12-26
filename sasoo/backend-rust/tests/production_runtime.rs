@@ -837,3 +837,49 @@ async fn production_preserves_pending_library_path_supports_custom_delete_and_re
         "unexpected stderr: {stderr}"
     );
 }
+
+#[tokio::test]
+async fn production_blocks_analysis_when_monthly_budget_is_exhausted() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES('openai_api_key', 'sk-test-monthly-budget'), ('ai_provider', 'openai'), ('monthly_budget_usd', '2.00')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO papers(id, title, folder_name, status, domain) VALUES(99, 'Prior', 'prior', 'completed', 'optics')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO analysis_results(paper_id, phase, result, model_used, cost_usd, created_at)
+         VALUES(99, 'screening', '{}', 'gpt-6-luna', 2.50, strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+        [],
+    )
+    .unwrap();
+    drop(conn);
+
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let paper_id = upload_synthetic_pdf(&http, &base).await;
+
+    let run_res = http
+        .post(format!("{base}/api/analysis/{paper_id}/run"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(run_res.status(), StatusCode::PAYMENT_REQUIRED);
+    let body: Value = run_res.json().await.unwrap();
+    assert!(
+        body["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("월간 예산 한도"),
+        "unexpected body: {body}"
+    );
+
+    shutdown(server, &http, &base).await;
+}

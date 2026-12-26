@@ -210,6 +210,7 @@ async fn spawn_inner(
         owner_id: owner.clone(),
         pid: child.id(),
         instance_id: Uuid::new_v4(),
+        process_started_at_ms: super::recovery::process_start_time_ms(child.id()),
     };
     let identity_json = serde_json::to_string(&identity)
         .map_err(|_| SpawnError::Spawned(SasooError::Internal("Invalid worker identity".into())))?;
