@@ -352,23 +352,54 @@ fn read_library_settings(db_path: &Path) -> BTreeMap<String, String> {
     map
 }
 
-/// Resolve and prepare production runtime paths from standard OS environment variables.
-pub fn resolve_production_paths_from_env() -> Result<RuntimePaths> {
-    let platform = host_platform();
-    let home = std::env::var_os("HOME")
+fn host_home() -> Result<PathBuf> {
+    std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
-        .ok_or_else(|| SasooError::InvalidInput("HOME directory is not set".into()))?;
+        .ok_or_else(|| SasooError::InvalidInput("HOME directory is not set".into()))
+}
+
+/// Paths as the user sees them, without the Windows verbatim prefix.
+pub fn clean_path_string(path: &Path) -> String {
+    let raw = path.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    {
+        if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+            return format!(r"\\{rest}");
+        }
+        if let Some(rest) = raw.strip_prefix(r"\\?\") {
+            return rest.to_owned();
+        }
+    }
+    raw
+}
+
+/// Check a library folder chosen by the user and return the path to save.
+pub fn checked_library_dir(raw: &str) -> Result<String> {
+    let parsed = usable_library_path(raw, &host_home()?, host_platform())
+        .ok_or_else(|| SasooError::InvalidInput("Library path must be absolute.".into()))?;
+    let meta = std::fs::symlink_metadata(&parsed)
+        .map_err(|_| SasooError::InvalidInput("Library directory does not exist.".into()))?;
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(SasooError::InvalidInput(
+            "Library path must be a non-symlink directory.".into(),
+        ));
+    }
+    Ok(clean_path_string(&parsed.canonicalize()?))
+}
+
+/// The production app data root with its default library, before saved settings apply.
+fn production_base_from_env() -> Result<(RuntimeEnv, RuntimePaths)> {
     let mut env = RuntimeEnv {
         app_data_root: std::env::var_os("SASOO_APP_DATA_ROOT").map(PathBuf::from),
-        home,
+        home: host_home()?,
         appdata: std::env::var_os("APPDATA").map(PathBuf::from),
         xdg_data_home: std::env::var_os("XDG_DATA_HOME").map(PathBuf::from),
         production: true,
         backend_source_dir: std::env::current_dir()?,
         settings: BTreeMap::new(),
     };
-    let initial = resolve_paths(&env, platform, ModeKind::Server)?;
+    let initial = resolve_paths(&env, host_platform(), ModeKind::Server)?;
     ensure_private_dir(&initial.app_data_root)?;
     let app_data_root = initial.app_data_root.canonicalize()?;
     for name in [
@@ -382,46 +413,61 @@ pub fn resolve_production_paths_from_env() -> Result<RuntimePaths> {
     }
     let default_raw = app_data_root.join("library");
     ensure_private_dir(&default_raw)?;
-    let default_library_root = default_raw.canonicalize()?;
-
-    let db_path = app_data_root.join("sasoo.db");
-    if db_path.is_file() {
-        env.settings = read_library_settings(&db_path);
-    }
+    let library = default_raw.canonicalize()?;
     env.app_data_root = Some(app_data_root.clone());
-    let resolved = resolve_paths(&env, platform, ModeKind::Server)?;
-    let library_root = if resolved.library_root != default_library_root {
-        match std::fs::symlink_metadata(&resolved.library_root) {
-            Ok(meta) if !meta.file_type().is_symlink() && meta.is_dir() => {
-                resolved.library_root.canonicalize()?
-            }
-            Ok(_) => {
-                return Err(SasooError::Forbidden(format!(
-                    "설정된 보관함 경로가 올바른 폴더가 아닙니다: {}",
-                    resolved.library_root.display()
-                )));
-            }
-            Err(err) => {
-                return Err(SasooError::InvalidInput(format!(
-                    "설정된 보관함 폴더를 찾을 수 없습니다 ({}): {err}. 외장 드라이브 연결이나 보관함 경로 설정을 확인해 주세요.",
-                    resolved.library_root.display()
-                )));
-            }
-        }
-    } else {
-        default_library_root.clone()
-    };
-    let mut library_search_roots = vec![library_root.clone()];
-    if default_library_root != library_root {
-        library_search_roots.push(default_library_root.clone());
-    }
-    Ok(RuntimePaths {
-        db_path,
+    let paths = RuntimePaths {
+        db_path: app_data_root.join("sasoo.db"),
         config_path: app_data_root.join("config.json"),
         owner_lock_path: app_data_root.join("sasoo.db.runtime-owner.lock"),
         app_data_root,
-        default_library_root,
-        library_root,
-        library_search_roots,
-    })
+        default_library_root: library.clone(),
+        library_root: library.clone(),
+        library_search_roots: vec![library],
+    };
+    Ok((env, paths))
+}
+
+/// Resolve and prepare production runtime paths from standard OS environment variables.
+pub fn resolve_production_paths_from_env() -> Result<RuntimePaths> {
+    let (mut env, mut paths) = production_base_from_env()?;
+    if paths.db_path.is_file() {
+        env.settings = read_library_settings(&paths.db_path);
+    }
+    let saved = resolve_paths(&env, host_platform(), ModeKind::Server)?.library_root;
+    if saved != paths.default_library_root {
+        let missing = |err: std::io::Error| {
+            SasooError::LibraryUnavailable(format!(
+                "설정된 보관함 폴더를 찾을 수 없습니다 ({}): {err}",
+                saved.display()
+            ))
+        };
+        let meta = std::fs::symlink_metadata(&saved).map_err(missing)?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(SasooError::LibraryUnavailable(format!(
+                "설정된 보관함 경로가 올바른 폴더가 아닙니다: {}",
+                saved.display()
+            )));
+        }
+        let library = saved.canonicalize().map_err(missing)?;
+        if library != paths.default_library_root {
+            paths.library_search_roots.insert(0, library.clone());
+            paths.library_root = library;
+        }
+    }
+    Ok(paths)
+}
+
+/// Save another library folder while no server runs. The server refuses to start without its
+/// folder, so the settings screen cannot repair this.
+pub fn save_production_library_from_env(folder: &str) -> Result<()> {
+    let library = checked_library_dir(folder)?;
+    let (_, paths) = production_base_from_env()?;
+    let db = super::db::open_db(&paths, super::db::DbAccess::ServerOwner)?;
+    super::settings::apply_settings(
+        &db,
+        &BTreeMap::from([
+            (host_platform().setting_key().into(), library.clone()),
+            ("library_path".into(), library),
+        ]),
+    )
 }
