@@ -8,12 +8,14 @@ import { registerGracefulBackendQuit } from './app-quit-handler';
 import { installStdioEpipeGuard } from './stdio-epipe-guard';
 import {
   candidateEnabled,
+  handlePublicStartupFailure,
   readNextBackend,
   saveNextBackend,
   internalBackend,
   internalRoot,
   preparePythonRollback,
   prepareProductionPythonRollback,
+  publicPythonRecovery,
   publicRustEnabled,
   publicRustRecovery,
   resolvePublicBackend,
@@ -338,6 +340,35 @@ function registerIpcHandlers(): void {
   });
 }
 
+/** Show why the selected backend did not start and offer the other one. */
+function offerOtherBackend(failed: 'rust' | 'python', reason: string): void {
+  const target = failed === 'rust' ? 'python' : 'rust';
+  const name = { rust: 'Rust', python: 'Python' };
+  const choice = dialog.showMessageBoxSync({
+    type: 'error',
+    title: 'Sasoo를 시작할 수 없습니다',
+    message: `${name[failed]} 분석 서버를 시작하지 못했습니다.`,
+    detail: [reason, failed === 'rust' ? publicRustRecovery : publicPythonRecovery].filter(Boolean).join('\n\n'),
+    buttons: [`${name[target]} 서버로 전환 후 재시작`, '닫기'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  try {
+    handlePublicStartupFailure(choice, app.getPath('userData'), target, {
+      relaunch: () => app.relaunch(),
+      exit: (code) => app.exit(code),
+      quit: () => app.quit(),
+    });
+  } catch (switchError) {
+    console.error(`[Main] Failed to switch backend to ${name[target]}:`, switchError);
+    dialog.showErrorBox(
+      'Sasoo를 시작할 수 없습니다',
+      `${name[target]} 서버 설정을 저장하지 못했습니다. SASOO_BACKEND=${target} 환경 변수로 다시 실행해 주세요.`,
+    );
+    app.quit();
+  }
+}
+
 async function initialize(): Promise<void> {
   try {
     if (selectionError) throw new Error(selectionError);
@@ -394,6 +425,10 @@ async function initialize(): Promise<void> {
     }
   } catch (error) {
     console.error('[Main] Invalid Rust development selection:', error);
+    if (publicMode === 'python') {
+      offerOtherBackend('python', error instanceof Error ? error.message : '');
+      return;
+    }
     dialog.showErrorBox(publicStage2 ? 'Sasoo 시작 오류' : 'Sasoo 개발 실행 오류', error instanceof Error ? error.message : 'Rust 실행 설정을 확인할 수 없어요.');
     app.quit();
     return;
@@ -418,13 +453,15 @@ async function initialize(): Promise<void> {
   } catch (error) {
     console.error('[Main] Failed to start backend:', error);
     await pythonManager.stop();
+    if (publicMode) {
+      offerOtherBackend(publicMode, pythonManager.getLastErrorOutput());
+      return;
+    }
     dialog.showErrorBox(
       'Sasoo를 시작할 수 없습니다',
-      publicMode === 'rust'
-        ? publicRustRecovery
-        : internalMode === 'rust'
-          ? rustRecovery
-          : '내부 분석 서버를 안전하게 시작하지 못했습니다. 앱을 다시 실행해 주세요.',
+      internalMode === 'rust'
+        ? rustRecovery
+        : '내부 분석 서버를 안전하게 시작하지 못했습니다. 앱을 다시 실행해 주세요.',
     );
     app.quit();
     return;

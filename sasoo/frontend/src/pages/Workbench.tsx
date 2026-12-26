@@ -6,6 +6,7 @@ import {
   getPdfUrl,
   getSettings,
   parseAnalysisFocus,
+  reconcileAnalysis,
   updatePaper,
   type CostSummary,
   type EvidenceAnchor,
@@ -577,6 +578,18 @@ export default function Workbench() {
                 onRefreshSynthesis={refreshSynthesis}
                 onRetryStage={async (stage) => {
                   if (!await retryStage(stage)) toast.error('재시도를 시작하지 못했어요. 실행 상태와 호출 승인을 확인해 주세요.');
+                }}
+                onReconcile={async (executionId) => {
+                  if (!id) return;
+                  try {
+                    await reconcileAnalysis(id, executionId);
+                    await refresh();
+                    const updated = await getPaper(id);
+                    setPaper(updated);
+                    toast.info('미확인 상태를 정리하고 잠금을 해제했어요.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : '미확인 상태를 정리하지 못했어요.');
+                  }
                 }}
                 isRunning={isRunning}
                 paperId={paperId}

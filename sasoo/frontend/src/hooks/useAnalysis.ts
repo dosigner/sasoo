@@ -280,6 +280,23 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
                   if (!isSessionActive(sessionId)) return;
                   if (diagram?.run_token === token) fallback = diagram;
                 }
+              } else if (res.status.validation_state === 'legacy_unverified') {
+                const saved = await getVisualizations(targetPaperId).catch(() => null);
+                if (!isSessionActive(sessionId)) return;
+                if (saved?.paper_id === res.paper_id && saved.items?.length) {
+                  plan = saved;
+                } else if (diagram?.items?.length) {
+                  plan = {
+                    ...diagram,
+                    paper_id: res.paper_id,
+                    run_token: 'legacy',
+                    model_used: '',
+                    planned_at: null,
+                    can_edit_html: false,
+                    can_regenerate: false,
+                    can_generate_image: false,
+                  };
+                }
               }
               setVisualizations(plan);
               setMermaid(fallback?.paper_id === res.paper_id ? fallback : null);

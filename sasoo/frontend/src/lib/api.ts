@@ -151,6 +151,7 @@ export interface AnalysisStatus {
   total_tokens_in: number | null;
   total_tokens_out: number | null;
   runtime_state?: string;
+  validation_state?: string | null;
   interactive_supported?: boolean;
   local_experiment_plan?: boolean;
   execution_id?: string | null;
@@ -488,6 +489,8 @@ export interface Settings {
   image_provider: 'openai' | 'gemini';
   image_quality: 'low' | 'medium' | 'high';
   library_path: string;
+  active_library_path?: string;
+  library_restart_required?: boolean;
   theme: 'dark' | 'light';
   default_domain: string;
   auto_analyze: boolean;
@@ -830,6 +833,21 @@ export async function cancelAnalysis(paperId: string, executionId?: string): Pro
   });
 }
 
+export async function reconcileAnalysis(
+  paperId: string,
+  executionId?: string,
+): Promise<{
+  paper_id: number;
+  execution_id: string;
+  reconciled: boolean;
+  runtime_state: string;
+}> {
+  return request(`/analysis/${paperId}/reconcile`, {
+    method: 'POST',
+    ...(executionId ? { body: JSON.stringify({ execution_id: executionId }) } : {}),
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Result sub-resource endpoints
 // ---------------------------------------------------------------------------
@@ -850,6 +868,11 @@ export async function cancelFigureExplanation(paperId: string, figureId: number)
     throw new ApiError(502, '그림 설명 취소 응답을 확인하지 못했어요.');
   }
   return result.cancel_requested;
+}
+
+/** Charge the full reservation of a figure request whose outcome is unknown and unlock the figure. */
+export async function reconcileFigureExplanation(paperId: string, figureId: number): Promise<void> {
+  await request(`/analysis/${paperId}/figures/${figureId}/explain/reconcile`, { method: 'POST' });
 }
 
 const figureExplanationRequests = new Map<string, {
@@ -883,7 +906,7 @@ export async function generateFigureExplanation(
           text += event.content ?? '';
           for (const listener of listeners) listener(text);
         } else if (event.type === 'error') {
-          throw new ChatStreamError(event.message || SseFigureFailure);
+          throw new ChatStreamError(event.message || SseFigureFailure, event.needs_reconciliation === true);
         } else if (event.type === 'done') {
           result = event.result;
           if (!result || result.figure_id !== figureId || result.paper_id !== Number(paperId)
@@ -1111,7 +1134,7 @@ export interface ChatOptions {
 
 /** Raised when the backend reports a failure through the SSE `error` event. */
 export class ChatStreamError extends Error {
-  constructor(message: string) {
+  constructor(message: string, public needsReconciliation = false) {
     super(message);
     this.name = 'ChatStreamError';
   }
@@ -1121,6 +1144,7 @@ interface StreamEvent {
   type?: string;
   content?: string;
   message?: string;
+  needs_reconciliation?: boolean;
   tokens_in?: number;
   tokens_out?: number;
   cost_usd?: number;

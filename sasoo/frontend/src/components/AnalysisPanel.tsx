@@ -68,6 +68,7 @@ interface AnalysisPanelProps {
   /** 종합 뷰 만들기와 다시 만들기 뒤 훅 상태를 다시 읽는다. */
   onRefreshSynthesis?: () => Promise<void>;
   onRetryStage?: (stage: StageCompletion['stage']) => Promise<void>;
+  onReconcile?: (executionId: string) => Promise<void>;
   isRunning: boolean;
   paperId?: string;
   interactiveSupported?: boolean;
@@ -725,6 +726,7 @@ export default function AnalysisPanel({
   synthesis,
   onRefreshSynthesis,
   onRetryStage,
+  onReconcile,
   isRunning,
   paperId,
   interactiveSupported,
@@ -744,6 +746,7 @@ export default function AnalysisPanel({
   const stepsToggle = useRef<HTMLButtonElement>(null);
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [reconcileModalOpen, setReconcileModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'summary' | 'review' | 'synthesis' | 'guide' | 'terminology' | 'figures' | 'tables' | 'recipe'>('summary');
   const [deepDiveExpanded, setDeepDiveExpanded] = useState(true);
   const [screeningExpanded, setScreeningExpanded] = useState(true);
@@ -1128,6 +1131,16 @@ export default function AnalysisPanel({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {status && analysisNeedsReconciliation(status) && status.execution_id && onReconcile && (
+                    <button
+                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-danger-fg"
+                      type="button"
+                      data-reconcile-trigger
+                      onClick={() => setReconcileModalOpen(true)}
+                    >
+                      미확인 상태 정리
+                    </button>
+                  )}
                   {retry && status?.execution_id && (
                     <button
                       className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium"
@@ -1228,6 +1241,29 @@ export default function AnalysisPanel({
                   void onRetryStage?.(retry.stage);
                 }}>다시 시도</button>
                 <button type="button" className="btn-ghost flex-1 py-2 text-sm" onClick={() => setRetryId(null)}>취소</button>
+              </div>
+            </Modal>
+          )}
+
+          {status && analysisNeedsReconciliation(status) && status.execution_id && onReconcile && (
+            <Modal open={reconcileModalOpen} onClose={() => setReconcileModalOpen(false)} title="미확인 상태 정리">
+              <p className="mb-4 text-sm text-fg-secondary leading-relaxed">
+                중단된 요청의 원격 응답을 확인할 수 없습니다. 공급사에 비용이 이미 청구되었을 수 있으며, 자동으로 다시 요청하지 않습니다. 잠금을 해제하면 예약 금액 전액이 비용 추정치에 반영되고 다시 분석할 수 있습니다.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn-primary flex-1 py-2 text-sm"
+                  data-reconcile-confirm
+                  onClick={() => {
+                    const execId = status.execution_id!;
+                    setReconcileModalOpen(false);
+                    void onReconcile(execId);
+                  }}
+                >
+                  잠금 해제 및 정산
+                </button>
+                <button type="button" className="btn-ghost flex-1 py-2 text-sm" onClick={() => setReconcileModalOpen(false)}>취소</button>
               </div>
             </Modal>
           )}

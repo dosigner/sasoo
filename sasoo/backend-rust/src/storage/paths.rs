@@ -392,11 +392,21 @@ pub fn resolve_production_paths_from_env() -> Result<RuntimePaths> {
     let resolved = resolve_paths(&env, platform, ModeKind::Server)?;
     let library_root = if resolved.library_root != default_library_root {
         match std::fs::symlink_metadata(&resolved.library_root) {
-            Ok(meta) if !meta.file_type().is_symlink() && meta.is_dir() => resolved
-                .library_root
-                .canonicalize()
-                .unwrap_or_else(|_| default_library_root.clone()),
-            _ => default_library_root.clone(),
+            Ok(meta) if !meta.file_type().is_symlink() && meta.is_dir() => {
+                resolved.library_root.canonicalize()?
+            }
+            Ok(_) => {
+                return Err(SasooError::Forbidden(format!(
+                    "설정된 보관함 경로가 올바른 폴더가 아닙니다: {}",
+                    resolved.library_root.display()
+                )));
+            }
+            Err(err) => {
+                return Err(SasooError::InvalidInput(format!(
+                    "설정된 보관함 폴더를 찾을 수 없습니다 ({}): {err}. 외장 드라이브 연결이나 보관함 경로 설정을 확인해 주세요.",
+                    resolved.library_root.display()
+                )));
+            }
         }
     } else {
         default_library_root.clone()

@@ -178,7 +178,7 @@ async fn context(
     let guide = !q.persist;
     tokio::task::spawn_blocking(move||{
         let _permit=permit;
-        let (path,receipt,document)=pdf.analysis_source(paper)?;
+        let (path,receipt,document)=pdf.ensure_analysis_source_admitted(paper,&token)?;
         let pages=pdf.verify_chat_pages(&PdfInput{path,source_sha256:document.source_sha256},&token)?;
         let doc=Document{parser_version:receipt.version.clone(),full_text:full_text(&page_text(&document))};
         let mut evidence=assemble_context(&doc,&question,Some(&pages),selection,&phases(&reader,paper,receipt.version)?)?;

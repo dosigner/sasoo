@@ -707,7 +707,7 @@ pub(crate) async fn dispatch(
     let (id, action) = rest.split_once('/')?;
     if !matches!(
         action,
-        "run" | "status" | "results" | "cancel" | "synthesis"
+        "run" | "status" | "results" | "cancel" | "synthesis" | "reconcile"
     ) {
         return None;
     }
@@ -797,6 +797,37 @@ pub(crate) async fn dispatch(
                 )));
             };
             crate::storage::executions::cancel_execution(&service.db, id, &execution)
+                .await
+                .map(|v| Json(v).into_response())
+        }
+        #[cfg(feature = "pdf-xberg-native")]
+        (&Method::POST, "reconcile") => {
+            let body = std::mem::replace(req.body_mut(), Body::empty());
+            let bytes = match to_bytes(body, 1024).await {
+                Ok(bytes) => bytes,
+                Err(_) => {
+                    return Some(error_response(SasooError::InvalidInput(
+                        "Invalid reconcile request size".into(),
+                    )));
+                }
+            };
+            let execution: Option<String> = if bytes.is_empty() {
+                None
+            } else {
+                // Settling costs money. Never fall back to the current execution.
+                match serde_json::from_slice::<Value>(&bytes)
+                    .ok()
+                    .and_then(|value| value["execution_id"].as_str().map(str::to_owned))
+                {
+                    Some(id) => Some(id),
+                    None => {
+                        return Some(error_response(SasooError::InvalidInput(
+                            "Invalid execution_id".into(),
+                        )));
+                    }
+                }
+            };
+            crate::storage::executions::reconcile_execution(&service.db, id, execution.as_deref())
                 .await
                 .map(|v| Json(v).into_response())
         }

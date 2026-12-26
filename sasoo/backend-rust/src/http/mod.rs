@@ -150,6 +150,11 @@ pub fn declared_routes() -> &'static BTreeMap<String, Vec<String>> {
                 "/api/analysis/{paper_id}/figures/{figure_id}/explain/cancel",
                 vec!["POST".into()],
             ),
+            (
+                "/api/analysis/{paper_id}/figures/{figure_id}/explain/reconcile",
+                vec!["POST".into()],
+            ),
+            ("/api/analysis/{paper_id}/reconcile", vec!["POST".into()]),
             ("/api/pdf-operations/{operation_id}", vec!["GET".into()]),
             (
                 "/api/papers/{paper_id}/extraction",
