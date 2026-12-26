@@ -1,7 +1,7 @@
 # override는 이 파일에만 적는다. pnpm 11은 package.json의 pnpm 필드를 읽지 않고, pnpm 10은 그 필드가 있으면 이 목록을 무시한다.
 overrides:
   '@xmldom/xmldom@<=0.8.14': '0.9.12'
-  'brace-expansion@<1.1.21': '1.1.22'
+  'brace-expansion@<1.1.21': '5.1.6'
   'brace-expansion@>=2.0.0 <2.1.7': '2.1.8'
   'brace-expansion@>=4.0.0 <5.0.12': '5.0.12'
   'form-data@>=4.0.0 <4.0.6': '4.0.7'
