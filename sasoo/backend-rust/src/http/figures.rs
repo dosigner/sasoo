@@ -447,50 +447,72 @@ pub(crate) async fn dispatch(
                     )
                     .map_err(crate::storage::db::db_sql_error)?;
                 }
-                if !op_ids.is_empty() {
-                    let other_unresolved: bool = tx
+                let had_failed_for_figure = !op_ids.is_empty()
+                    || tx
                         .query_row(
                             "SELECT EXISTS(
                                  SELECT 1 FROM runtime_operations
-                                 WHERE paper_id=?1 AND kind='FigureInteractive'
-                                   AND state IN ('active','recovery_unknown')
+                                 WHERE paper_id=?1 AND kind='FigureInteractive' AND state='failed'
+                                   AND json_extract(expected_versions_json,'$.figure_id')=?2
+                             )",
+                            rusqlite::params![paper, id],
+                            |r| r.get(0),
+                        )
+                        .map_err(crate::storage::db::db_sql_error)?;
+                let mut orphan_settled = 0usize;
+                if had_failed_for_figure {
+                    // Active operations on this build always link runtime_requests.operation_id
+                    // to their FigureInteractive row, so only another unlinked recovery_unknown
+                    // figure operation can still own an orphaned legacy figure request.
+                    let other_unlinked_recovery_unknown: bool = tx
+                        .query_row(
+                            "SELECT EXISTS(
+                                 SELECT 1 FROM runtime_operations o
+                                 WHERE o.paper_id=?1 AND o.kind='FigureInteractive'
+                                   AND o.state='recovery_unknown'
+                                   AND NOT EXISTS(
+                                     SELECT 1 FROM runtime_requests r
+                                     WHERE r.paper_id=o.paper_id AND r.operation_id=o.operation_id
+                                   )
                              )",
                             [paper],
                             |r| r.get(0),
                         )
                         .map_err(crate::storage::db::db_sql_error)?;
-                    if !other_unresolved {
-                        tx.execute(
-                            "UPDATE runtime_permits SET state='settled_usage_unknown'
-                             WHERE class='interactive' AND state='remote_unknown'
-                               AND request_id IN (
-                                 SELECT request_id FROM runtime_requests
-                                 WHERE paper_id=?1 AND json_extract(spec_json,'$.purpose')='figure'
+                    if !other_unlinked_recovery_unknown {
+                        orphan_settled += tx
+                            .execute(
+                                "UPDATE runtime_permits SET state='settled_usage_unknown'
+                                 WHERE class='interactive' AND state='remote_unknown'
+                                   AND request_id IN (
+                                     SELECT request_id FROM runtime_requests
+                                     WHERE paper_id=?1 AND json_extract(spec_json,'$.purpose')='figure'
+                                       AND (operation_id IS NULL OR operation_id NOT IN (
+                                         SELECT operation_id FROM runtime_operations
+                                         WHERE paper_id=?1 AND kind='FigureInteractive'
+                                       ))
+                                   )",
+                                [paper],
+                            )
+                            .map_err(crate::storage::db::db_sql_error)?;
+                        orphan_settled += tx
+                            .execute(
+                                "UPDATE runtime_requests
+                                 SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'), settled_at_ms=COALESCE(settled_at_ms,?2)
+                                 WHERE paper_id=?1
+                                   AND json_extract(spec_json,'$.purpose')='figure'
+                                   AND state IN ('outcome_unknown','recovery_unknown')
                                    AND (operation_id IS NULL OR operation_id NOT IN (
                                      SELECT operation_id FROM runtime_operations
                                      WHERE paper_id=?1 AND kind='FigureInteractive'
-                                   ))
-                               )",
-                            [paper],
-                        )
-                        .map_err(crate::storage::db::db_sql_error)?;
-                        tx.execute(
-                            "UPDATE runtime_requests
-                             SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'), settled_at_ms=COALESCE(settled_at_ms,?2)
-                             WHERE paper_id=?1
-                               AND json_extract(spec_json,'$.purpose')='figure'
-                               AND state IN ('outcome_unknown','recovery_unknown')
-                               AND (operation_id IS NULL OR operation_id NOT IN (
-                                 SELECT operation_id FROM runtime_operations
-                                 WHERE paper_id=?1 AND kind='FigureInteractive'
-                               ))",
-                            rusqlite::params![paper, now_ms],
-                        )
-                        .map_err(crate::storage::db::db_sql_error)?;
+                                   ))",
+                                rusqlite::params![paper, now_ms],
+                            )
+                            .map_err(crate::storage::db::db_sql_error)?;
                     }
                 }
                 tx.commit().map_err(crate::storage::db::db_sql_error)?;
-                Ok(json!({"paper_id":paper,"figure_id":id,"reconciled":!op_ids.is_empty()}))
+                Ok(json!({"paper_id":paper,"figure_id":id,"reconciled":!op_ids.is_empty() || orphan_settled > 0}))
             })
             .await;
         return Some(match result {
