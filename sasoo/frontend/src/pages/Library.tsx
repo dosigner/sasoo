@@ -309,8 +309,8 @@ export default function Library() {
   const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [instantView, setInstantView] = useState(false);
   const navigate = useNavigate();
-  // 홈의 '확인할 논문'이 넘긴 상태로 처음부터 걸러서 연다.
-  const initialStatus = (useLocation().state as { status?: PaperStatus } | null)?.status;
+  // 홈의 '확인할 논문'과 '분석한 논문'이 넘긴 조건으로 처음부터 걸러서 연다.
+  const initial = useLocation().state as { status?: PaperStatus; domain?: string } | null;
   const { toast } = useToast();
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [showFilters, setShowFilters] = useState(false);
@@ -351,7 +351,7 @@ export default function Library() {
     refresh,
     deletePaper,
     availableTags,
-  } = usePapers({ status: initialStatus });
+  } = usePapers({ status: initial?.status, domain: initial?.domain });
 
   // 삭제 예약 중인 논문은 목록에서만 낙관적으로 숨긴다. total/페이지네이션은
   // 실제 삭제(커밋)가 끝나야 서버 값으로 갱신된다.

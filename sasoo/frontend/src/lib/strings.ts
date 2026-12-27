@@ -119,7 +119,12 @@ export const S = {
     costDelta: (delta: string) => `지난달 대비 ${delta}`,
     costEmptyMeta: '논문을 분석하면 비용이 여기에 표시돼요.',
     attentionTitle: '확인할 논문',
-    attentionCount: (n: number) => `${n}편`,
+    paperCount: (n: number) => `${n}편`,
+    dashboardTitle: '분석한 논문',
+    dashboardThisMonth: (n: number) => `이번 달 ${n}편`,
+    dashboardMonths: '월별 분석',
+    dashboardYears: '발행 연도',
+    dashboardUnknownYear: (n: number) => `연도 미상 ${n}편`,
   },
 
   // ── Upload Page ──

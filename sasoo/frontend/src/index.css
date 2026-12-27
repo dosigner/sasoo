@@ -1618,6 +1618,21 @@
     animation-delay: 0.12s;
   }
 
+  /* 홈 '분석한 논문'의 벽돌이 아래에서부터 쌓인다. */
+  .dashboard-bricks {
+    animation: brickRise 0.4s var(--ease-out-strong) both;
+    animation-delay: calc(var(--i) * 18ms);
+  }
+
+  @keyframes brickRise {
+    from {
+      clip-path: inset(100% 0 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+
   @keyframes fadeInUp {
     from {
       opacity: 0;
@@ -2788,6 +2803,7 @@
      (Pure opacity one-shots like .animate-fade-in/.animate-fade-out stay,
      and .animate-spin loading spinners are intentionally left running.) */
     .animate-page-enter,
+    .dashboard-bricks,
     .animate-backdrop-in,
     .animate-modal-in,
     .animate-backdrop-out,

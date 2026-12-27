@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { getPapers, getCostSummary, type Paper, type PaperStatus } from '@/lib/api';
 import { S } from '@/lib/strings';
 import UploadPanel from '@/components/home/UploadPanel';
+import AnalysisDashboard from '@/components/home/AnalysisDashboard';
 import RecentPaperRow, { formatPaperDate, paperStatusDotClass, paperStatusLabel } from '@/components/home/RecentPaperRow';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
@@ -133,6 +134,8 @@ export default function Home() {
 
         <UploadPanel paperCount={papersTotal ?? 0} />
 
+        <AnalysisDashboard />
+
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
           <section className="card lg:col-span-2">
             <div className="flex items-center justify-between gap-3">
@@ -213,7 +216,7 @@ export default function Home() {
                       >
                         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${paperStatusDotClass(status)}`} aria-hidden="true" />
                         <span className="flex-1">{paperStatusLabel(status)}</span>
-                        <span className="tabular-nums text-fg-muted">{S.home.attentionCount(total)}</span>
+                        <span className="tabular-nums text-fg-muted">{S.home.paperCount(total)}</span>
                         <AppIcon name="arrow-right" className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
                       </Link>
                     </li>
