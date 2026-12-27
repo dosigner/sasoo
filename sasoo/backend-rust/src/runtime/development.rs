@@ -281,6 +281,16 @@ pub fn open_production(
     {
         eprintln!("Legacy credential migration skipped: {error}");
     }
+    // Python saves keys without an epoch, and analysis admission rejects a key that has none.
+    db.blocking_call(|conn| {
+        conn.execute(
+            "INSERT OR IGNORE INTO runtime_credential_epochs(provider,epoch)
+             SELECT CASE key WHEN 'openai_api_key' THEN 'openai' ELSE 'gemini' END,1 FROM settings
+             WHERE key IN ('openai_api_key','gemini_api_key') AND value LIKE 'enc:v1:%'",
+            [],
+        )
+        .map_err(db_sql_error)
+    })?;
 
     let prepare_pdf = pdf.clone();
     let prepare_db = db.clone();
