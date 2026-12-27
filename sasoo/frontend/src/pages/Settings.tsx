@@ -408,7 +408,7 @@ export default function Settings() {
           title={S.settings.aiProvider}
           description={S.settings.aiProviderDesc}
         >
-          <div className="py-3">
+          <div className="settings-row-block">
             <ProviderCards
               value={aiProvider}
               onChange={setAiProvider}

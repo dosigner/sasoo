@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import { artifactsPending, buildAnalysisConfirmCopy, buildChatStarterPrompts, buildPhaseSummary, buildWorkbenchStatusSummary, paperFieldLabel, qualitySummaryContradictsCounts } from './workbenchSummaries';
 import type { AnalysisResults, AnalysisStatus, CostSummary, EvidenceAnchor, PhaseInfo, PhaseStatusValue, Recipe } from '@/lib/api';
+import { S } from './strings';
 
 describe('paperFieldLabel', () => {
   it('shows the academic field regardless of the analysis domain', () => {
@@ -414,6 +415,16 @@ function makeRecipeWithEvidence(paramNames: string[], verifiedIndexes: number[],
     },
   };
 }
+
+it('분석 결과가 없으면 추출에 실패했거나 확인이 남았다고 말하지 않는다', () => {
+  const empty = makeResults(null);
+  const visual = buildPhaseSummary('visual', empty, null, [], [], null);
+  expect([visual.figureLine, visual.tableLine]).toEqual(Array(2).fill(S.workbench.visualSummary.pending));
+  expect(buildPhaseSummary('recipe', empty, null, [], [], null).summaryLine).toBe(S.recipe.pending);
+  expect(buildPhaseSummary('citation', empty, null, [], [], null)).toMatchObject({ summaryLine: null, collapsedMeta: [] });
+  const analyzed = buildPhaseSummary('visual', { ...empty, visual: {} }, null, [], [], null);
+  expect(analyzed.figureLine).toBe(S.workbench.visualSummary.none);
+});
 
 describe('buildPhaseSummary(recipe) — summaryLine은 title 중복 대신 파라미터/근거 사실 요약', () => {
   it('recipe(evidence 포함)가 있으면 "파라미터 N개, 근거 확인 M건"을 보여주고 title을 반복하지 않는다', () => {

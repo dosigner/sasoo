@@ -26,10 +26,10 @@ export function AgentPrompts({ value, onChange }: {
 
   return (
     <SettingSection title="에이전트 지침" description="새 분석부터 적용해요. 입력 내용을 지우고 저장하면 기본 지침으로 돌아가요.">
-      {agents?.length === 0 && <p role="status">사용 가능한 에이전트가 없어요.</p>}
+      {agents?.length === 0 && <p role="status" className="settings-row-block text-sm text-fg-muted">사용 가능한 에이전트가 없어요.</p>}
       {agents?.map((agent) => (
-        <details key={agent.key} className="py-3">
-          <summary className="cursor-pointer text-sm font-medium">{agent.nameKo || agent.name || agent.key}</summary>
+        <details key={agent.key}>
+          <summary className="settings-row-block cursor-pointer text-sm font-medium">{agent.nameKo || agent.name || agent.key}</summary>
           {stages.map(([stage, label]) => {
             const id = `prompt-${agent.key}-${stage}`;
             return (
