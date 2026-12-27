@@ -419,7 +419,9 @@ impl AnalysisPublisher {
             .parent()
             .ok_or_else(|| SasooError::Incomplete("Artifact root has no isolated parent".into()))?;
         if validation.is_some() {
-            super::validation_input::validate_worker_root(app_root)?;
+            // The worker already required the marker of its mode when it started.
+            // An installed app has none, so only the root itself is checked here.
+            super::validation_input::validate_production_root(app_root)?;
         }
         let base = app_root.join(if validation.is_some() {
             "validation"
