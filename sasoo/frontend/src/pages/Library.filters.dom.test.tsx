@@ -61,13 +61,13 @@ function makePaper(id: number, overrides: Partial<Paper> = {}): Paper {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-async function renderLibrary() {
+async function renderLibrary(state?: { status: string }) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: '/library', state }]}>
         <Library />
       </MemoryRouter>
     );
@@ -373,6 +373,13 @@ describe('Library individual filter dismissal', () => {
     expect(host.querySelector('[data-filter-chip="year"]')).not.toBeNull();
     expect(host.querySelector('[data-clear-all-filters]')).toBeNull();
     expect(countClearAll()).toBe(1);
+  });
+
+  it('opens already filtered by the status passed from Home', async () => {
+    const host = await renderLibrary({ status: 'pending' });
+    expect(apiMocks.getPapers).toHaveBeenCalledTimes(1);
+    expect(apiMocks.getPapers.mock.calls[0][0]).toMatchObject({ status: 'pending' });
+    expect(host.querySelector('[data-filter-chip="status"]')?.textContent).toContain('대기');
   });
 
   it('localizes filter domain/status chips and aligns completed runtime papers as 부분 완료', async () => {
