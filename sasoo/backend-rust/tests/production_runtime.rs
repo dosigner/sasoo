@@ -1355,3 +1355,163 @@ async fn figure_reconcile_only_settles_target_figure_permits() {
     assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
     shutdown(server, &http, &base).await;
 }
+
+#[tokio::test]
+async fn legacy_unlinked_figure_reconcile_settles_permit_while_another_figure_is_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let paper = upload_synthetic_pdf(&http, &base).await;
+    shutdown(server, &http, &base).await;
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,expected_versions_json,state,created_at_ms)
+             VALUES('fig-op-legacy',{paper},0,'FigureInteractive','{{\"figure_id\":3}}','active',1);
+         INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES('fig-req-legacy',{paper},'r-legacy-random','dispatched','{{\"purpose\":\"figure\"}}',1,1);
+         INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES('fig-req-legacy','openai','interactive','0.50','p1','reserved',1);"
+    ))
+    .unwrap();
+
+    let (server, base) = start_production(dir.path(), &http).await;
+    conn.execute_batch(&format!(
+        "INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,expected_versions_json,state,created_at_ms)
+             VALUES('fig-op-active',{paper},0,'FigureInteractive','{{\"figure_id\":4}}','active',2);
+         INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES('fig-req-active',{paper},'fig-op-active','dispatched','{{\"purpose\":\"figure\"}}',2,2);
+         INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES('fig-req-active','openai','interactive','0.50','p1','reserved',2);"
+    ))
+    .unwrap();
+
+    let states = |op: &str, req: &str| -> (String, String, String) {
+        conn.query_row(
+            "SELECT (SELECT state FROM runtime_operations WHERE operation_id=?1),
+                    (SELECT state FROM runtime_requests WHERE request_id=?2),
+                    (SELECT state FROM runtime_permits WHERE request_id=?2)",
+            rusqlite::params![op, req],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+    };
+
+    let res = http
+        .post(format!(
+            "{base}/api/analysis/{paper}/figures/3/explain/reconcile"
+        ))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let reply: Value = res.json().await.unwrap();
+    assert_eq!(reply["reconciled"], true, "{reply}");
+    assert_eq!(
+        states("fig-op-legacy", "fig-req-legacy"),
+        (
+            "failed".into(),
+            "settled".into(),
+            "settled_usage_unknown".into()
+        )
+    );
+    assert_eq!(
+        states("fig-op-active", "fig-req-active"),
+        ("active".into(), "dispatched".into(), "reserved".into())
+    );
+    shutdown(server, &http, &base).await;
+}
+
+#[tokio::test]
+async fn legacy_unlinked_figure_reconcile_settles_permit_without_touching_linked_unknown_figure() {
+    let dir = tempfile::tempdir().unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    let paper = upload_synthetic_pdf(&http, &base).await;
+    shutdown(server, &http, &base).await;
+    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,expected_versions_json,state,created_at_ms)
+             VALUES('fig-op-legacy',{paper},0,'FigureInteractive','{{\"figure_id\":3}}','active',1);
+         INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES('fig-req-legacy',{paper},'r-legacy-random','dispatched','{{\"purpose\":\"figure\"}}',1,1);
+         INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES('fig-req-legacy','openai','interactive','0.50','p1','reserved',1);
+         INSERT INTO runtime_operations(operation_id,paper_id,paper_epoch,kind,expected_versions_json,state,created_at_ms)
+             VALUES('fig-op-linked',{paper},0,'FigureInteractive','{{\"figure_id\":4}}','active',2);
+         INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
+             VALUES('fig-req-linked',{paper},'fig-op-linked','dispatched','{{\"purpose\":\"figure\"}}',2,2);
+         INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
+             VALUES('fig-req-linked','openai','interactive','0.50','p1','reserved',2);"
+    ))
+    .unwrap();
+
+    let (server, base) = start_production(dir.path(), &http).await;
+    let states = |op: &str, req: &str| -> (String, String, String) {
+        conn.query_row(
+            "SELECT (SELECT state FROM runtime_operations WHERE operation_id=?1),
+                    (SELECT state FROM runtime_requests WHERE request_id=?2),
+                    (SELECT state FROM runtime_permits WHERE request_id=?2)",
+            rusqlite::params![op, req],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap()
+    };
+
+    let res3 = http
+        .post(format!(
+            "{base}/api/analysis/{paper}/figures/3/explain/reconcile"
+        ))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res3.status(), StatusCode::OK);
+    let reply3: Value = res3.json().await.unwrap();
+    assert_eq!(reply3["reconciled"], true, "{reply3}");
+    assert_eq!(
+        states("fig-op-legacy", "fig-req-legacy"),
+        (
+            "failed".into(),
+            "settled".into(),
+            "settled_usage_unknown".into()
+        )
+    );
+    assert_eq!(
+        states("fig-op-linked", "fig-req-linked"),
+        (
+            "recovery_unknown".into(),
+            "recovery_unknown".into(),
+            "remote_unknown".into()
+        )
+    );
+
+    let res4 = http
+        .post(format!(
+            "{base}/api/analysis/{paper}/figures/4/explain/reconcile"
+        ))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res4.status(), StatusCode::OK);
+    let reply4: Value = res4.json().await.unwrap();
+    assert_eq!(reply4["reconciled"], true, "{reply4}");
+    assert_eq!(
+        states("fig-op-linked", "fig-req-linked"),
+        (
+            "failed".into(),
+            "settled".into(),
+            "settled_usage_unknown".into()
+        )
+    );
+
+    let deleted = http
+        .delete(format!("{base}/api/papers/{paper}"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    shutdown(server, &http, &base).await;
+}
