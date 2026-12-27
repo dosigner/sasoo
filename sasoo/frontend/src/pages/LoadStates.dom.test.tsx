@@ -106,21 +106,6 @@ it('keeps Home fetch failures separate from its empty state and lets users retry
   await act(async () => retry!.click());
   expect(container.textContent).toContain(S.home.recentEmpty);
 });
-it('lists only the paper states that need attention, without cancelled or legacy partial papers', async () => {
-  const totals: Record<string, number> = { unknown: 1, error: 0, pending: 3, partial: 7, cancelled: 2 };
-  mocks.getPapers.mockImplementation(async (filters: { status?: string }) => ({
-    papers: [], total: filters.status ? totals[filters.status] : 13,
-  }));
-  await render(<Home />);
-  const heading = [...container.querySelectorAll('h2')].find(h => h.textContent === S.home.attentionTitle);
-  const rows = [...heading!.closest('section')!.querySelectorAll('a')].map(a => a.textContent);
-  expect(rows).toEqual(['상태 확인 필요1편', '대기3편']);
-});
-it('hides the attention card when no paper needs attention', async () => {
-  mocks.getPapers.mockResolvedValue({ papers: [], total: 0 });
-  await render(<Home />);
-  expect(container.textContent).not.toContain(S.home.attentionTitle);
-});
 it.each([['Profile', Profile], ['Settings', Settings]] as const)(
   'keeps %s defaults from becoming editable after its initial load fails', async (_name, Page) => {
     await render(<Page />);

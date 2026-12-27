@@ -9,6 +9,7 @@ import { AreaPicker } from '@/components/profile/AreaPicker';
 import { SaveBar } from '@/components/settings/SaveBar';
 import { SettingSection, SettingRow, SegmentGroup } from '@/components/settings/SettingPrimitives';
 import { useToast } from '@/components/Toast';
+import { formatTopics, parseTopics } from '@/lib/researchMap';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
 import { ContentState, Select } from '@/components/ui';
@@ -40,6 +41,8 @@ const DEFAULT_READING_EXPERIENCE = 'regular';
 const RESEARCH_ROLE_OPTIONS = toOptions(S.profile.researchRole);
 const DEFAULT_RESEARCH_ROLE = 'grad_student';
 
+const MAX_TOPICS = 8;
+
 export default function Profile() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
@@ -58,6 +61,8 @@ export default function Profile() {
     field_expertise: string;
     reading_experience: string;
     research_role: string;
+    // Python 서버는 이 값을 주지 않는다. 그때는 입력란을 숨긴다.
+    research_topics?: string;
   }>({
     research_context: '',
     default_explanation_level: 'masters',
@@ -72,6 +77,7 @@ export default function Profile() {
   const [fieldExpertise, setFieldExpertise] = useState(DEFAULT_FIELD_EXPERTISE);
   const [readingExperience, setReadingExperience] = useState(DEFAULT_READING_EXPERIENCE);
   const [researchRole, setResearchRole] = useState(DEFAULT_RESEARCH_ROLE);
+  const [topicsText, setTopicsText] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +93,7 @@ export default function Profile() {
         setFieldExpertise(data.field_expertise || DEFAULT_FIELD_EXPERTISE);
         setReadingExperience(data.reading_experience || DEFAULT_READING_EXPERIENCE);
         setResearchRole(data.research_role || DEFAULT_RESEARCH_ROLE);
+        setTopicsText(data.research_topics && formatTopics(data.research_topics));
         setBaseline({
           settings_revision: data.settings_revision,
           credential_epochs: data.credential_epochs,
@@ -96,6 +103,7 @@ export default function Profile() {
           field_expertise: data.field_expertise || DEFAULT_FIELD_EXPERTISE,
           reading_experience: data.reading_experience || DEFAULT_READING_EXPERIENCE,
           research_role: data.research_role || DEFAULT_RESEARCH_ROLE,
+          research_topics: data.research_topics && formatTopics(data.research_topics),
         });
       })
       .catch((err) => {
@@ -121,9 +129,15 @@ export default function Profile() {
     defaultLevel !== baseline.default_explanation_level,
     fieldExpertise !== baseline.field_expertise,
     readingExperience !== baseline.reading_experience,
+    topicsText !== baseline.research_topics,
   ].filter(Boolean).length;
 
   const handleSave = useCallback(async () => {
+    const topics = topicsText === undefined ? undefined : parseTopics(topicsText);
+    if (topics && topics.length > MAX_TOPICS) {
+      setError(S.profile.topicsTooMany(topics.length));
+      return;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -137,6 +151,7 @@ export default function Profile() {
         field_expertise: fieldExpertise,
         reading_experience: readingExperience,
         research_role: researchRole,
+        research_topics: topics,
       });
       setResearchContext(updated.research_context || '');
       setDefaultLevel((updated.default_explanation_level || 'masters') as LevelKey);
@@ -144,6 +159,7 @@ export default function Profile() {
       setFieldExpertise(updated.field_expertise || DEFAULT_FIELD_EXPERTISE);
       setReadingExperience(updated.reading_experience || DEFAULT_READING_EXPERIENCE);
       setResearchRole(updated.research_role || DEFAULT_RESEARCH_ROLE);
+      setTopicsText(updated.research_topics && formatTopics(updated.research_topics));
       setBaseline({
         settings_revision: updated.settings_revision,
         credential_epochs: updated.credential_epochs,
@@ -153,6 +169,7 @@ export default function Profile() {
         field_expertise: updated.field_expertise || DEFAULT_FIELD_EXPERTISE,
         reading_experience: updated.reading_experience || DEFAULT_READING_EXPERIENCE,
         research_role: updated.research_role || DEFAULT_RESEARCH_ROLE,
+        research_topics: updated.research_topics && formatTopics(updated.research_topics),
       });
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
@@ -164,7 +181,7 @@ export default function Profile() {
     } finally {
       setSaving(false);
     }
-  }, [baseline, researchContext, defaultLevel, researchAreas, fieldExpertise, readingExperience, researchRole, toast]);
+  }, [baseline, researchContext, defaultLevel, researchAreas, fieldExpertise, readingExperience, researchRole, topicsText, toast]);
 
   const handleDiscard = useCallback(() => {
     setResearchContext(baseline.research_context);
@@ -173,6 +190,7 @@ export default function Profile() {
     setFieldExpertise(baseline.field_expertise);
     setReadingExperience(baseline.reading_experience);
     setResearchRole(baseline.research_role);
+    setTopicsText(baseline.research_topics);
     setSaved(false);
   }, [baseline]);
 
@@ -237,6 +255,19 @@ export default function Profile() {
           <SettingRow full label={S.settings.researchAreas}>
             <AreaPicker value={researchAreas} onChange={setResearchAreas} max={MAX_RESEARCH_AREAS} />
           </SettingRow>
+
+          {topicsText !== undefined && (
+            <SettingRow full label={S.profile.topics} labelFor="profile-topics" description={S.profile.topicsHelp}>
+              <textarea
+                id="profile-topics"
+                value={topicsText}
+                onChange={(e) => setTopicsText(e.target.value)}
+                placeholder={S.profile.topicsPlaceholder}
+                rows={6}
+                className="input resize-y"
+              />
+            </SettingRow>
+          )}
 
           <SettingRow label={S.settings.researchRole}>
             <div className="w-56">

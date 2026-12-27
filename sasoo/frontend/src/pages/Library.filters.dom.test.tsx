@@ -61,13 +61,13 @@ function makePaper(id: number, overrides: Partial<Paper> = {}): Paper {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-async function renderLibrary(state?: { status?: string; domain?: string }) {
+async function renderLibrary() {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={[{ pathname: '/library', state }]}>
+      <MemoryRouter>
         <Library />
       </MemoryRouter>
     );
@@ -373,19 +373,6 @@ describe('Library individual filter dismissal', () => {
     expect(host.querySelector('[data-filter-chip="year"]')).not.toBeNull();
     expect(host.querySelector('[data-clear-all-filters]')).toBeNull();
     expect(countClearAll()).toBe(1);
-  });
-
-  it('opens already filtered by the status passed from Home', async () => {
-    const host = await renderLibrary({ status: 'pending' });
-    expect(apiMocks.getPapers).toHaveBeenCalledTimes(1);
-    expect(apiMocks.getPapers.mock.calls[0][0]).toMatchObject({ status: 'pending' });
-    expect(host.querySelector('[data-filter-chip="status"]')?.textContent).toContain('대기');
-  });
-
-  it('opens already filtered by the field passed from the Home dashboard', async () => {
-    const host = await renderLibrary({ domain: 'optics' });
-    expect(apiMocks.getPapers.mock.calls[0][0]).toMatchObject({ domain: 'optics' });
-    expect(host.querySelector('[data-filter-chip="domain"]')?.textContent).toContain('광학');
   });
 
   it('localizes filter domain/status chips and aligns completed runtime papers as 부분 완료', async () => {

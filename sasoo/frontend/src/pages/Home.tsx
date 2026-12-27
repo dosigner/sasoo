@@ -1,16 +1,13 @@
 import { monthChangePercent } from '@/lib/costSummary';
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { getPapers, getCostSummary, type Paper, type PaperStatus } from '@/lib/api';
+import { getPapers, getCostSummary, type Paper } from '@/lib/api';
 import { S } from '@/lib/strings';
 import UploadPanel from '@/components/home/UploadPanel';
-import AnalysisDashboard from '@/components/home/AnalysisDashboard';
-import RecentPaperRow, { formatPaperDate, paperStatusDotClass, paperStatusLabel } from '@/components/home/RecentPaperRow';
+import ResearchMap from '@/components/home/ResearchMap';
+import RecentPaperRow, { formatPaperDate } from '@/components/home/RecentPaperRow';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
-
-// 사용자가 손대야 끝나는 상태만 센다. partial은 Python 시절 결과 전체가 해당되고 cancelled는 사용자가 직접 멈춘 것이라 뺀다.
-const ATTENTION_STATUSES: PaperStatus[] = ['unknown', 'error', 'pending'];
 
 function todayLabel(): string {
   return new Date().toLocaleDateString('ko-KR', {
@@ -34,7 +31,6 @@ export default function Home() {
   const [recentPapers, setRecentPapers] = useState<Paper[]>([]);
   const [papersTotal, setPapersTotal] = useState<number | null>(null);
   const [cost, setCost] = useState<CostTileData | null>(null);
-  const [attention, setAttention] = useState<{ status: PaperStatus; total: number }[]>([]);
   const [papersLoading, setPapersLoading] = useState(true);
   const [papersError, setPapersError] = useState(false);
   const [papersAttempt, setPapersAttempt] = useState(0);
@@ -63,19 +59,6 @@ export default function Home() {
       })
       .finally(() => {
         if (!cancelled) setPapersLoading(false);
-      });
-
-    Promise.all(
-      ATTENTION_STATUSES.map(async (status) => ({
-        status,
-        total: (await getPapers({ status, page_size: 1 })).total,
-      }))
-    )
-      .then((counts) => {
-        if (!cancelled) setAttention(counts.filter(({ total }) => total > 0));
-      })
-      .catch(() => {
-        if (!cancelled) setAttention([]);
       });
 
     return () => { cancelled = true; };
@@ -133,8 +116,6 @@ export default function Home() {
         </header>
 
         <UploadPanel paperCount={papersTotal ?? 0} />
-
-        <AnalysisDashboard />
 
         <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
           <section className="card lg:col-span-2">
@@ -200,32 +181,10 @@ export default function Home() {
                 </Link>
               </section>
             )}
-
-            {attention.length > 0 && (
-              <section className="card animate-fade-in">
-                <h2 className="text-2xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
-                  {S.home.attentionTitle}
-                </h2>
-                <ul className="mt-2 -mx-2">
-                  {attention.map(({ status, total }) => (
-                    <li key={status}>
-                      <Link
-                        to="/library"
-                        state={{ status }}
-                        className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm text-fg transition-colors hover:bg-surface-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-                      >
-                        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${paperStatusDotClass(status)}`} aria-hidden="true" />
-                        <span className="flex-1">{paperStatusLabel(status)}</span>
-                        <span className="tabular-nums text-fg-muted">{S.home.paperCount(total)}</span>
-                        <AppIcon name="arrow-right" className="h-3.5 w-3.5 text-fg-muted" aria-hidden="true" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
           </div>
         </div>
+
+        <ResearchMap />
       </div>
     </div>
   );

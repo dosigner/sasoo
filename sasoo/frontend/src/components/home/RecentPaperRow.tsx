@@ -16,7 +16,7 @@ export function formatPaperDate(dateStr: string | null): string {
   });
 }
 
-export function paperStatusLabel(status: Paper['status']): string {
+function paperStatusLabel(status: Paper['status']): string {
   switch (status) {
     case 'completed':
       return S.status.analyzed;
@@ -56,7 +56,7 @@ function paperStatusClass(status: Paper['status']): string {
 }
 
 // 점은 텍스트와 별도로 원래 채도의 색을 유지한다(대비 기준은 텍스트에만 적용).
-export function paperStatusDotClass(status: Paper['status']): string {
+function paperStatusDotClass(status: Paper['status']): string {
   switch (status) {
     case 'completed':
       return 'bg-success';

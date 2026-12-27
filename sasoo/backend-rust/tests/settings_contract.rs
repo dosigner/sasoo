@@ -101,6 +101,31 @@ fn unicode_mask_uses_python_codepoints_and_profile_order_is_preserved() {
 }
 
 #[test]
+fn research_topics_are_trimmed_stored_and_bounded() {
+    let prepare = |topics: serde_json::Value| {
+        let patch = serde_json::from_value(json!({ "research_topics": topics })).unwrap();
+        prepare_settings_patch(patch, "library_path_darwin", |_| unreachable!())
+    };
+    let stored =
+        prepare(json!([{"name":" 회절 신경망 ","keywords":[" D2NN "]},{"name":"메타표면"}]))
+            .unwrap()
+            .stored_updates;
+    let dto = settings_from_rows(&stored, "/synthetic/library", SecretDisplay::default()).unwrap();
+    assert_eq!(
+        serde_json::to_value(dto).unwrap()["research_topics"],
+        json!([{"name":"회절 신경망","keywords":["D2NN"]},{"name":"메타표면","keywords":[]}])
+    );
+    for invalid in [
+        json!([{"name":" "}]),
+        json!([{"name":"가".repeat(61)}]),
+        json!([{"name":"광학","keywords":[""]}]),
+        json!(vec![json!({"name":"광학"}); 9]),
+    ] {
+        assert!(prepare(invalid).is_err());
+    }
+}
+
+#[test]
 fn response_keeps_unknown_unreadable_and_selected_provider_separate() {
     let rows = BTreeMap::from([
         ("ai_provider".into(), "gemini".into()),
