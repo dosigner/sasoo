@@ -557,12 +557,12 @@ impl AnalysisService {
         let checks: Vec<Value> = CHECK_PHASES.iter().zip(definitions).map(|(phase, (label, required))| {
             let status = verdicts.get(*phase).copied().unwrap_or("missing");
             let reason = match status {
-                "completed" => "필수 산출물과 저장 형식을 확인했습니다.",
-                "skipped" => "이번 실행 대상이 아닙니다.",
-                "partial" if *phase == "visualization" => "시각화가 끝나지 않았거나 실행 검증에 실패했습니다.",
-                "partial" => "산출물이 일부만 준비됐습니다.",
-                "error" => "산출물 생성에 실패했습니다.",
-                _ => "저장된 산출물이 없습니다.",
+                "completed" => "필수 산출물과 저장 형식을 확인했어요.",
+                "skipped" => "이번 실행 대상이 아니에요.",
+                "partial" if *phase == "visualization" => "시각화가 끝나지 않았거나 실행 검증에 실패했어요.",
+                "partial" => "산출물이 일부만 준비됐어요.",
+                "error" => "산출물 생성에 실패했어요.",
+                _ => "저장된 산출물이 없어요.",
             };
             json!({"stage":phase,"label":label,"status":status,"reason":reason,"required":required,"result_id":null})
         }).collect();

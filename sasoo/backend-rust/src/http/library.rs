@@ -934,7 +934,7 @@ pub(crate) async fn dispatch(
         return None;
     }
     if method != Method::GET {
-        return Some((StatusCode::FORBIDDEN, Json(json!({"detail":"읽기 전용 모드에서는 분석, 질문, 업로드와 수정을 실행할 수 없어."}))).into_response());
+        return Some((StatusCode::FORBIDDEN, Json(json!({"detail":"읽기 전용 모드라 분석·질문·업로드·수정이 제한돼요."}))).into_response());
     }
     let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
     let id = if matches!(parts.get(1), Some(&"papers" | &"analysis"))
