@@ -108,6 +108,18 @@ function button(container: HTMLElement, text: string): HTMLButtonElement {
   return result;
 }
 
+function primaryTab(container: HTMLElement, key: string): HTMLButtonElement {
+  const result = container.querySelector<HTMLButtonElement>(`[data-tab-key="${key}"]`);
+  if (!result) throw new Error(`Primary tab not found: ${key}`);
+  return result;
+}
+
+function subTab(container: HTMLElement, key: string): HTMLButtonElement {
+  const result = container.querySelector<HTMLButtonElement>(`[data-subtab-key="${key}"]`);
+  if (!result) throw new Error(`Sub tab not found: ${key}`);
+  return result;
+}
+
 function phase(container: HTMLElement, name: string): HTMLButtonElement {
   const result = container.querySelector<HTMLButtonElement>(`[data-phase="${name}"] > button`);
   if (!result) throw new Error(`Phase not found: ${name}`);
@@ -246,9 +258,9 @@ describe('AnalysisPanel summary reading', () => {
       phase(container, 'screening').click();
       phase(container, 'deep_dive').click();
       phase(container, 'citation').click();
-      button(container, '읽기 안내').click();
+      primaryTab(container, 'reading').click();
     });
-    act(() => button(container, '요약').click());
+    act(() => primaryTab(container, 'summary').click());
     await flushFrames();
     expect(phase(container, 'screening').getAttribute('aria-expanded')).toBe('false');
     expect(phase(container, 'deep_dive').getAttribute('aria-expanded')).toBe('false');
@@ -367,11 +379,14 @@ describe('AnalysisPanel summary reading', () => {
     expect(panel?.hidden).toBe(true);
     expect(toggle?.getAttribute('aria-expanded')).toBe('false');
     expect(container.querySelector('.analysis-status-bar')?.textContent).toContain('$0.8868');
+    // Partial next-action guidance is surfaced inline even while details are collapsed (Axis 13:B)
+    expect(container.querySelector('[data-status-next-action]')?.textContent).toContain('핵심 분석은 완료됐어요');
+    expect(container.querySelector('.analysis-status-bar')?.getAttribute('data-status-tone')).toBe('warning');
 
     act(() => toggle?.click());
     expect(panel?.hidden).toBe(false);
     expect(toggle?.getAttribute('aria-expanded')).toBe('true');
-    expect(panel?.textContent).toContain('핵심 분석은 완료됐어요');
+    expect(panel?.textContent).toContain('단계별 산출물 확인');
   });
 
   it('shows pending status cleanly without step toggle and resets expanded steps on paper switch', async () => {
@@ -410,7 +425,7 @@ describe('AnalysisPanel summary reading', () => {
     const container = await render();
     act(() => {
       phase(container, 'deep_dive').click();
-      button(container, '읽기 안내').click();
+      primaryTab(container, 'reading').click();
     });
     const unrelated = document.createElement('h4');
     unrelated.dataset.summaryAnswer = '0';
@@ -422,7 +437,7 @@ describe('AnalysisPanel summary reading', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ behavior: 'auto', top: 0 });
     expect(scrollIntoView).not.toHaveBeenCalled();
     const count = scrollTo.mock.calls.length;
-    act(() => button(container, '읽기 안내').click());
+    act(() => primaryTab(container, 'reading').click());
     act(() => button(container, '요약의 답변 보기').click());
     await flushFrames();
     expect(scrollTo).toHaveBeenCalledTimes(count + 1);
@@ -435,13 +450,13 @@ describe('AnalysisPanel summary reading', () => {
     if (!scroller) throw new Error('Scroll container not found');
     scroller.scrollTop = 420;
     act(() => scroller.dispatchEvent(new Event('scroll')));
-    act(() => button(container, '그림').click());
+    act(() => primaryTab(container, 'visuals').click());
     expect(scroller.scrollTop).toBe(0);
     scroller.scrollTop = 25;
-    act(() => button(container, '요약').click());
+    act(() => primaryTab(container, 'summary').click());
     await flushFrames();
     expect(scroller.scrollTop).toBe(420);
-    act(() => button(container, '읽기 안내').click());
+    act(() => primaryTab(container, 'reading').click());
     const heading = container.querySelector<HTMLElement>('[data-summary-answer="0"] h4');
     if (!heading) throw new Error('Answer heading not found');
     vi.spyOn(heading, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 340, 300, 24));
@@ -530,7 +545,7 @@ describe('AnalysisPanel summary reading', () => {
       phase(container, 'screening').click();
       phase(container, 'deep_dive').click();
       phase(container, 'citation').click();
-      button(container, '읽기 안내').click();
+      primaryTab(container, 'reading').click();
     });
     await act(async () => root?.render(panel(data, '2')));
     await flushFrames();
@@ -544,7 +559,7 @@ describe('AnalysisPanel summary reading', () => {
   it.each([{ detailed_analysis: '구형 장문' }, { ...data, section_answers: [answer, answer] }])(
     'uses whole-summary links for legacy and ambiguous titles without generation', async (payload) => {
       const container = await render(payload);
-      act(() => button(container, '읽기 안내').click());
+      act(() => primaryTab(container, 'reading').click());
       expect(container.textContent).not.toContain('요약의 답변 보기');
       expect([...container.querySelectorAll('button')].filter((item) => item.textContent === '요약 전체 보기')).toHaveLength(2);
       expect(chatWithAgent).not.toHaveBeenCalled();
@@ -584,12 +599,81 @@ describe('AnalysisPanel summary reading', () => {
     vi.spyOn(heading, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 800, 520, 24));
     heading.style.scrollMarginTop = '20px';
     scrollIntoView.mockImplementation(() => { container.scrollTop = 240; });
-    act(() => button(container, '읽기 안내').click());
+    act(() => primaryTab(container, 'reading').click());
     act(() => button(container, '요약의 답변 보기').click());
     await flushFrames();
     expect(container.scrollTop).toBe(0);
     expect(scroller.scrollTop).toBe(540);
     expect(document.activeElement).toBe(heading);
     scrollIntoView.mockReset();
+  });
+
+  it('renders 2-tier core 5-tab IA with honest Rust table cue and clears summary return on manual sub-tab switch', async () => {
+    const figures: FigureListResponse = {
+      figures: [{ id: 1, paper_id: 1, figure_num: 'Figure 1', page_number: 3,
+        caption: '검증 그림', file_path: null, ai_analysis: null, quality: null, detailed_explanation: null }],
+      total: 1, visual_state: 'ready', artifacts_ready: true,
+    };
+    const rustStatus: AnalysisStatus = {
+      ...status,
+      runtime_state: 'completed',
+      overall_status: 'error',
+      analysis_core_status: 'completed',
+      completion_checks: [
+        ...status.phases.map((p) => ({ stage: p.phase, label: p.phase, status: 'completed' as const, reason: '확인', required: [], result_id: 1 })),
+        { stage: 'synthesis', label: '종합', status: 'completed', reason: '확인', required: [], result_id: 6 },
+        { stage: 'visualization', label: '시각화', status: 'partial', reason: '일부 도표 미완성', required: [], result_id: 7 },
+        { stage: 'review_map', label: '리뷰 지도', status: 'skipped', reason: '일반 논문 대상 아님', required: [], result_id: null },
+      ],
+    };
+    const payload = { ...data, section_answers: [{ ...answer, source_refs: ['Fig. 1'] }] };
+    const onCitationClick = vi.fn();
+    const container = await render(payload, { figures, status: rustStatus });
+    await act(async () => root?.render(panel(payload, '1', null, onCitationClick, { figures, status: rustStatus })));
+
+    // 5 primary tabs in exact order
+    const tabKeys = [...container.querySelectorAll<HTMLButtonElement>('[data-tab-key]')].map((b) => b.dataset.tabKey);
+    expect(tabKeys).toEqual(['summary', 'synthesis', 'visuals', 'recipe', 'reading']);
+
+    // 5+3 mini stepper renders 5 core + separator + 3 deliverable segments with GPU-safe scaleX fill
+    expect(container.querySelectorAll('[data-stepper-group="core"] [data-stepper-segment]')).toHaveLength(5);
+    expect(container.querySelector('[data-stepper-separator]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-stepper-group="deliverables"] [data-stepper-segment]')).toHaveLength(3);
+    const highlights = container.querySelector('[data-stepper-highlights]')?.textContent ?? '';
+    expect(highlights).toContain('시각화: 부분 완료');
+    expect(highlights).toContain('리뷰 지도: 건너뜀');
+
+    // Jump from summary citation into 시각자료 > 그림, then manually switch to 표 -> clears return button and shows honest 미지원 cue
+    act(() => container.querySelector<HTMLButtonElement>('[data-summary-answer] summary')?.click());
+    act(() => container.querySelector<HTMLButtonElement>('[data-summary-answer] .citation-chip')?.click());
+    await act(async () => root?.render(panel(payload, '1', { tab: 'figures', anchor: 'figure-1', token: 1 }, onCitationClick, { figures, status: rustStatus })));
+    expect(button(container, '요약으로 돌아가기')).toBeTruthy();
+
+    act(() => subTab(container, 'tables').click());
+    expect(container.textContent).not.toContain('요약으로 돌아가기');
+    expect(subTab(container, 'tables').textContent).toContain('미지원');
+    expect(container.textContent).toContain('PDF 표 자동 추출을 지원하지 않아요');
+  });
+
+  it('surfaces deliverable failures in inline alert and explains disabled reading tools in plain Korean', async () => {
+    const failedDeliverable: AnalysisStatus = {
+      ...status,
+      runtime_state: 'failed',
+      overall_status: 'error',
+      interactive_supported: false,
+      completion_checks: [
+        { stage: 'screening', label: '스크리닝', status: 'completed', reason: '확인', required: [], result_id: 1 },
+        { stage: 'synthesis', label: '종합', status: 'missing', reason: '종합 산출물이 누락됐어요', required: [], result_id: null },
+      ],
+    };
+    const container = await render(data, { status: failedDeliverable });
+    expect(container.querySelector('[data-status-failure]')?.textContent).toContain('종합 산출물이 누락됐어요');
+
+    act(() => primaryTab(container, 'reading').click());
+    const genBtn = [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '다시 만들기' || b.textContent === '읽기 안내 만들기');
+    expect(genBtn?.disabled).toBe(true);
+    const reasonId = genBtn?.getAttribute('aria-describedby');
+    expect(reasonId).toBeTruthy();
+    expect(document.getElementById(reasonId!)?.textContent).toContain('현재 실행 환경에서는 생성 기능을 지원하지 않아');
   });
 });

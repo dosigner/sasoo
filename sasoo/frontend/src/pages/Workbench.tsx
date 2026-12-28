@@ -477,6 +477,7 @@ export default function Workbench() {
         activeSplitPreset={activePreset}
         statusLabel={cancelPending ? '취소 중' : statusUnavailable ? '상태 확인 실패' : statusSummary.displayStatusLabel}
         statusTone={statusUnavailable ? 'danger' : statusSummary.statusTone}
+        showStatusBadge={statusUnavailable || cancelPending}
         analysisError={analysisError}
         canStartAnalysis={canStartAnalysis && !statusUnavailable}
         isRunning={isRunning && terminalState !== 'cancelled'}

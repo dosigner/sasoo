@@ -1,4 +1,4 @@
-import { runtimeStatusCopy } from './analysisRuntime';
+import { analysisIsActive, runtimeStatusCopy } from './analysisRuntime';
 import type {
   ArtifactStatus,
   AnalysisPhase,
@@ -7,7 +7,9 @@ import type {
   CostSummary,
   Figure,
   Paper,
+  PhaseStatusValue,
   Recipe,
+  StageCompletion,
   Table,
   VisualizationPlan,
 } from '@/lib/api';
@@ -88,7 +90,26 @@ export function paperFieldLabel(paper: Pick<Paper, 'domain' | 'openalex_field'>)
   return paper.openalex_field?.trim() || DOMAIN_LABELS[paper.domain] || paper.domain || '—';
 }
 
-export type WorkbenchStatusTone = 'accent' | 'success' | 'danger';
+export type WorkbenchStatusTone = 'accent' | 'success' | 'warning' | 'danger';
+
+export type StepSegmentStatus =
+  | PhaseStatusValue
+  | 'missing'
+  | 'unsupported';
+
+export interface StepSegmentVM {
+  id: StageCompletion['stage'];
+  group: 'core' | 'deliverable';
+  label: string;
+  shortLabel: string;
+  status: StepSegmentStatus;
+  reason: string | null;
+}
+
+export interface StepSegmentsGroup {
+  core: StepSegmentVM[];
+  deliverables: StepSegmentVM[];
+}
 
 export interface WorkbenchStatusSummary {
   runStateLabel: string;
@@ -121,6 +142,83 @@ export const PHASE_LABELS: Record<AnalysisPhase, string> = {
   recipe: STAGE_NAMES[3],
   deep_dive: STAGE_NAMES[4],
 };
+
+export const STAGE_LABELS: Record<StageCompletion['stage'], string> = {
+  screening: STAGE_NAMES[0],
+  citation: STAGE_NAMES[1],
+  visual: STAGE_NAMES[2],
+  recipe: STAGE_NAMES[3],
+  deep_dive: STAGE_NAMES[4],
+  synthesis: '종합',
+  visualization: '시각화',
+  review_map: '리뷰 지도',
+};
+
+const STAGE_SHORT_LABELS: Record<StageCompletion['stage'], string> = {
+  screening: '스크리닝',
+  citation: '인용',
+  visual: '시각',
+  recipe: '레시피',
+  deep_dive: '심층',
+  synthesis: '종합',
+  visualization: '시각화',
+  review_map: '리뷰 지도',
+};
+
+const CORE_STAGE_ORDER: ReadonlyArray<AnalysisPhase> = [
+  'screening',
+  'citation',
+  'visual',
+  'recipe',
+  'deep_dive',
+];
+
+const DELIVERABLE_STAGE_ORDER: ReadonlyArray<'synthesis' | 'visualization' | 'review_map'> = [
+  'synthesis',
+  'visualization',
+  'review_map',
+];
+
+export function buildStepSegments(status: AnalysisStatus | null): StepSegmentsGroup {
+  const phaseMap = new Map(status?.phases.map((p) => [p.phase, p]) ?? []);
+  const checkMap = new Map(status?.completion_checks?.map((c) => [c.stage, c]) ?? []);
+
+  const core: StepSegmentVM[] = CORE_STAGE_ORDER.map((stage) => {
+    const phase = phaseMap.get(stage);
+    const check = checkMap.get(stage);
+    let resolvedStatus: StepSegmentStatus = phase?.status ?? 'pending';
+    if (resolvedStatus !== 'running' && check) {
+      if (check.status !== 'completed' || !phase) {
+        resolvedStatus = check.status;
+      }
+    }
+    const reason = (check?.reason?.trim() || phase?.error_message?.trim() || null);
+    return {
+      id: stage,
+      group: 'core',
+      label: check?.label || STAGE_LABELS[stage],
+      shortLabel: STAGE_SHORT_LABELS[stage],
+      status: resolvedStatus,
+      reason,
+    };
+  });
+
+  const deliverables: StepSegmentVM[] = DELIVERABLE_STAGE_ORDER
+    .filter((stage) => checkMap.has(stage))
+    .map((stage) => {
+      const check = checkMap.get(stage)!;
+      return {
+        id: stage,
+        group: 'deliverable',
+        label: check.label || STAGE_LABELS[stage],
+        shortLabel: STAGE_SHORT_LABELS[stage],
+        status: check.status,
+        reason: check.reason?.trim() || null,
+      };
+    });
+
+  return { core, deliverables };
+}
 
 function percent(value: unknown): string | null {
   if (typeof value !== 'number' || Number.isNaN(value)) return null;
@@ -421,7 +519,10 @@ function pickDisplayStatus(
     return { displayStatusLabel: runStateLabel, statusTone: 'accent' };
   }
   if (status.overall_status === 'error' || hasIncompleteChecks) {
-    return { displayStatusLabel: runStateLabel, statusTone: 'danger' };
+    return {
+      displayStatusLabel: runStateLabel,
+      statusTone: runStateLabel === '부분 완료' ? 'warning' : 'danger',
+    };
   }
   return { displayStatusLabel: trustStateLabel, statusTone: 'success' };
 }
@@ -451,6 +552,7 @@ function buildWorkbenchStatusSummaryCore({
   const skippedCount = completionStates?.filter((phase) => phase.status === 'skipped').length ?? 0;
   const settledCount = completedCount + skippedCount;
   const progressRatio = totalCount > 0 ? settledCount / totalCount : 0;
+  const isActiveRun = Boolean(status && analysisIsActive(status) && terminalState !== 'cancelled');
   const runningPhases = status?.phases.filter((phase) => phase.status === 'running') ?? [];
   const currentPhase = status?.current_phase;
   const currentPhaseLabel =
@@ -460,11 +562,15 @@ function buildWorkbenchStatusSummaryCore({
         ? PHASE_LABELS[runningPhases[0].phase]
         : currentPhase
           ? PHASE_LABELS[currentPhase]
-          : '분석 대기';
+          : isActiveRun
+            ? '분석 단계 준비 중'
+            : '분석 대기';
   const runningStateLabel =
     runningPhases.length > 1
       ? `${runningPhases.length}개 단계 진행 중`
-      : `${currentPhaseLabel} 진행 중`;
+      : runningPhases.length === 1 || currentPhase
+        ? `${currentPhaseLabel} 진행 중`
+        : '분석 단계 준비 중';
   const hasIncompleteChecks = Boolean(
     status?.completion_checks?.some(
       (check) => check.status === 'missing' || check.status === 'partial' || check.status === 'error',
@@ -745,10 +851,14 @@ export function buildWorkbenchStatusSummary(params: {
 }): WorkbenchStatusSummary {
   const core = buildWorkbenchStatusSummaryCore(params);
   const runtime = runtimeStatusCopy(params.status);
-  if (runtime) return {
-    ...core, runStateLabel: runtime.label, displayStatusLabel: runtime.label,
-    nextActionLabel: runtime.description, statusTone: runtime.tone,
-  };
+  if (runtime) {
+    const resolvedTone: WorkbenchStatusTone =
+      runtime.label === '부분 완료' ? 'warning' : runtime.tone;
+    return {
+      ...core, runStateLabel: runtime.label, displayStatusLabel: runtime.label,
+      nextActionLabel: runtime.description, statusTone: resolvedTone,
+    };
+  }
   const hasIncompleteChecks = Boolean(
     params.status?.completion_checks?.some(
       (check) => check.status === 'missing' || check.status === 'partial' || check.status === 'error',
