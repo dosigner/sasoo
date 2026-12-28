@@ -60,8 +60,50 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const animRef = useRef<Animation | null>(null);
   const hoveredRef = useRef(false);
+  const reducedMotion = typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const exitDelayMs = reducedMotion ? 0 : 150;
 
   useEffect(() => {
+    let exitTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      toast.onDismiss?.();
+      setIsExiting(true);
+      exitTimer = setTimeout(() => onRemove(toast.id), exitDelayMs);
+    };
+
+    if (reducedMotion) {
+      let remaining = duration;
+      let startedAt = Date.now();
+      let dismissTimer: ReturnType<typeof setTimeout> | undefined;
+
+      const startTimer = () => {
+        startedAt = Date.now();
+        dismissTimer = setTimeout(finish, remaining);
+      };
+      const pauseTimer = () => {
+        if (dismissTimer) {
+          clearTimeout(dismissTimer);
+          dismissTimer = undefined;
+          remaining = Math.max(0, remaining - (Date.now() - startedAt));
+        }
+      };
+
+      const onVisibility = () => {
+        if (document.hidden) pauseTimer();
+        else if (!hoveredRef.current && !dismissTimer) startTimer();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      if (!document.hidden) startTimer();
+
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibility);
+        if (dismissTimer) clearTimeout(dismissTimer);
+        if (exitTimer) clearTimeout(exitTimer);
+      };
+    }
+
     // One WAAPI animation drives both the progress bar and auto-dismiss,
     // so pausing (hover, hidden window) keeps them in sync.
     const bar = barRef.current;
@@ -73,13 +115,8 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
     );
     animRef.current = anim;
 
-    let exitTimer: ReturnType<typeof setTimeout> | undefined;
     anim.finished
-      .then(() => {
-        toast.onDismiss?.();
-        setIsExiting(true);
-        exitTimer = setTimeout(() => onRemove(toast.id), 200);
-      })
+      .then(finish)
       .catch(() => {}); // cancelled on unmount
 
     const onVisibility = () => {
@@ -96,7 +133,7 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
       anim.cancel();
       if (exitTimer) clearTimeout(exitTimer);
     };
-  }, [toast.id, duration, onRemove]);
+  }, [toast.id, duration, exitDelayMs, onRemove, reducedMotion]);
 
   const handleMouseEnter = () => {
     hoveredRef.current = true;
@@ -111,14 +148,14 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
   const handleClose = () => {
     toast.onDismiss?.();
     setIsExiting(true);
-    setTimeout(() => onRemove(toast.id), 200);
+    setTimeout(() => onRemove(toast.id), exitDelayMs);
   };
 
   const handleActionClick = () => {
     // 액션(예: 되돌리기)이 스스로 처리를 끝내므로 onDismiss는 부르지 않는다.
     toast.action?.onClick();
     setIsExiting(true);
-    setTimeout(() => onRemove(toast.id), 200);
+    setTimeout(() => onRemove(toast.id), exitDelayMs);
   };
 
   // Icon and color configuration
@@ -154,8 +191,8 @@ function ToastItem({ toast, onRemove }: ToastItemProps) {
       className={`
         relative overflow-hidden rounded-xl shadow-lg border
         w-96 max-w-full
-        transition-[opacity,transform] duration-200 ease-out
-        ${isExiting ? 'opacity-0 translate-y-2 motion-reduce:translate-y-0' : 'opacity-100 translate-y-0 animate-slide-up'}
+        transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none
+        ${isExiting ? 'opacity-0 translate-y-2 motion-reduce:translate-y-0' : 'opacity-100 translate-y-0 animate-slide-up motion-reduce:animate-none'}
         toast-surface liquid-glass-pill border-border/50
       `}
     >
@@ -262,7 +299,7 @@ export function ToastProvider({
       {/* Toast container - bottom-right corner (lifted above Workbench chat launcher orb) */}
       <div
         data-toast-container
-        className={`fixed z-50 flex flex-col gap-3 pointer-events-none transition-[bottom] duration-200 ease-out ${
+        className={`fixed z-50 flex flex-col gap-3 pointer-events-none transition-[bottom] duration-150 ease-out motion-reduce:transition-none ${
           avoidCornerLauncher
             ? 'bottom-20 right-4 sm:right-5'
             : 'bottom-6 right-6'

@@ -1,5 +1,5 @@
-import { Loader2 } from 'lucide-react';
 import { useBlocker } from 'react-router';
+import { AppIcon } from '@/components/icons';
 import { Modal } from '@/components/ui';
 
 import { S } from '@/lib/strings';
@@ -48,7 +48,7 @@ export function SaveBar({ changeCount, saving, error, onSave, onDiscard }: Props
           {S.settings.discard}
         </button>
         <button type="button" className="btn liquid-glass-spring bg-accent accent-solid-fg hover:bg-accent-hover" onClick={onSave} disabled={saving}>
-          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {saving && <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
           {saving ? S.settings.saving : S.settings.save}
         </button>
       </div>

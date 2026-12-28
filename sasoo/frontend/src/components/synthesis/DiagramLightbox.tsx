@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Loader2, Minus, Plus, X } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import type { HtmlCheckResult, VisualizationItem } from '@/lib/api';
 import { getStaticUrl } from '@/lib/api';
 import { S } from '@/lib/strings';
@@ -163,23 +163,23 @@ export function DiagramLightbox({
           </span>
           <div className="ml-auto flex items-center gap-1">
             <button className={iconBtn} disabled={item.tool === 'html'} onClick={() => zoomBy(1 / 1.25)} aria-label={T.zoomOut} title={T.zoomOut}>
-              <Minus className="h-3 w-3" />
+              <AppIcon name="minimize" className="h-3.5 w-3.5" />
             </button>
             <button className={`${iconBtn} tabular-nums`} disabled={item.tool === 'html'} onClick={() => { viewChangedRef.current = true; setView(RESET); }} title={T.zoomReset}>
               {Math.round(view.scale * 100)}%
             </button>
             <button className={iconBtn} disabled={item.tool === 'html'} onClick={() => zoomBy(1.25)} aria-label={T.zoomIn} title={T.zoomIn}>
-              <Plus className="h-3 w-3" />
+              <AppIcon name="plus" className="h-3.5 w-3.5" />
             </button>
             <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
             <button className={iconBtn} disabled={index === 0} onClick={() => onIndexChange(index - 1)} aria-label={T.prev} title={T.prev}>
-              <ChevronLeft className="h-3 w-3" />
+              <AppIcon name="chevron-left" className="h-4 w-4" />
             </button>
             <button className={iconBtn} disabled={index >= count - 1} onClick={() => onIndexChange(index + 1)} aria-label={T.next} title={T.next}>
-              <ChevronRight className="h-3 w-3" />
+              <AppIcon name="chevron-right" className="h-4 w-4" />
             </button>
             <button className={iconBtn} onClick={onClose} aria-label={T.close} title={T.close}>
-              <X className="h-3 w-3" />
+              <AppIcon name="close" className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -208,7 +208,7 @@ export function DiagramLightbox({
           >
             {item.tool === 'mermaid' && item.mermaid_code ? (
               <div className="rounded-xl border border-border/60 bg-surface p-4 shadow-2xl">
-              <Suspense fallback={<Loader2 className="h-5 w-5 animate-spin text-accent" />}>
+              <Suspense fallback={<AppIcon name="spinner" className="h-5 w-5 animate-spin text-accent motion-reduce:animate-none" />}>
                 <MermaidRenderer
                   diagram={{
                     paper_id: paperId,
