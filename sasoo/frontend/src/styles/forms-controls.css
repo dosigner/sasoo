@@ -1,0 +1,353 @@
+/* ==========================================================================
+ * Forms & Controls — Axes 07:B, 08:B, 11:B
+ * Scoped component rules for Settings, Profile, and form controls.
+ * Does NOT alter global :root/.dark palette tokens.
+ * All form surfaces stay 100% opaque (no backdrop-filter / glassmorphism).
+ * ========================================================================== */
+
+/* ── 1. Slim macOS-grade Toggle (36×20px track inside ≥32px hit target) ── */
+.sasoo-toggle {
+  /* Light mode OFF contrast: #888894 vs #FFFFFF = 3.50:1 (WCAG 1.4.11 ≥ 3:1) */
+  --toggle-track-off: #888894;
+  --toggle-thumb-off: #ffffff;
+  --toggle-thumb-on: #ffffff;
+}
+
+.dark .sasoo-toggle {
+  /* Dark mode OFF contrast: #6B6B76 vs #17171A = 3.40:1; thumb #F4F4F5 vs track = 4.79:1 */
+  --toggle-track-off: #6b6b76;
+  --toggle-thumb-off: #f4f4f5;
+  /* Dark mode ON thumb #18181B vs #9E82FA = 5.93:1 */
+  --toggle-thumb-on: #18181b;
+}
+
+.sasoo-toggle-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.sasoo-toggle-btn:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+.sasoo-toggle-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  border-radius: 9999px;
+  background-color: var(--toggle-track-off);
+  transition:
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.sasoo-toggle-btn[aria-checked='true'] .sasoo-toggle-track {
+  background-color: rgb(var(--accent));
+}
+
+.sasoo-toggle-btn:not(:disabled):active .sasoo-toggle-track {
+  transform: scale(0.96);
+}
+
+.sasoo-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--toggle-thumb-off);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  transform: translateX(0);
+  transition:
+    transform 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.sasoo-toggle-btn[aria-checked='true'] .sasoo-toggle-thumb {
+  background-color: var(--toggle-thumb-on);
+  transform: translateX(16px);
+}
+
+/* ── 2. SegmentGroup track (WCAG 1.4.11 track border + concentric radius) ── */
+.sasoo-segment-track {
+  --segment-track-border: #8e8e98;
+  border: 1px solid color-mix(in srgb, var(--segment-track-border) 55%, rgb(var(--border)));
+  background-color: rgb(var(--bg));
+  border-radius: var(--radius-surface);
+  padding: 6px;
+}
+
+.dark .sasoo-segment-track {
+  --segment-track-border: #686874;
+}
+
+/* ── 3. Settings API key group divider restoration (Audit 07 LAY-08) ── */
+.settings-key-group > * + * {
+  border-top: 1px solid rgb(var(--border) / 0.55);
+}
+
+/* ── 4. Custom accessible danger checkbox (Audit 11 C-08) ── */
+.sasoo-danger-checkbox {
+  --checkbox-border: #71717a;
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border: 1.5px solid var(--checkbox-border);
+  border-radius: 4px;
+  background-color: rgb(var(--surface));
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out;
+}
+
+.dark .sasoo-danger-checkbox {
+  --checkbox-border: #7b7b86;
+}
+
+.sasoo-danger-checkbox:hover:not(:disabled) {
+  border-color: rgb(var(--danger));
+}
+
+.sasoo-danger-checkbox:checked {
+  border-color: rgb(var(--danger));
+  background-color: rgb(var(--danger));
+}
+
+.sasoo-danger-checkbox:checked::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.sasoo-danger-checkbox:focus-visible {
+  outline: 2px solid rgb(var(--danger));
+  outline-offset: 2px;
+}
+
+.sasoo-danger-checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* ── 5. ProviderCards readable disabled state & radio indicator ── */
+.sasoo-provider-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border: 1px solid rgb(var(--border));
+  border-radius: var(--radius-surface);
+  background-color: rgb(var(--surface));
+  padding: 1rem;
+  text-align: left;
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out;
+}
+
+.sasoo-provider-card:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+.sasoo-provider-card-active {
+  border-color: rgb(var(--accent));
+  background-color: rgb(var(--accent) / 0.06);
+}
+
+.sasoo-provider-card-inactive:hover {
+  background-color: rgb(var(--surface-hover));
+}
+
+.sasoo-provider-card-disabled {
+  cursor: not-allowed;
+  background-color: rgb(var(--bg));
+  border-color: rgb(var(--border) / 0.8);
+}
+
+/* ── 6. Disclosure details (AgentPrompts) ── */
+.sasoo-disclosure-summary {
+  list-style: none;
+}
+
+.sasoo-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sasoo-disclosure-chevron {
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.sasoo-disclosure[open] > .sasoo-disclosure-summary .sasoo-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+/* ── 7. Unified choice chips (AreaPicker & AnalysisFocusOptions) ── */
+.sasoo-choice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 36px;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid rgb(var(--border));
+  border-radius: var(--radius-control);
+  background-color: rgb(var(--surface));
+  color: rgb(var(--fg-secondary));
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 400;
+  cursor: pointer;
+  transition:
+    border-color 150ms ease-out,
+    background-color 150ms ease-out,
+    color 150ms ease-out;
+}
+
+.sasoo-choice-chip:hover:not(:disabled) {
+  background-color: rgb(var(--surface-hover));
+  color: rgb(var(--fg));
+}
+
+.sasoo-choice-chip:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+.sasoo-choice-chip-active {
+  border-color: rgb(var(--accent));
+  background-color: rgb(var(--accent) / 0.1);
+  color: rgb(var(--fg));
+  font-weight: 500;
+}
+
+.sasoo-choice-chip-active:hover:not(:disabled) {
+  background-color: rgb(var(--accent) / 0.14);
+}
+
+.sasoo-choice-chip-disabled {
+  cursor: not-allowed;
+  background-color: rgb(var(--bg));
+  border-color: rgb(var(--border) / 0.75);
+  color: rgb(var(--fg-muted));
+}
+
+/* ── 8. Discrete 6-step LevelPicker (replaces <input type="range">) ── */
+.sasoo-level-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  width: 100%;
+}
+
+.sasoo-level-picker.is-disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.sasoo-level-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+  padding: 6px;
+  border: 1px solid rgb(var(--border));
+  border-radius: var(--radius-surface);
+  background-color: rgb(var(--bg));
+}
+
+@media (min-width: 560px) {
+  .sasoo-level-picker-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.sasoo-level-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 36px;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background-color: transparent;
+  color: rgb(var(--fg-secondary));
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out;
+}
+
+.sasoo-level-step:hover:not(:disabled) {
+  background-color: rgb(var(--surface-hover));
+  color: rgb(var(--fg));
+}
+
+.sasoo-level-step:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+.sasoo-level-step.active {
+  border-color: rgb(var(--accent));
+  background-color: rgb(var(--surface));
+  color: rgb(var(--fg));
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* ── 9. Reduced motion respect ── */
+@media (prefers-reduced-motion: reduce) {
+  .sasoo-toggle-track,
+  .sasoo-toggle-thumb,
+  .sasoo-danger-checkbox,
+  .sasoo-provider-card,
+  .sasoo-disclosure-chevron,
+  .sasoo-choice-chip,
+  .sasoo-level-step {
+    transition: none !important;
+  }
+
+  .sasoo-toggle-btn:not(:disabled):active .sasoo-toggle-track {
+    transform: none !important;
+  }
+}
+
+[data-reduced-motion='true'] .sasoo-toggle-track,
+[data-reduced-motion='true'] .sasoo-toggle-thumb,
+[data-reduced-motion='true'] .sasoo-danger-checkbox,
+[data-reduced-motion='true'] .sasoo-provider-card,
+[data-reduced-motion='true'] .sasoo-disclosure-chevron,
+[data-reduced-motion='true'] .sasoo-choice-chip,
+[data-reduced-motion='true'] .sasoo-level-step {
+  transition: none !important;
+}
+
+[data-reduced-motion='true'] .sasoo-toggle-btn:not(:disabled):active .sasoo-toggle-track {
+  transform: none !important;
+}

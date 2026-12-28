@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
 import { AppIcon, type AppIconName } from '@/components/icons';
 import SelectionIndicator from '@/components/ui/SelectionIndicator';
+import '@/styles/forms-controls.css';
 
 // ---------------------------------------------------------------------------
 // 설정·프로필 공용 레이아웃 원시 컴포넌트.
-// 좁은 한 열(page-container-settings) 안에 섹션 패널과 명도 블록 행을 쌓는다.
+// 좁은 한 열(page-container-settings) 안에 섹션 패널과 불투명 행을 쌓는다.
 // 두 페이지가 같은 모양을 따로 짜지 않도록 여기 한 곳에서만 정의한다.
 // ---------------------------------------------------------------------------
 
@@ -18,16 +19,16 @@ export function SettingSection({
   children: React.ReactNode;
 }) {
   return (
-    <section className="space-y-2">
-      <div className="px-1">
-        <h2 className="text-[13px] font-semibold tracking-apple-body text-fg-secondary">
+    <section className="space-y-2.5">
+      <div className="px-4">
+        <h2 className="text-sm font-semibold tracking-apple-body text-fg-secondary">
           {title}
         </h2>
         {description && (
           <p className="mt-0.5 text-xs text-fg-muted">{description}</p>
         )}
       </div>
-      <div className="archive-panel overflow-hidden divide-y divide-border/50">
+      <div className="archive-panel overflow-hidden bg-surface divide-y divide-border/55">
         {children}
       </div>
     </section>
@@ -51,10 +52,12 @@ export function SettingRow({
 }) {
   if (full) {
     return (
-      <div className="settings-row-block">
+      <div className="settings-row-block bg-surface py-4">
         <div className="flex flex-wrap items-center gap-2">
           {labelFor ? (
-            <label htmlFor={labelFor} className="text-sm font-medium text-fg">{label}</label>
+            <label htmlFor={labelFor} className="cursor-pointer text-sm font-medium text-fg">
+              {label}
+            </label>
           ) : (
             <span className="text-sm font-medium text-fg">{label}</span>
           )}
@@ -63,16 +66,18 @@ export function SettingRow({
         {description && (
           <p className="mt-0.5 text-xs text-fg-muted">{description}</p>
         )}
-        <div className="mt-2">{children}</div>
+        <div className="mt-2.5">{children}</div>
       </div>
     );
   }
   return (
-    <div className="settings-row-block flex items-center justify-between gap-4">
+    <div className="settings-row-block flex min-h-14 items-center justify-between gap-4 bg-surface py-3.5">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           {labelFor ? (
-            <label htmlFor={labelFor} className="text-sm font-medium text-fg">{label}</label>
+            <label htmlFor={labelFor} className="cursor-pointer text-sm font-medium text-fg">
+              {label}
+            </label>
           ) : (
             <span className="text-sm font-medium text-fg">{label}</span>
           )}
@@ -87,9 +92,9 @@ export function SettingRow({
   );
 }
 
-// "하나 고르기" 세그먼트 컨트롤. iOS식 인셋 트랙 위에 선택된 세그먼트가 pill
-// (surface + shadow)로 떠오르고, 누를 때 미세하게 눌린다(reduced-motion 존중).
-// 분야 숙련도, 논문 읽기 경험, 테마가 같은 컨트롤을 쓴다.
+// "하나 고르기" 세그먼트 컨트롤. 동심원 반경(외곽 12px = 6px 패딩 + 내부 6px)과
+// 32px 버튼 리듬으로 정렬한다.
+// 분야 숙련도, 논문 읽기 경험, 테마, 도해 품질, 분석 서버가 같은 컨트롤을 쓴다.
 export function SegmentGroup({
   options,
   value,
@@ -118,7 +123,7 @@ export function SegmentGroup({
         onChange(options[next].key);
         event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
       }}
-      className="inline-flex max-w-full flex-wrap gap-1 rounded-control border border-border/50 bg-bg/60 p-1"
+      className="sasoo-segment-track inline-flex max-w-full flex-wrap items-center gap-1"
     >
       {options.map((opt) => {
         const active = opt.key === value;
@@ -133,13 +138,19 @@ export function SegmentGroup({
               setInstant(event.detail === 0);
               onChange(opt.key);
             }}
-            className={`relative inline-flex items-center gap-2 rounded-control px-3.5 py-2 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-accent ${
+            className={`relative inline-flex min-h-8 items-center gap-2 rounded-control px-3 py-1.5 text-sm transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
               active
                 ? 'font-medium text-fg'
                 : 'text-fg-muted hover:text-fg-secondary'
             }`}
           >
-            {active && <SelectionIndicator id={`segment-${indicatorId}`} instant={instant} className="rounded-control bg-surface shadow-xs" />}
+            {active && (
+              <SelectionIndicator
+                id={`segment-${indicatorId}`}
+                instant={instant}
+                className="rounded-control border border-border/70 bg-surface shadow-xs"
+              />
+            )}
             {opt.icon && <AppIcon name={opt.icon} className="relative h-4 w-4" />}
             <span className="relative">{opt.label}</span>
           </button>
