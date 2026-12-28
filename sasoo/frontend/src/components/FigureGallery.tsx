@@ -1,6 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { Markdown } from '@/components/Markdown';
-import { Loader2, Download } from 'lucide-react';
 import { getLibraryAssetUrl, type Figure, type VisualState } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { assetExtension, downloadBlob, safeAssetFilename } from '@/lib/download';
@@ -184,7 +183,7 @@ function ExplanationSkeleton() {
         <div className="h-4 bg-border rounded-sm w-2/3" />
       </div>
       <div className="flex items-center gap-2 mt-8 text-fg-muted">
-        <Loader2 className="w-4 h-4 animate-spin" />
+        <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
         <span className="text-xs">{S.figures.explanationLoading}</span>
       </div>
     </div>
@@ -454,9 +453,9 @@ function Lightbox({
               title={S.figures.saveImage}
             >
               {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               ) : (
-                <Download className="w-4 h-4" />
+                <AppIcon name="download" className="h-4 w-4" />
               )}
             </button>
             {/* Close */}
@@ -546,7 +545,7 @@ function Lightbox({
                 </div>
                 {isLoading && (
                   <p role="status" className="flex items-center gap-2 text-xs text-fg-muted mb-4">
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                     {S.figures.explanationLoading}
                   </p>
                 )}
@@ -847,13 +846,13 @@ export default function FigureGallery({
         </h3>
         <div className="card flex flex-col items-center justify-center py-8 text-center">
           {isPreparingArtifacts ? (
-            <Loader2 className="w-8 h-8 text-accent mb-2 animate-spin" />
+            <AppIcon name="spinner" className="mb-2 h-6 w-6 animate-spin text-accent motion-reduce:animate-none" />
           ) : hasArtifactError ? (
-            <AppIcon name="error" className="w-8 h-8 text-danger mb-2" />
+            <AppIcon name="error" className="mb-2 h-6 w-6 text-danger" />
           ) : isPartialArtifacts ? (
-            <AppIcon name="warning" className="w-8 h-8 text-warning mb-2" />
+            <AppIcon name="warning" className="mb-2 h-6 w-6 text-warning" />
           ) : (
-            <AppIcon name="figures" className="w-8 h-8 text-fg-muted mb-2" />
+            <AppIcon name="figures" className="mb-2 h-6 w-6 text-fg-muted" />
           )}
           <p className="text-sm text-fg-muted">
             {isPreparingArtifacts
@@ -908,7 +907,7 @@ export default function FigureGallery({
         </div>
       ) : isPreparingArtifacts && (
         <div className="mb-3 flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/8 px-3 py-2 text-xs text-accent">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
+          <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin text-accent motion-reduce:animate-none" />
           <span>{S.figures.syncing}</span>
         </div>
       )}

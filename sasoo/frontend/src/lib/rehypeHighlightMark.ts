@@ -33,6 +33,7 @@ const SKIP = new Set(['a', 'button', 'code', 'pre', 'math', 'svg', 'script', 'st
 const HEADINGS = new Set(['h1', 'h2', 'h3']);
 const BLOCKS = new Set(['p', 'li', 'blockquote', 'td']);
 const WORD_OR_PLUS = /[A-Za-z0-9_+]/;
+const ASCII_WORD = /[A-Za-z0-9_]/;
 
 interface SectionState {
   heading: string;
@@ -93,8 +94,10 @@ function tokenizeChildren(children: HastNode[]): Token[] {
     const text = child.value;
     const prevNode = childIndex > 0 ? children[childIndex - 1] : undefined;
     const nextNode = childIndex + 1 < children.length ? children[childIndex + 1] : undefined;
-    const prevNodeChar = prevNode ? (prevNode.type === 'text' ? prevNode.value?.slice(-1) : 'x') : undefined;
-    const nextNodeChar = nextNode ? (nextNode.type === 'text' ? nextNode.value?.[0] : 'x') : undefined;
+    const prevNodeText = prevNode ? visibleText(prevNode) : '';
+    const nextNodeText = nextNode ? visibleText(nextNode) : '';
+    const prevNodeChar = prevNode ? (prevNodeText.slice(-1) || '\u200B') : undefined;
+    const nextNodeChar = nextNode ? (nextNodeText[0] || '\u200B') : undefined;
 
     let buf = '';
     const flush = () => {
@@ -121,13 +124,20 @@ function tokenizeChildren(children: HastNode[]): Token[] {
             buf += ch;
             continue;
           }
+          const canOpen = !(prevChar && ASCII_WORD.test(prevChar)) && !isWhitespace(nextChar);
+          const canClose = !isWhitespace(prevChar) && !(nextChar && ASCII_WORD.test(nextChar));
+          if (!canOpen && !canClose) {
+            buf += '==';
+            i += 1;
+            continue;
+          }
           flush();
           tokens.push({
             kind: 'delim',
             delimKind: 'mark',
             raw: '==',
-            canOpen: true,
-            canClose: true,
+            canOpen,
+            canClose,
           });
           i += 1;
           continue;
@@ -138,7 +148,7 @@ function tokenizeChildren(children: HastNode[]): Token[] {
           continue;
         }
         const canOpen = !(prevChar && WORD_OR_PLUS.test(prevChar)) && !isWhitespace(nextChar);
-        const canClose = !isWhitespace(prevChar);
+        const canClose = !isWhitespace(prevChar) && !(nextChar && ASCII_WORD.test(nextChar));
         if (!canOpen && !canClose) {
           buf += '++';
           i += 1;
@@ -202,11 +212,11 @@ function pairInlineChildren(
     for (let j = i + 1; j < tokens.length; j += 1) {
       const candidate = tokens[j];
       if (candidate.kind === 'newline') break;
-      if (candidate.kind === 'delim' && candidate.delimKind === tok.delimKind && candidate.canClose) {
-        if (hasContent) {
+      if (candidate.kind === 'delim' && candidate.delimKind === tok.delimKind) {
+        if (candidate.canClose && hasContent) {
           closeIndex = j;
-          break;
         }
+        break;
       }
       hasContent = true;
     }

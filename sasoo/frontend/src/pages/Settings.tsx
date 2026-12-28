@@ -1,9 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, Link } from 'react-router';
 import {
-  Loader2,
-} from 'lucide-react';
-import {
   ApiError,
   type AgentOverrides,
   getSettings,
@@ -656,9 +653,9 @@ export default function Settings() {
                 className="btn-ghost shrink-0 text-sm"
               >
                 {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                 ) : (
-                  <AppIcon name="save" className="w-4 h-4" />
+                  <AppIcon name="save" className="h-4 w-4" />
                 )}
                 {saving ? S.settings.saving : S.settings.save}
               </button>

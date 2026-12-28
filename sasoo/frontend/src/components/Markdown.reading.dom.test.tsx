@@ -322,4 +322,13 @@ describe('reading Markdown', () => {
     expect([...secEl.querySelectorAll('strong')].map((el) => el.textContent)).toEqual(['하나', '둘']);
     expect(secEl.textContent).not.toContain('==');
   });
+
+  it('prevents mid-word ASCII highlight clipping and stray equality-operator marks', () => {
+    const source = '토큰 ==pre-trainin==g와 x == y 그리고 a == b는 형광펜으로 잘리지 않고, ==action-native==만 강조해요.';
+    const container = render(<Markdown codeTools>{source}</Markdown>);
+    const marks = [...container.querySelectorAll('mark.reading-mark')].map((el) => el.textContent);
+    expect(marks).toEqual(['action-native']);
+    expect(container.textContent).toContain('x == y');
+    expect(container.textContent).toContain('a == b');
+  });
 });

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Components } from 'react-markdown';
-import { ArrowRight } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import type { SynthesisResult } from '@/lib/api';
 import { formatMetricValue } from '@/lib/synthesisBlocks';
 import { S } from '@/lib/strings';
@@ -194,7 +194,7 @@ export function ReproductionBlock({
         onClick={onOpenRecipe}
       >
         {T.viewInRecipe}
-        <ArrowRight className="h-3 w-3" />
+        <AppIcon name="arrow-right" className="h-3.5 w-3.5" />
       </button>
     </div>
   );

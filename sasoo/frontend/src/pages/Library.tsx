@@ -2,13 +2,6 @@
 
 import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown,
-  AlertCircle,
-} from 'lucide-react';
 import { usePapers } from '@/hooks/usePapers';
 import { usePendingDelete } from '@/hooks/usePendingDelete';
 import { getSettings, type Paper, type PaperStatus } from '@/lib/api';
@@ -139,9 +132,9 @@ function SortableTh({ label, colKey, activeKey, order, onSort }: SortableThProps
         {label}
         {active &&
           (order === 'asc' ? (
-            <ChevronUp className="h-3 w-3" />
+            <AppIcon name="chevron-up" className="h-3.5 w-3.5" />
           ) : (
-            <ChevronDown className="h-3 w-3" />
+            <AppIcon name="chevron-down" className="h-3.5 w-3.5" />
           ))}
       </button>
     </th>
@@ -816,7 +809,7 @@ export default function Library() {
 
       {error && (
         <ContentState
-          icon={AlertCircle}
+          icon={(props) => <AppIcon name="error" {...props} />}
           title={error}
           description="연결 상태를 확인하고 목록을 다시 불러오세요."
           actionLabel="다시 시도"
@@ -954,7 +947,7 @@ export default function Library() {
               className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg disabled:opacity-40"
               aria-label={S.library.prevPage}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <AppIcon name="chevron-left" className="h-4 w-4" />
             </button>
 
             {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
@@ -990,7 +983,7 @@ export default function Library() {
               className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg disabled:opacity-40"
               aria-label={S.library.nextPage}
             >
-              <ChevronRight className="w-4 h-4" />
+              <AppIcon name="chevron-right" className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -1002,7 +995,7 @@ export default function Library() {
             className="border border-danger/20 bg-danger/10 p-2"
             style={{ borderRadius: 'var(--radius-control)' }}
           >
-            <AlertCircle className="w-5 h-5 text-danger" />
+            <AppIcon name="error" className="h-5 w-5 text-danger" />
           </div>
           <div className="flex-1">
             <h3 className="mb-1 text-base font-semibold text-fg">

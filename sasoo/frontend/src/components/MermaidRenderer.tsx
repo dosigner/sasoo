@@ -1,16 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  GitBranch,
-  Code2,
-  Eye,
-  RefreshCw,
-  Copy,
-  Check,
-  AlertCircle,
-  Download,
-  Wand2,
-  Palette,
-} from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import type { MermaidDiagram } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { downloadBlob } from '@/lib/download';
@@ -442,11 +431,11 @@ export default function MermaidRenderer({
     return (
       <div>
         <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-fg">
-          <GitBranch className="h-4 w-4 text-accent" />
+          <AppIcon name="git-branch" className="h-4 w-4 text-accent" />
           {S.mermaid.title}
         </h3>
         <div className="card flex flex-col items-center justify-center py-8 text-center">
-          <GitBranch className="mb-2 h-8 w-8 text-fg-muted" />
+          <AppIcon name="git-branch" className="mb-2 h-6 w-6 text-fg-muted" />
           <p className="text-sm text-fg-muted">{S.mermaid.notGenerated}</p>
         </div>
       </div>
@@ -462,7 +451,7 @@ export default function MermaidRenderer({
           {/* Header */}
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
-              <GitBranch className="h-4 w-4 text-accent" />
+              <AppIcon name="git-branch" className="h-4 w-4 text-accent" />
               {S.mermaid.title}
             </h3>
             <div className="flex flex-wrap items-center gap-1">
@@ -472,7 +461,7 @@ export default function MermaidRenderer({
                 className="btn-ghost px-2 py-1 text-2xs"
                 title={skin === 'sasoo' ? '에디토리얼 페이퍼 테마로 전환' : 'Sasoo 테마로 전환'}
               >
-                <Palette className="h-3 w-3" />
+                <AppIcon name="palette" className="h-3.5 w-3.5" />
                 {skin === 'sasoo' ? 'Sasoo' : 'Editorial'}
               </button>
               <button
@@ -485,12 +474,12 @@ export default function MermaidRenderer({
               >
                 {showCode ? (
                   <>
-                    <Eye className="h-3 w-3" />
+                    <AppIcon name="eye" className="h-3.5 w-3.5" />
                     {S.mermaid.preview}
                   </>
                 ) : (
                   <>
-                    <Code2 className="h-3 w-3" />
+                    <AppIcon name="code" className="h-3.5 w-3.5" />
                     {S.mermaid.code}
                   </>
                 )}
@@ -502,9 +491,9 @@ export default function MermaidRenderer({
                 title={S.mermaid.copy}
               >
                 {copied ? (
-                  <Check className="h-3 w-3 text-success" />
+                  <AppIcon name="success" className="h-3.5 w-3.5 text-success" />
                 ) : (
-                  <Copy className="h-3 w-3" />
+                  <AppIcon name="copy" className="h-3.5 w-3.5" />
                 )}
               </button>
               {rendered && !renderError && (
@@ -517,7 +506,7 @@ export default function MermaidRenderer({
                     className="btn-ghost px-2 py-1 text-2xs"
                     title={`${S.mermaid.download} HTML`}
                   >
-                    <Download className="h-3 w-3" />
+                    <AppIcon name="download" className="h-3.5 w-3.5" />
                     HTML
                   </button>
                   <button
@@ -528,7 +517,7 @@ export default function MermaidRenderer({
                     className="btn-ghost px-2 py-1 text-2xs"
                     title={`${S.mermaid.download} SVG`}
                   >
-                    <Download className="h-3 w-3" />
+                    <AppIcon name="download" className="h-3.5 w-3.5" />
                     SVG
                   </button>
                   <button
@@ -539,7 +528,7 @@ export default function MermaidRenderer({
                     className="btn-ghost px-2 py-1 text-2xs"
                     title={`${S.mermaid.download} PNG`}
                   >
-                    <Download className="h-3 w-3" />
+                    <AppIcon name="download" className="h-3.5 w-3.5" />
                     PNG
                   </button>
                 </>
@@ -576,7 +565,7 @@ export default function MermaidRenderer({
                     className="btn-ghost px-2 py-0.5 text-2xs"
                     title={S.mermaid.render}
                   >
-                    <RefreshCw className="h-3 w-3" />
+                    <AppIcon name="refresh" className="h-3.5 w-3.5" />
                     {S.mermaid.render}
                   </button>
                 </div>
@@ -605,18 +594,18 @@ export default function MermaidRenderer({
           <div className="flex flex-col items-center justify-center gap-2 py-12">
             {isRepairing ? (
               <>
-                <Wand2 className="h-5 w-5 animate-pulse text-accent" />
+                <AppIcon name="wand" className="h-5 w-5 animate-pulse text-accent motion-reduce:animate-none" />
                 <span className="text-xs text-fg-muted">{S.mermaid.repairing}</span>
               </>
             ) : (
-              <RefreshCw className="h-5 w-5 animate-spin text-accent" />
+              <AppIcon name="spinner" className="h-5 w-5 animate-spin text-accent motion-reduce:animate-none" />
             )}
           </div>
         )}
 
         {renderError && !isRendering && (
           <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
-            <AlertCircle className="mb-2 h-6 w-6 text-danger" />
+            <AppIcon name="error" className="mb-2 h-6 w-6 text-danger" />
             <p className="mb-1 text-sm text-danger">{S.mermaid.renderFailed}</p>
             <p className="max-w-md text-2xs text-fg-muted">
               {friendlyDiagramError(renderError)}
@@ -628,13 +617,13 @@ export default function MermaidRenderer({
           <>
             {wasRepaired && (
               <p className="flex items-center gap-1 px-4 pt-3 text-2xs text-fg-muted">
-                <Wand2 className="h-3 w-3 text-accent" />
+                <AppIcon name="wand" className="h-3.5 w-3.5 text-accent" />
                 {S.mermaid.repairedNotice}
               </p>
             )}
             {downloadError && (
               <p className="flex items-center gap-1 px-4 pt-3 text-2xs text-danger">
-                <AlertCircle className="h-3 w-3" />
+                <AppIcon name="error" className="h-3.5 w-3.5" />
                 {downloadError}
               </p>
             )}

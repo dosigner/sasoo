@@ -1,6 +1,7 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle } from 'lucide-react';
 import { Link } from 'react-router';
+import { AppIcon } from '@/components/icons';
+import { S } from '@/lib/strings';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -74,7 +75,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             {/* Error Icon */}
             <div className="flex justify-center mb-6">
               <div className="w-16 h-16 rounded-full bg-danger/10 border border-danger/20 flex items-center justify-center">
-                <AlertTriangle className="w-8 h-8 text-danger" />
+                <AppIcon name="warning" className="h-6 w-6 text-danger" />
               </div>
             </div>
 
@@ -111,7 +112,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             {process.env.NODE_ENV === 'development' && error && (
               <details className="mt-6 rounded-lg border border-border bg-bg p-4">
                 <summary className="cursor-pointer text-xs font-medium text-fg-secondary hover:text-fg">
-                  개발자 정보 (Development Only)
+                  {S.error.devInfo}
                 </summary>
                 <pre className="mt-3 max-h-40 overflow-auto text-2xs text-danger">
                   {error.stack}

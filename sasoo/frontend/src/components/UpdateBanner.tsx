@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Download, RefreshCw, ExternalLink, X } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import { isMac } from '@/lib/theme';
 
 type UpdateState = 'hidden' | 'available' | 'downloading' | 'ready';
@@ -54,7 +54,7 @@ export default function UpdateBanner() {
       <div className="flex-1 min-w-0 flex items-center gap-2">
         {state === 'available' && (
           <>
-            <Download className="w-3.5 h-3.5 text-accent shrink-0" />
+            <AppIcon name="download" className="h-3.5 w-3.5 shrink-0 text-accent" />
             <span className="text-fg truncate">
               새 버전 <strong className="text-accent">v{version}</strong>, 지금 받을 수 있어요
             </span>
@@ -62,11 +62,11 @@ export default function UpdateBanner() {
         )}
         {state === 'downloading' && (
           <>
-            <RefreshCw className="w-3.5 h-3.5 text-accent shrink-0 animate-spin" />
-            <span className="text-fg">다운로드 중... {progress}%</span>
+            <AppIcon name="spinner" className="h-3.5 w-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none" />
+            <span className="text-fg">다운로드 중 {progress}%</span>
             <div className="flex-1 max-w-48 h-1.5 bg-surface rounded-full overflow-hidden">
               <div
-                className="h-full w-full bg-accent transition-transform duration-300 ease-out"
+                className="h-full w-full bg-accent transition-transform duration-150 ease-out motion-reduce:transition-none"
                 style={{ transformOrigin: 'left', transform: `scaleX(${progress / 100})` }}
               />
             </div>
@@ -74,7 +74,7 @@ export default function UpdateBanner() {
         )}
         {state === 'ready' && (
           <>
-            <Download className="w-3.5 h-3.5 text-success shrink-0" />
+            <AppIcon name="download" className="h-3.5 w-3.5 shrink-0 text-success" />
             <span className="text-fg">
               <strong className="text-success-fg">v{version}</strong> 다운로드 완료
             </span>
@@ -91,12 +91,12 @@ export default function UpdateBanner() {
           >
             {isMac ? (
               <>
-                <ExternalLink className="w-3 h-3" />
+                <AppIcon name="external-link" className="h-3.5 w-3.5" />
                 릴리즈 페이지
               </>
             ) : (
               <>
-                <Download className="w-3 h-3" />
+                <AppIcon name="download" className="h-3.5 w-3.5" />
                 다운로드
               </>
             )}
@@ -107,7 +107,7 @@ export default function UpdateBanner() {
             onClick={handleInstall}
             className="flex items-center gap-1.5 px-3 py-1 rounded-md bg-success text-accent-fg hover:bg-success/90 text-xs font-medium transition-colors"
           >
-            <RefreshCw className="w-3 h-3" />
+            <AppIcon name="refresh" className="h-3.5 w-3.5" />
             재시작하여 설치
           </button>
         )}
@@ -117,7 +117,7 @@ export default function UpdateBanner() {
             className="p-1 rounded-sm text-fg-muted hover:text-fg-secondary hover:bg-surface-hover/50 transition-colors"
             aria-label="닫기"
           >
-            <X className="w-3.5 h-3.5" />
+            <AppIcon name="close" className="h-3.5 w-3.5" />
           </button>
         )}
       </div>

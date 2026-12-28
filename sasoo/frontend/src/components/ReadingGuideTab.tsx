@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
 
 import { Markdown } from '@/components/Markdown';
 import { AppIcon } from '@/components/icons';
@@ -223,7 +222,7 @@ function SectionAccordion({
                       {S.readingGuide.pageLabel(page)}
                     </button>
                   )}
-                  <ChevronDown className="h-3.5 w-3.5 text-fg-muted group-open/guide:rotate-180" />
+                  <AppIcon name="chevron-down" className="h-3.5 w-3.5 text-fg-muted group-open/guide:rotate-180" />
                 </span>
               </summary>
               {section.body && (

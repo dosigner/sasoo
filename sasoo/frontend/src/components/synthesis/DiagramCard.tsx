@@ -1,5 +1,5 @@
 import { useState, lazy, Suspense } from 'react';
-import { AlertCircle, Maximize2, RefreshCw } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import type { HtmlCheckResult, VisualizationItem } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { PaperBananaViewer } from '../VisualizationGallery';
@@ -42,11 +42,11 @@ function Skeleton() {
 function Failure({ message, onRegenerate, regenerating }: { message: string; onRegenerate?: () => void; regenerating?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
-      <AlertCircle className="h-5 w-5 text-danger" />
+      <AppIcon name="error" className="h-5 w-5 text-danger" />
       <p className="text-xs text-danger">{message}</p>
       {onRegenerate && (
         <button className="btn-ghost text-2xs px-2 py-1" onClick={onRegenerate} disabled={regenerating}>
-          <RefreshCw className={`h-3 w-3 ${regenerating ? 'animate-spin' : ''}`} />
+          <AppIcon name="refresh" className={`h-3.5 w-3.5 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`} />
           {T.diagramRegenerate}
         </button>
       )}
@@ -93,12 +93,12 @@ export function DiagramCard({
               aria-label={T.diagramRegenerate}
               title={T.diagramRegenerate}
             >
-              <RefreshCw className={`h-3 w-3 ${regenerating ? 'animate-spin' : ''}`} />
+              <AppIcon name="refresh" className={`h-3.5 w-3.5 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             </button>
           )}
           {ready && (
             <button className="btn-ghost text-2xs px-2 py-0.5" onClick={onOpen} aria-label={T.expand} title={T.expand}>
-              <Maximize2 className="h-3 w-3" />
+              <AppIcon name="maximize" className="h-3.5 w-3.5" />
             </button>
           )}
         </div>

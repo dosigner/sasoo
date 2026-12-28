@@ -8,14 +8,15 @@ interface SelectionIndicatorProps {
 
 export default function SelectionIndicator({ id, className, instant = false }: SelectionIndicatorProps) {
   const reduceMotion = useReducedMotion();
+  const skipMotion = instant || Boolean(reduceMotion);
 
   return (
     <motion.span
       aria-hidden="true"
       data-motion-selection
-      layoutId={reduceMotion ? undefined : id}
+      layoutId={skipMotion ? undefined : id}
       initial={false}
-      transition={{ duration: instant || reduceMotion ? 0 : 0.18, ease: [0.77, 0, 0.175, 1] }}
+      transition={{ duration: skipMotion ? 0 : 0.16, ease: [0.23, 1, 0.32, 1] }}
       className={`pointer-events-none absolute inset-0 ${className}`}
     />
   );

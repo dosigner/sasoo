@@ -1,5 +1,4 @@
 import { useState, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
-import { AlertCircle, Loader2, Download, FolderDown, RefreshCw } from 'lucide-react';
 import { ApiError, getStaticUrl, repairMermaid, regenerateVisualization, reportHtmlCheck } from '@/lib/api';
 import type { HtmlCheckResult, VisualizationItem, VisualizationPlan, MermaidDiagram } from '@/lib/api';
 import { S } from '@/lib/strings';
@@ -42,7 +41,7 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
   if (item.status === 'error') {
     return (
       <div className="flex flex-col items-center justify-center py-6 text-center">
-        <AlertCircle className="w-6 h-6 text-danger mb-2" />
+        <AppIcon name="error" className="mb-2 h-6 w-6 text-danger" />
         <p className="text-sm text-danger">{S.mermaid.illustrationFailed}</p>
         {item.error_message && (
           <p className="text-2xs text-fg-muted mt-1">{item.error_message}</p>
@@ -54,7 +53,7 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
   if (!item.image_url) {
     return (
       <div className="flex items-center justify-center py-8" role="status" aria-busy="true">
-        <Loader2 className="w-5 h-5 text-accent animate-spin" />
+        <AppIcon name="spinner" className="h-5 w-5 animate-spin text-accent motion-reduce:animate-none" />
       </div>
     );
   }
@@ -75,14 +74,14 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
         title={S.figures.saveImage}
       >
         {saving ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
+          <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
         ) : (
-          <Download className="h-4 w-4" />
+          <AppIcon name="download" className="h-4 w-4" />
         )}
       </button>
       {saveError && (
         <p className="flex items-center gap-1 border-t border-border px-2 py-1 text-2xs text-danger">
-          <AlertCircle className="h-3 w-3" />
+          <AppIcon name="error" className="h-3.5 w-3.5" />
           {saveError}
         </p>
       )}
@@ -301,9 +300,9 @@ export function VisualizationGallery({
             title={S.mermaid.exportAll}
           >
             {exporting ? (
-              <Loader2 className="w-3 h-3 animate-spin" />
+              <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
             ) : (
-              <FolderDown className="w-3 h-3" />
+              <AppIcon name="folder-down" className="h-3.5 w-3.5" />
             )}
             {exporting ? S.mermaid.exporting : S.mermaid.exportAll}
           </button>
@@ -332,8 +331,9 @@ export function VisualizationGallery({
                   className="btn-ghost text-2xs px-2 py-0.5 ml-auto"
                   title={S.mermaid.regenerate}
                 >
-                  <RefreshCw
-                    className={`w-3 h-3 ${isRegenerating ? 'animate-spin' : ''}`}
+                  <AppIcon
+                    name="refresh"
+                    className={`h-3.5 w-3.5 ${isRegenerating ? 'animate-spin motion-reduce:animate-none' : ''}`}
                   />
                   {isRegenerating ? S.mermaid.regenerating : S.mermaid.regenerate}
                 </button>
@@ -348,7 +348,7 @@ export function VisualizationGallery({
               </p>
             )}
             {item.tool === 'mermaid' && item.mermaid_code ? (
-              <Suspense fallback={<div className="flex items-center gap-2 py-4 justify-center"><Loader2 className="w-4 h-4 text-accent animate-spin" /></div>}>
+              <Suspense fallback={<div className="flex items-center gap-2 py-4 justify-center"><AppIcon name="spinner" className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" /></div>}>
                 <MermaidRenderer
                   diagram={{
                     paper_id: visualizations.paper_id,
@@ -374,7 +374,7 @@ export function VisualizationGallery({
               </div>
             ) : (
               <div className="flex items-center gap-2 py-4 justify-center" role="status" aria-busy="true">
-                <Loader2 className="w-4 h-4 text-accent animate-spin" />
+                <AppIcon name="spinner" className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" />
                 <span className="text-xs text-fg-muted">{S.mermaid.generating}</span>
               </div>
             )}
@@ -393,7 +393,7 @@ export function VisualizationGallery({
           {S.mermaid.visualizations}
         </h3>
         <div className="workbench-empty-state gap-2">
-          <AppIcon name="experiment" className="h-7 w-7 text-accent" />
+          <AppIcon name="experiment" className="h-6 w-6 text-accent" />
           <p className="text-sm text-fg-muted">
             {S.mermaid.notGenerated}
           </p>
@@ -404,7 +404,7 @@ export function VisualizationGallery({
 
   // Fallback: legacy single mermaid diagram
   return (
-    <Suspense fallback={<div className="flex items-center gap-2 py-4 justify-center"><Loader2 className="w-4 h-4 text-accent animate-spin" /></div>}>
+    <Suspense fallback={<div className="flex items-center gap-2 py-4 justify-center"><AppIcon name="spinner" className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" /></div>}>
       <MermaidRenderer
         diagram={legacyMermaid}
         loading={loading}

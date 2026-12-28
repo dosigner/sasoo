@@ -496,7 +496,7 @@
 }
 
 @utility segmented-control__item-active {
-  @apply text-fg font-[650];
+  @apply text-fg font-semibold;
 }
 
 @utility segmented-control__item-disabled {
@@ -1319,7 +1319,7 @@
 
 @utility library-soft-card {
   /* Refined Soft UI 카드 (연구 보관함 그리드 뷰) */
-  @apply flex h-full min-h-34 cursor-pointer flex-col rounded-surface border border-border/55 bg-surface/70 p-4 shadow-xs transition-all duration-200 ease-out;
+  @apply flex h-full min-h-34 cursor-pointer flex-col rounded-surface border border-border/55 bg-surface/70 p-4 shadow-xs transition-[border-color,background-color] duration-150 ease-out;
 
   &:hover {
     @apply border-border bg-surface-hover;
@@ -1397,14 +1397,18 @@
     --sidebar-collapsed-width: 4.5rem;
     --header-height: 3rem;
 
-    /* Motion */
-    --transition-speed: 150ms;
+    /* Motion — single deceleration family, zero overshoot (Axis 14 B) */
+    --motion-instant: 0ms;
+    --motion-fast: 150ms;
+    --motion-move: 180ms;
+    --ease-standard: cubic-bezier(0.23, 1, 0.32, 1);
+    --transition-speed: var(--motion-fast);
     /* Strong custom curves — built-in easings are too weak for deliberate UI motion */
-    --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
-    --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-out-strong: var(--ease-standard);
+    --ease-in-out-strong: var(--ease-standard);
 
-    /* Icons */
-    --icon-stroke: 1.7;
+    /* Icons (Axis 06 B) */
+    --icon-stroke: 1.65;
     --icon-highlight-opacity: 0.24;
     --icon-surface-border: rgba(15, 23, 42, 0.08);
     --icon-surface-tint: rgba(255, 255, 255, 0.78);
@@ -1557,7 +1561,7 @@
     background-size: 2px 7px;
     background-repeat: repeat-y;
     opacity: 0;
-    transition: opacity 0.2s ease-out;
+    transition: opacity 150ms var(--ease-standard);
   }
 
   .resize-handle:hover::after,
@@ -1598,24 +1602,18 @@
 
   /* Fade in animation for progressive loading */
   .fade-in-up {
-    animation: fadeInUp 0.2s var(--ease-out-strong) forwards;
+    animation: fadeInUp 180ms var(--ease-out-strong) forwards;
   }
 
   /* 요약 탭 단계 섹션을 펼칠 때. hidden이 풀리면 애니메이션이 다시 시작된다. 본문 안의
      sticky 목차와 fixed 팝오버가 깨지지 않도록 transform 없이 opacity만 쓴다. */
   .phase-section-body:not([hidden]) {
-    animation: fadeIn 0.18s ease-out both;
+    animation: fadeIn 150ms var(--ease-out-strong) both;
   }
 
-  /* Home sections enter top-to-bottom with a short stagger (hero → lists → tiles). */
+  /* Home sections enter calmly without decorative stagger delays (Axis 14 B). */
   .home-stagger > * {
-    animation: fadeInUp 0.25s var(--ease-out-strong) both;
-  }
-  .home-stagger > *:nth-child(2) {
-    animation-delay: 0.06s;
-  }
-  .home-stagger > *:nth-child(3) {
-    animation-delay: 0.12s;
+    animation: fadeIn 150ms var(--ease-out-strong) both;
   }
 
   @keyframes fadeInUp {
@@ -1682,6 +1680,14 @@
     @apply text-fg-secondary border-b border-border py-2 pr-4;
   }
 
+  .reading-measure {
+    max-inline-size: var(--reading-max-width, 41rem);
+  }
+
+  .reading-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
   .reading-panel {
     container: reading-panel / inline-size;
     min-inline-size: 0;
@@ -1699,11 +1705,11 @@
   }
 
   .reading-prose {
-    --reading-leading-body: 1.78;
-    --reading-max-width: 40rem;
+    --reading-leading-body: 1.82;
+    --reading-max-width: 41rem;
     --reading-ink-body: rgb(var(--fg) / 0.76);
-    --reading-ink-strike: rgb(var(--fg) / 0.44);
-    --reading-strike-line: rgb(var(--fg) / 0.34);
+    --reading-ink-strike: rgb(var(--fg) / 0.62);
+    --reading-strike-line: rgb(var(--fg) / 0.5);
     --reading-code-bg: rgb(var(--fg) / 0.055);
     --reading-quote-border: rgb(var(--fg) / 0.18);
     --reading-mark-bg: rgb(254 240 138 / 0.56);
@@ -1719,9 +1725,10 @@
   }
 
   .dark .reading-prose {
+    --reading-leading-body: 1.86;
     --reading-ink-body: rgb(var(--fg) / 0.8);
-    --reading-ink-strike: rgb(var(--fg) / 0.48);
-    --reading-strike-line: rgb(var(--fg) / 0.42);
+    --reading-ink-strike: rgb(var(--fg) / 0.64);
+    --reading-strike-line: rgb(var(--fg) / 0.52);
     --reading-code-bg: rgb(var(--fg) / 0.085);
     --reading-quote-border: rgb(var(--fg) / 0.22);
     --reading-mark-bg: rgb(250 204 21 / 0.18);
@@ -1741,9 +1748,8 @@
 
   .reading-prose :is(.reading-parenthetical, .reading-auxiliary),
   .reading-inline :is(.reading-parenthetical, .reading-auxiliary) {
-    display: inline-block;
-    max-inline-size: 100%;
-    vertical-align: top;
+    display: inline;
+    vertical-align: baseline;
     text-wrap: wrap;
   }
 
@@ -1771,9 +1777,9 @@
   .reading-prose h1 {
     margin-block: 2rem 0.75rem;
     font-size: 1.375rem;
-    line-height: 1.32;
-    font-weight: 700;
-    letter-spacing: -0.028em;
+    line-height: 1.3;
+    font-weight: 600;
+    letter-spacing: -0.025em;
     color: var(--color-fg);
     text-wrap: balance;
   }
@@ -1783,8 +1789,8 @@
     padding-block-start: 1.25rem;
     border-block-start: 1px solid rgb(var(--border) / 0.72);
     font-size: 1.125rem;
-    line-height: 1.38;
-    font-weight: 680;
+    line-height: 1.36;
+    font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--color-fg);
     text-wrap: balance;
@@ -1802,17 +1808,17 @@
     margin-block: 1.75rem 0.625rem;
     padding-block-start: 1.25rem;
     border-block-start: 1px solid rgb(var(--border) / 0.55);
-    font-size: 1.0625rem;
-    line-height: 1.4;
-    font-weight: 700;
-    letter-spacing: -0.02em;
+    font-size: 1rem;
+    line-height: 1.44;
+    font-weight: 600;
+    letter-spacing: -0.015em;
     color: var(--color-fg);
     text-wrap: balance;
   }
 
   .reading-prose :is(h4, h5, h6) {
     margin-block: 1rem 0.375rem;
-    font-size: 0.84375rem;
+    font-size: var(--text-base);
     line-height: 1.45;
     font-weight: 600;
     letter-spacing: -0.005em;
@@ -1820,14 +1826,14 @@
   }
 
   .reading-prose strong {
-    font-weight: 700;
+    font-weight: 600;
     color: var(--color-fg);
   }
 
   .reading-prose :is(mark, .reading-mark) {
     background: var(--reading-mark-bg);
     color: var(--color-fg);
-    font-weight: 550;
+    font-weight: 500;
     padding: 0.04em 0.24em;
     border-radius: 3px;
     box-decoration-break: clone;
@@ -1851,7 +1857,7 @@
 
   .reading-prose em {
     font-style: normal;
-    font-weight: 560;
+    font-weight: 500;
     color: var(--color-fg);
   }
 
@@ -1869,8 +1875,8 @@
   }
 
   .reading-prose blockquote p {
-    font-size: 0.90625rem;
-    line-height: 1.7;
+    font-size: var(--text-base);
+    line-height: 1.72;
     color: var(--color-fg-secondary);
   }
 
@@ -1889,7 +1895,7 @@
   }
 
   .reading-prose li::marker {
-    color: rgb(var(--fg-muted) / 0.72);
+    color: rgb(var(--fg-muted));
   }
 
   .reading-prose ol li::marker {
@@ -1919,7 +1925,7 @@
     color: var(--color-fg);
     font-family: var(--font-mono);
     font-size: 0.855em;
-    font-weight: 450;
+    font-weight: 400;
     line-height: inherit;
   }
 
@@ -1971,8 +1977,8 @@
     border-block-end: 1px solid var(--color-border);
     background: var(--color-surface);
     color: var(--color-fg-secondary);
-    font-size: var(--text-sm);
-    line-height: var(--text-sm--line-height);
+    font-size: var(--text-xs);
+    line-height: var(--text-xs--line-height);
   }
 
   .reading-prose .reading-code-language {
@@ -2001,7 +2007,7 @@
 
   .reading-prose :is(.hljs-keyword, .hljs-built_in, .hljs-selector-tag, .hljs-type) {
     color: var(--color-accent);
-    font-weight: 650;
+    font-weight: 600;
   }
 
   .reading-prose :is(.hljs-string, .hljs-number, .hljs-literal, .hljs-title, .hljs-attr) {
@@ -2042,7 +2048,7 @@
     padding: 0.625rem 0.75rem 0.625rem 0;
     border-block-end: 1px solid rgb(var(--border) / 0.6);
     color: var(--reading-ink-body);
-    font-size: 0.84375rem;
+    font-size: var(--text-sm);
     line-height: 1.55;
   }
 
@@ -2061,8 +2067,8 @@
     padding-block-start: 0;
     border-block-start: 0;
     font-size: 1.125rem;
-    line-height: 1.38;
-    font-weight: 680;
+    line-height: 1.36;
+    font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--color-fg);
   }
@@ -2124,7 +2130,7 @@
     cursor: pointer;
     min-block-size: 1.75rem;
     padding-block: 0.125rem;
-    font-size: 0.78125rem;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--color-fg-muted);
     transition: color var(--transition-speed);
@@ -2155,9 +2161,14 @@
     margin-block-start: 0.375rem;
     padding-inline-start: 0.875rem;
     border-inline-start: 1px solid var(--color-border);
-    font-size: 0.84375rem;
+    font-size: var(--text-sm);
     line-height: 1.65;
     color: var(--color-fg-secondary);
+  }
+
+  .reading-prose .katex {
+    font-size: 1.06em;
+    vertical-align: -0.04em;
   }
 
   .reading-prose .katex-display {
@@ -2358,7 +2369,8 @@
   }
 
   .chat-markdown .katex {
-    @apply text-2xs;
+    font-size: 1.04em;
+    vertical-align: -0.04em;
   }
 
   .chat-markdown .katex-display {
@@ -2439,7 +2451,7 @@
   }
 
   .chat-follow-chip {
-    @apply rounded-full border border-border/50 bg-surface/50 px-3 py-1 text-2xs text-fg-muted transition-colors duration-200 hover:border-accent/20 hover:text-fg;
+    @apply rounded-full border border-border/50 bg-surface/50 px-3 py-1 text-2xs text-fg-muted transition-colors duration-150 hover:border-accent/20 hover:text-fg;
   }
 
   .chat-jump-bottom {
@@ -2514,7 +2526,7 @@
      같은 근접 그림자(0 1px 2px, 0 2px 8px)를 기존 원거리 그림자 위에 겹친다. 다크는
      표면 자체 대비가 충분해 원거리 그림자만 유지한다(그 카드 관례의 dark:shadow-none과 같은 취지). */
   .chat-launcher {
-    @apply relative flex h-11 w-11 shrink-0 items-center justify-center gap-0 overflow-hidden rounded-full border border-border/60 bg-surface/90 p-0 shadow-[0_1px_2px_rgba(0,0,0,.04),0_2px_8px_rgba(0,0,0,.04),0_18px_48px_rgba(0,0,0,0.22)] backdrop-blur-xl transition-[width,height,padding,border-radius,border-color,background-color] duration-200 ease-out hover:border-border/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg dark:shadow-[0_18px_48px_rgba(0,0,0,0.22)];
+    @apply relative flex h-11 w-11 shrink-0 items-center justify-center gap-0 overflow-hidden rounded-full border border-border/60 bg-surface/90 p-0 shadow-[0_1px_2px_rgba(0,0,0,.04),0_2px_8px_rgba(0,0,0,.04),0_18px_48px_rgba(0,0,0,0.22)] backdrop-blur-xl transition-[width,height,padding,border-radius,border-color,background-color] duration-180 ease-out hover:border-border/70 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg dark:shadow-[0_18px_48px_rgba(0,0,0,0.22)];
   }
 
   /* 간격은 펼친 상태에만 준다. 접힌 상태에 gap이 남으면 폭 0으로 줄어든 텍스트 쪽으로
@@ -2546,7 +2558,7 @@
     @apply flex max-h-[min(42rem,calc(100vh-2rem))] flex-col overflow-hidden rounded-surface border border-border/60 bg-surface/95 shadow-[0_22px_64px_rgba(0,0,0,0.26)] backdrop-blur-xl;
     width: min(26rem, calc(100vw - 1.5rem));
     transform-origin: bottom right;
-    animation: chatCardIn 0.2s var(--ease-out-strong) both;
+    animation: chatCardIn 180ms var(--ease-out-strong) both;
   }
 
   /* 닫힘 애니메이션이 끝나면 ChatPanel이 onAnimationEnd에서 언마운트한다.
@@ -2758,27 +2770,27 @@
   }
 
   .animate-page-enter {
-    animation: pageEnter 0.2s var(--ease-out-strong) both;
+    animation: pageEnter 180ms var(--ease-out-strong) both;
   }
 
   .animate-backdrop-in {
-    animation: backdropFadeIn 0.2s var(--ease-out-strong) both;
+    animation: backdropFadeIn 180ms var(--ease-out-strong) both;
   }
 
   .animate-modal-in {
-    animation: modalScaleIn 0.2s var(--ease-out-strong) both;
+    animation: modalScaleIn 180ms var(--ease-out-strong) both;
   }
 
   .animate-backdrop-out {
-    animation: backdropFadeOut 0.18s var(--ease-out-strong) both;
+    animation: backdropFadeOut 150ms var(--ease-out-strong) both;
   }
 
   .animate-modal-out {
-    animation: modalFadeOut 0.18s var(--ease-out-strong) both;
+    animation: modalFadeOut 150ms var(--ease-out-strong) both;
   }
 
   .animate-modal-slide-up {
-    animation: modalSlideUp 0.15s var(--ease-out-strong) both;
+    animation: modalSlideUp 150ms var(--ease-out-strong) both;
   }
 
   /* ── Accessibility: reduced motion ── */
@@ -2862,6 +2874,24 @@
 
     /* I4: 워크벤치 상태부 진행 레일의 width 전환은 즉시 완료로 처리한다. */
     .transition-\[width\] {
+      transition: none !important;
+    }
+
+    /* Axis 14 B: reduced motion disables remaining decorative/state transitions cleanly. */
+    .chat-message,
+    .phase-section-body:not([hidden]) {
+      animation: none !important;
+    }
+
+    .library-soft-card,
+    .chat-follow-chip,
+    .chat-jump-bottom,
+    .chat-floating-header,
+    .figure-modal-header,
+    .resize-handle,
+    .resize-handle::after,
+    .level-label,
+    .level-preview {
       transition: none !important;
     }
   }

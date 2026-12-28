@@ -2,13 +2,6 @@ import { useState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useR
 import { Markdown, type MarkdownCitationOptions } from '@/components/Markdown';
 import { type CitationTarget } from '@/lib/citations';
 import {
-  BookOpen,
-  GitBranch,
-  Loader2,
-  Circle,
-  AlertCircle,
-} from 'lucide-react';
-import {
   type ArtifactStatus,
   type AnalysisResults,
   type AnalysisStatus,
@@ -122,7 +115,7 @@ const PHASE_META: Record<string, {
     number: 1,
   },
   citation: {
-    icon: BookOpen,
+    icon: (props) => <AppIcon name="library" {...props} />,
     label: S.analysis.phase2,
     description: S.analysis.phase2Desc,
     number: 2,
@@ -140,7 +133,7 @@ const PHASE_META: Record<string, {
     number: 4,
   },
   deep_dive: {
-    icon: GitBranch,
+    icon: (props) => <AppIcon name="git-branch" {...props} />,
     label: S.deepDive.title,
     description: S.deepDive.description,
     number: 5,
@@ -161,9 +154,9 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
 } {
   switch (phaseStatus) {
     case 'partial':
-      return { icon: <AlertCircle className="w-3.5 h-3.5 text-fg-muted" />, label: '부분 완료' };
+      return { icon: <AppIcon name="error" className="h-3.5 w-3.5 text-fg-muted" />, label: '부분 완료' };
     case 'skipped':
-      return { icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />, label: S.status.skipped };
+      return { icon: <AppIcon name="circle" className="h-3.5 w-3.5 text-fg-muted" />, label: S.status.skipped };
     case 'completed':
       return {
         icon: <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />,
@@ -176,13 +169,13 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
       };
     case 'error':
       return {
-        icon: <AlertCircle className="w-3.5 h-3.5 text-danger" />,
+        icon: <AppIcon name="error" className="h-3.5 w-3.5 text-danger" />,
         label: S.status.error,
       };
     case 'pending':
     default:
       return {
-        icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />,
+        icon: <AppIcon name="circle" className="h-3.5 w-3.5 text-fg-muted" />,
         label: S.status.pending,
       };
   }
@@ -368,7 +361,7 @@ function PhaseSection({
         <div className="phase-section-body pb-7" hidden={!expanded}>
           {phaseStatus === 'running' && !content && (
             <div className="flex items-center gap-2 py-4" role="status" aria-busy="true">
-              <Loader2 className="w-4 h-4 text-accent animate-spin" />
+              <AppIcon name="spinner" className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" />
               <span className="text-xs text-fg-muted">
                 {S.analysis.analyzingDots}
               </span>
@@ -377,7 +370,7 @@ function PhaseSection({
 
           {phaseStatus === 'completed' && !content && !children && (
             <div className="flex items-center gap-2 py-4" role="status" aria-busy="true">
-              <Loader2 className="w-4 h-4 text-fg-muted animate-spin" />
+              <AppIcon name="spinner" className="h-4 w-4 animate-spin text-fg-muted motion-reduce:animate-none" />
               <span className="text-xs text-fg-muted">
                 {S.analysis.loadingResults}
               </span>

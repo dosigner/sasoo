@@ -1,2 +1,2 @@
-export { default as AppIcon } from './AppIcon';
-export type { AppIconName, AppIconProps } from './AppIcon';
+export { default as AppIcon, APP_ICON_TIER_CLASS } from './AppIcon';
+export type { AppIconName, AppIconProps, AppIconTier } from './AppIcon';

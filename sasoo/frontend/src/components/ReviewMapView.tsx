@@ -1,5 +1,3 @@
-import { ChevronDown } from 'lucide-react';
-
 import { Markdown } from '@/components/Markdown';
 import { AppIcon } from '@/components/icons';
 import { CopyButton } from '@/components/ui';
@@ -103,7 +101,7 @@ export default function ReviewMapView({
                           {S.reviewMap.pageLabel(page)}
                         </button>
                       )}
-                      <ChevronDown className="h-3.5 w-3.5 text-fg-muted group-open/part:rotate-180" />
+                      <AppIcon name="chevron-down" className="h-3.5 w-3.5 text-fg-muted group-open/part:rotate-180" />
                     </span>
                   </summary>
                   <Field label={S.reviewMap.summary} text={part.summary ?? ''} />

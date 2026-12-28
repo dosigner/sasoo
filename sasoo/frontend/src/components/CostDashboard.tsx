@@ -1,12 +1,6 @@
 import { monthChangePercent } from '@/lib/costSummary';
 import { useState, useEffect, useMemo } from 'react';
-import {
-  DollarSign,
-  BarChart3,
-  FileText,
-  Cpu,
-  ChevronDown,
-} from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import { getCostSummary, type CostPeriod, type CostSummary } from '@/lib/api';
 import { S } from '@/lib/strings';
 
@@ -146,7 +140,7 @@ function Accordion({ icon, title, children }: AccordionProps) {
           {icon}
           {title}
         </span>
-        <ChevronDown className="h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 group-open/acc:rotate-180" />
+        <AppIcon name="chevron-down" className="h-4 w-4 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none group-open/acc:rotate-180" />
       </summary>
       <div className="mt-3 border-t border-border/50 pt-3">{children}</div>
     </details>
@@ -285,7 +279,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
   if (error) {
     return (
       <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
-        <DollarSign className="w-7 h-7 text-fg-muted mb-2" />
+        <AppIcon name="dollar" className="mb-2 h-6 w-6 text-fg-muted" />
         <p className="text-sm text-fg-muted">{error}</p>
       </div>
     );
@@ -302,7 +296,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
   if (!hasData) {
     return (
       <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
-        <BarChart3 className="w-7 h-7 text-fg-muted mb-2.5" />
+        <AppIcon name="bar-chart" className="mb-2.5 h-6 w-6 text-fg-muted" />
         <p className="text-sm text-fg-secondary font-medium">{S.cost.noData}</p>
         <p className="text-xs text-fg-muted mt-1 max-w-xs">{S.cost.noDataDesc}</p>
       </div>
@@ -402,7 +396,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
       <div className="divide-y divide-border/60 rounded-surface border border-border/60 bg-surface">
         {costData.by_model && costData.by_model.length > 0 && (
           <Accordion
-            icon={<Cpu className="w-3.5 h-3.5 text-accent" />}
+            icon={<AppIcon name="cpu" className="h-3.5 w-3.5 text-accent" />}
             title={S.cost.modelBreakdown}
           >
             <div className="overflow-x-auto">
@@ -462,7 +456,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
 
         {costData.per_paper_costs.length > 0 && (
           <Accordion
-            icon={<FileText className="w-3.5 h-3.5 text-accent" />}
+            icon={<AppIcon name="document" className="h-3.5 w-3.5 text-accent" />}
             title={S.cost.perPaperCost}
           >
             <div className="space-y-2">
@@ -503,7 +497,7 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
 
         {monthlyChartData.months.length > 0 && (
           <Accordion
-            icon={<BarChart3 className="w-3.5 h-3.5 text-accent" />}
+            icon={<AppIcon name="bar-chart" className="h-3.5 w-3.5 text-accent" />}
             title={S.cost.monthlyTrend}
           >
             <MonthBars

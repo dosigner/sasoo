@@ -1,5 +1,4 @@
 import { Markdown, ReadingInlineText } from '@/components/Markdown';
-import { Loader2 } from 'lucide-react';
 import { getLibraryAssetUrl, type Table, type VisualState } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { resolveArtifactPlaceholder } from '@/lib/artifactState';
@@ -114,13 +113,13 @@ export default function TableGallery({
     return (
         <div className="card flex flex-col items-center justify-center py-8 text-center">
           {isPreparingArtifacts ? (
-            <Loader2 className="mb-2 h-8 w-8 animate-spin text-accent" />
+            <AppIcon name="spinner" className="mb-2 h-6 w-6 animate-spin text-accent motion-reduce:animate-none" />
           ) : hasArtifactError ? (
-            <AppIcon name="error" className="mb-2 h-8 w-8 text-danger" />
+            <AppIcon name="error" className="mb-2 h-6 w-6 text-danger" />
           ) : isPartialArtifacts ? (
-            <AppIcon name="warning" className="mb-2 h-8 w-8 text-warning" />
+            <AppIcon name="warning" className="mb-2 h-6 w-6 text-warning" />
           ) : (
-            <AppIcon name="tables" className="mb-2 h-8 w-8 text-fg-muted" />
+            <AppIcon name="tables" className="mb-2 h-6 w-6 text-fg-muted" />
           )}
           <p className="text-sm text-fg-muted">
             {isPreparingArtifacts
@@ -144,7 +143,7 @@ export default function TableGallery({
         </div>
       ) : isPreparingArtifacts && (
         <div className="flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/10 px-3 py-2 text-xs text-accent">
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+          <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin text-accent motion-reduce:animate-none" />
           <span>{S.tables.syncing}</span>
         </div>
       )}
