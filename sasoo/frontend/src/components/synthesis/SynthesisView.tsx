@@ -173,7 +173,7 @@ export function SynthesisView({
       <div className="workbench-tab-heading">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-fg">{T.viewTitle}</h2>
-          <p className="mt-1 text-xs text-fg-muted">{T.diagramCount(items.length)}</p>
+          <p className="mt-1 text-xs tabular-nums text-fg-muted">{T.diagramCount(items.length)}</p>
         </div>
         <div className="ml-auto flex items-center gap-1">
           <button

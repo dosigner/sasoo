@@ -7,11 +7,18 @@ import { getStaticUrl } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { HtmlVisualization } from '../HtmlVisualization';
+import '@/styles/tables-figures-audit.css';
 
 const MermaidRenderer = lazy(() => import('../MermaidRenderer'));
 const T = S.synthesis;
-const MIN_SCALE = 0.01;
+const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
 
 export interface LightboxTarget {
   item: VisualizationItem;
@@ -88,6 +95,7 @@ export function DiagramLightbox({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target)) return;
       if (e.key === 'ArrowLeft' && index > 0) onIndexChange(index - 1);
       else if (e.key === 'ArrowRight' && index < count - 1) onIndexChange(index + 1);
     };
@@ -141,11 +149,15 @@ export function DiagramLightbox({
   if (!target) return null;
   const { item } = target;
   const iconBtn = 'btn-ghost text-2xs px-2 py-1 disabled:opacity-40';
+  const isElectron = typeof window !== 'undefined' && Boolean(window.electronAPI);
 
   return createPortal(
-    <div className={`fixed inset-0 z-50 titlebar-no-drag ${window.electronAPI ? 'top-8' : ''}`}>
+    <div
+      className={`fixed inset-0 z-50 titlebar-no-drag ${isElectron ? 'top-8' : ''}`}
+      style={isElectron ? { top: 'var(--titlebar-height, 2rem)' } : undefined}
+    >
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-md animate-backdrop-in"
+        className="absolute inset-0 bg-black/70 animate-backdrop-in"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -207,7 +219,7 @@ export function DiagramLightbox({
             style={{ transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.scale})` }}
           >
             {item.tool === 'mermaid' && item.mermaid_code ? (
-              <div className="rounded-xl border border-border/60 bg-surface p-4 shadow-2xl">
+              <div className="rounded-surface border border-border/60 bg-surface p-4 shadow-xl">
               <Suspense fallback={<AppIcon name="spinner" className="h-5 w-5 animate-spin text-accent motion-reduce:animate-none" />}>
                 <MermaidRenderer
                   diagram={{
@@ -222,12 +234,14 @@ export function DiagramLightbox({
               </Suspense>
               </div>
             ) : item.image_url ? (
-              <img
-                src={getStaticUrl(item.image_url)}
-                alt={item.title}
-                className="max-w-[80vw] rounded-lg border border-border bg-surface"
-                draggable={false}
-              />
+              <div className="sasoo-figure-matte inline-block p-3 shadow-xl">
+                <img
+                  src={getStaticUrl(item.image_url)}
+                  alt={item.title}
+                  className="max-w-[80vw] rounded-control object-contain"
+                  draggable={false}
+                />
+              </div>
             ) : null}
           </div>
         </div>}

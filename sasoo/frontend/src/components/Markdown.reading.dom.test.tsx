@@ -331,4 +331,22 @@ describe('reading Markdown', () => {
     expect(container.textContent).toContain('x == y');
     expect(container.textContent).toContain('a == b');
   });
+
+  it('wraps GFM tables inside .sasoo-table-scroll while keeping citation chips interactive inside cells', () => {
+    const onCitation = vi.fn();
+    const source = [
+      '| 항목 | 결과 | 출처 |',
+      '| --- | --- | --- |',
+      '| 정확도 | 94.2% | Fig. 2 |',
+    ].join('\n');
+    const container = render(<Markdown codeTools citations={{ onClick: onCitation }}>{source}</Markdown>);
+
+    const wrapper = container.querySelector('.sasoo-table-scroll[data-table-scroll="markdown"]');
+    expect(wrapper).not.toBeNull();
+    expect(wrapper?.querySelector('.sasoo-table-scroll-viewport table thead th')?.textContent).toBe('항목');
+    const chip = wrapper?.querySelector<HTMLButtonElement>('td .citation-chip');
+    expect(chip?.textContent).toBe('Fig. 2');
+    act(() => chip?.click());
+    expect(onCitation).toHaveBeenCalledWith({ type: 'figure', n: 2 });
+  });
 });

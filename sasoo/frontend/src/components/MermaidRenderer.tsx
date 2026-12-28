@@ -13,6 +13,7 @@ import {
   type EditorialPalette,
   type EditorialSkinId,
 } from '@/lib/editorialDiagram';
+import '@/styles/tables-figures-audit.css';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -49,6 +50,16 @@ function isDarkTheme(): boolean {
 
 function currentMode(): EditorialMode {
   return isDarkTheme() ? 'dark' : 'light';
+}
+
+function resolveThemeBgColor(): string {
+  if (typeof document !== 'undefined' && typeof getComputedStyle === 'function') {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (raw) {
+      return /^\d+\s+\d+\s+\d+$/.test(raw) ? `rgb(${raw})` : raw;
+    }
+  }
+  return isDarkTheme() ? 'rgb(10 10 11)' : 'rgb(247 247 248)';
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +132,7 @@ export async function svgToPngBlob(
   canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  ctx.fillStyle = bgColor ?? (isDarkTheme() ? '#0F0F12' : '#F7F7F8');
+  ctx.fillStyle = bgColor ?? resolveThemeBgColor();
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0, width, height);
@@ -547,7 +558,7 @@ export default function MermaidRenderer({
           {showCode && (
             <div className="mb-3 fade-in-up">
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-2xs uppercase tracking-wider text-fg-muted">
+                <span className="text-xs font-medium text-fg-muted">
                   {S.mermaid.mermaidCode}
                 </span>
                 <div className="flex items-center gap-1">
@@ -585,8 +596,8 @@ export default function MermaidRenderer({
       <div
         className={
           compact
-            ? 'overflow-hidden rounded-control border border-border/60'
-            : 'overflow-hidden rounded-surface border border-border'
+            ? 'sasoo-figure-matte overflow-hidden rounded-control'
+            : 'sasoo-figure-matte overflow-hidden rounded-surface'
         }
         style={{ backgroundColor: activePalette.paper }}
       >
