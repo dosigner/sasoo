@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import '@/styles/pages-editorial.css';
 
 interface PageScaffoldProps {
   children: ReactNode;
@@ -17,7 +18,10 @@ export default function PageScaffold({
         : 'page-scaffold-default';
 
   return (
-    <div className={`page-scaffold scroll-stable ${variantClass}`}>
+    <div
+      data-scaffold-variant={variant}
+      className={`page-scaffold scroll-stable ${variantClass}`}
+    >
       {children}
     </div>
   );

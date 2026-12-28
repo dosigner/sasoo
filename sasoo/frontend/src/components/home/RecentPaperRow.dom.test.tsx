@@ -93,5 +93,10 @@ describe('RecentPaperRow', () => {
     });
     expect(container.textContent).toContain('부분 완료');
     expect(container.textContent).not.toContain('오류');
+    const article = container.querySelector('article')!;
+    expect(article.className).toContain('editorial-paper-row');
+    expect(article.className).not.toContain('rounded-surface');
+    const dot = article.querySelector('span.rounded-full.h-1\\.5')!;
+    expect(dot.className).toContain('bg-warning');
   });
 });
