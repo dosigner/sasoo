@@ -196,10 +196,10 @@
   align-items: start;
 }
 
-/* Side-by-side when analysis panel has room (>= 640px); stacks automatically at 1024px split */
-@container figure-inspector (min-width: 640px) {
+/* Side-by-side when analysis panel has room (>= 700px); stacks automatically at narrower split widths */
+@container figure-inspector (min-width: 700px) {
   .sasoo-figure-inspector-grid {
-    grid-template-columns: minmax(0, 1.12fr) minmax(260px, 0.88fr);
+    grid-template-columns: minmax(0, 1.35fr) minmax(250px, 0.65fr);
     gap: 1rem;
   }
 }

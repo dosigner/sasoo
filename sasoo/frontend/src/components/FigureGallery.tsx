@@ -509,7 +509,7 @@ function FigureExplanationBody({
   return (
     <div className={`flex flex-col items-center justify-center text-center ${paddingClass} py-6`}>
       <AppIcon name="sparkles" className="w-6 h-6 text-fg-muted mb-2.5" />
-      <p className="text-xs leading-relaxed text-fg-muted max-w-xs">
+      <p className="text-xs leading-relaxed text-fg-muted max-w-xs break-keep">
         {generationSupported
           ? S.figures.clickForExplanation
           : cancelSupported

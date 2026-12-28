@@ -133,10 +133,20 @@
 .pdf-capsule-btn--active {
   background-color: rgb(var(--accent));
   border-color: transparent;
+  color: rgb(var(--accent-fg));
+}
+
+.dark .pdf-capsule-btn--active {
+  color: rgb(24 24 27);
 }
 
 .pdf-capsule-btn--active:hover:not(:disabled) {
   background-color: rgb(var(--accent-hover));
+  color: rgb(var(--accent-fg));
+}
+
+.dark .pdf-capsule-btn--active:hover:not(:disabled) {
+  color: rgb(24 24 27);
 }
 
 .pdf-capsule-page-form {
