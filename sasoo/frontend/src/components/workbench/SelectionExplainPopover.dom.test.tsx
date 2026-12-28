@@ -4,7 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerminologyContext } from '@/lib/readingGuideContext';
 import type { TerminologyEntry } from '@/lib/readingGuide';
-import SelectionExplainPopover, { findSelectedGlossaryEntry } from './SelectionExplainPopover';
+import SelectionExplainPopover, {
+  computePopoverPosition,
+  findSelectedGlossaryEntry,
+} from './SelectionExplainPopover';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -38,6 +41,8 @@ afterEach(() => {
 function renderPopover(props: {
   text: string;
   page?: number;
+  rect?: DOMRect | null;
+  containerBounds?: DOMRect;
   tooLong?: boolean;
   terms?: TerminologyEntry[];
   onExplain?: () => void;
@@ -45,9 +50,13 @@ function renderPopover(props: {
   onDismiss?: () => void;
 }) {
   container = document.createElement('div');
+  if (props.containerBounds) {
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(props.containerBounds);
+  }
   document.body.appendChild(container);
   root = createRoot(container);
   const ref = createRef<HTMLDivElement>();
+  (ref as { current: HTMLDivElement | null }).current = container;
   act(() => {
     root!.render(
       <TerminologyContext.Provider value={props.terms ?? SAMPLE_TERMS}>
@@ -55,7 +64,7 @@ function renderPopover(props: {
           selection={{
             text: props.text,
             page: props.page ?? 4,
-            rect: new DOMRect(100, 100, 80, 20),
+            rect: props.rect === undefined ? new DOMRect(100, 100, 80, 20) : props.rect,
           }}
           containerRef={ref}
           onExplain={props.onExplain ?? vi.fn()}
@@ -99,6 +108,7 @@ describe('SelectionExplainPopover & double-click glossary lookup', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
 
     const askBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('사수에게 더 묻기'))!;
+    expect(askBtn.className).toContain('accent-solid-fg');
     act(() => askBtn.click());
     expect(onExplain).toHaveBeenCalledTimes(1);
 
@@ -130,5 +140,101 @@ describe('SelectionExplainPopover & double-click glossary lookup', () => {
     });
     expect(tooLongHost.textContent).not.toContain('이 부분 설명');
     expect(tooLongHost.textContent).not.toContain('찾기');
+  });
+
+  it('closes popover cleanly on Escape key press', () => {
+    const onDismiss = vi.fn();
+    renderPopover({
+      text: 'multimodal policy head',
+      page: 5,
+      onDismiss,
+    });
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves liquid-glass-pill class and replaces arbitrary font sizes with semantic tokens', () => {
+    const host = renderPopover({
+      text: 'ACoT',
+      page: 2,
+      onSearch: vi.fn(),
+      onDismiss: vi.fn(),
+    });
+
+    const popover = host.querySelector<HTMLElement>('[data-selection-popover="true"]');
+    expect(popover).not.toBeNull();
+    expect(popover?.className).toContain('liquid-glass-pill');
+    expect(host.innerHTML).not.toMatch(/text-\[\d+px\]/);
+    expect(host.innerHTML).toContain('text-2xs');
+    expect(host.innerHTML).toContain('text-xs');
+    expect(host.innerHTML).toContain('text-sm');
+  });
+
+  it('anchors above or flips below selection rect and clamps inside container bounds', () => {
+    const containerRect = { left: 100, top: 40, width: 520, height: 640 };
+
+    // Plenty of room above -> place above without covering selection
+    const above = computePopoverPosition(
+      { left: 300, top: 340, width: 120, height: 20 },
+      containerRect,
+      { width: 320, height: 90 },
+    );
+    expect(above).toEqual({
+      mode: 'anchored',
+      left: 100,
+      top: 200,
+      placement: 'above',
+    });
+
+    // Near top toolbar -> flip below selection so text isn't covered
+    const below = computePopoverPosition(
+      { left: 110, top: 110, width: 80, height: 18 },
+      containerRect,
+      { width: 320, height: 90 },
+    );
+    expect(below).toEqual({
+      mode: 'anchored',
+      left: 12,
+      top: 98,
+      placement: 'below',
+    });
+
+    // Near right edge -> clamp horizontally inside container
+    const rightClamped = computePopoverPosition(
+      { left: 580, top: 340, width: 30, height: 18 },
+      containerRect,
+      { width: 320, height: 90 },
+    );
+    expect(rightClamped.mode).toBe('anchored');
+    if (rightClamped.mode === 'anchored') {
+      expect(rightClamped.left).toBe(520 - 320 - 12);
+    }
+
+    // Missing or container-fallback rect -> graceful fallback above bottom safe margin
+    expect(computePopoverPosition(null, containerRect, { width: 320, height: 90 })).toEqual({
+      mode: 'fallback',
+      bottom: 60,
+    });
+    expect(computePopoverPosition(containerRect, containerRect, { width: 320, height: 90 })).toEqual({
+      mode: 'fallback',
+      bottom: 60,
+    });
+  });
+
+  it('renders anchored inline coordinates when container and selection rects are measurable', () => {
+    const host = renderPopover({
+      text: 'multimodal policy head',
+      page: 5,
+      containerBounds: new DOMRect(0, 0, 560, 680),
+      rect: new DOMRect(200, 320, 120, 20),
+    });
+
+    const popover = host.querySelector<HTMLElement>('[data-selection-popover="true"]');
+    expect(popover?.getAttribute('data-popover-placement')).toBe('above');
+    expect(popover?.style.top).not.toBe('');
+    expect(popover?.style.left).not.toBe('');
   });
 });
