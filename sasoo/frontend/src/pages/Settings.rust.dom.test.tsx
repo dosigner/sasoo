@@ -114,7 +114,31 @@ it('shows Google Nano Banana 3 copy, Korean quality labels, no figure_gen, and s
   expect(imageSection?.textContent).not.toContain('OpenAI API 키');
   expect(container.textContent).not.toContain('(figure_gen)');
 
-  const qualityTrigger = imageSection?.querySelector<HTMLButtonElement>('button[aria-label="도해 품질"]');
-  expect(qualityTrigger?.textContent).toContain('높음');
-  expect(qualityTrigger?.textContent).not.toMatch(/\bhigh\b|\bmedium\b|\blow\b/);
+  const qualityGroup = imageSection?.querySelector<HTMLElement>('[role="radiogroup"][aria-label="도해 품질"]');
+  expect(qualityGroup).not.toBeNull();
+  const activeQuality = qualityGroup?.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]');
+  expect(activeQuality?.textContent).toContain('높음');
+  expect(qualityGroup?.textContent).not.toMatch(/\bhigh\b|\bmedium\b|\blow\b/);
+
+  // Redundant English eyebrow removed
+  expect(container.querySelector('.archive-kicker')).toBeNull();
+
+  // Clicking the auto-analyze label toggles the switch
+  const autoAnalyzeLabel = analysisSection?.querySelector<HTMLLabelElement>('label[for="settings-auto-analyze"]');
+  const autoAnalyzeSwitch = analysisSection?.querySelector<HTMLButtonElement>('#settings-auto-analyze[role="switch"]');
+  expect(autoAnalyzeLabel).not.toBeNull();
+  expect(autoAnalyzeSwitch?.getAttribute('aria-checked')).toBe('true');
+  act(() => autoAnalyzeLabel!.click());
+  expect(autoAnalyzeSwitch?.getAttribute('aria-checked')).toBe('false');
+
+  // Changing imageQuality via SegmentGroup saves exact backend value ('medium')
+  const mediumBtn = [...(qualityGroup?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [])].find(
+    (b) => b.textContent?.includes('보통'),
+  )!;
+  act(() => mediumBtn.click());
+  await save();
+  expect(api.updateSettings.mock.calls[0][0]).toMatchObject({
+    image_quality: 'medium',
+    auto_analyze: false,
+  });
 });

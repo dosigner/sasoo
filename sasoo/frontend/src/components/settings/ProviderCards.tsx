@@ -1,4 +1,7 @@
+import { useRef } from 'react';
+import { AppIcon } from '@/components/icons';
 import { S } from '@/lib/strings';
+import '@/styles/forms-controls.css';
 
 export type Provider = 'openai' | 'gemini';
 
@@ -23,6 +26,8 @@ interface Props {
  * 받는다). 타이핑 중인 값으로 판정하면 카드가 깜빡인다.
  */
 export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, geminiModel }: Props) {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const options = [
     {
       id: 'openai' as const,
@@ -40,17 +45,29 @@ export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, gem
     },
   ];
 
-  const selectable = options.filter((o) => o.hasKey);
+  const selectable = options
+    .map((option, optionIndex) => ({ ...option, optionIndex }))
+    .filter((o) => o.hasKey);
 
-  // 좌우 화살표로 선택 가능한 카드 사이를 순환한다(radiogroup 관례).
+  // 좌우/상하 화살표로 선택 가능한 카드 사이를 순환하며 포커스도 함께 이동한다.
   const handleKeyDown = (event: React.KeyboardEvent) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      return;
+    }
     if (selectable.length < 2) return;
     event.preventDefault();
-    const at = selectable.findIndex((o) => o.id === value);
-    const step = event.key === 'ArrowRight' ? 1 : -1;
-    const next = selectable[(at + step + selectable.length) % selectable.length];
-    onChange(next.id);
+    const at = Math.max(0, selectable.findIndex((o) => o.id === value));
+    const nextItem =
+      event.key === 'Home'
+        ? selectable[0]
+        : event.key === 'End'
+          ? selectable[selectable.length - 1]
+          : selectable[
+              (at + (event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1) + selectable.length) %
+                selectable.length
+            ];
+    onChange(nextItem.id);
+    buttonRefs.current[nextItem.optionIndex]?.focus();
   };
 
   return (
@@ -60,18 +77,21 @@ export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, gem
       className="grid gap-3 sm:grid-cols-2"
       onKeyDown={handleKeyDown}
     >
-      {options.map((opt) => {
+      {options.map((opt, index) => {
         const selected = value === opt.id;
         const statusId = `provider-status-${opt.id}`;
         const className = !opt.hasKey
-          ? 'provider-card provider-card-disabled'
+          ? 'sasoo-provider-card sasoo-provider-card-disabled'
           : selected
-            ? 'provider-card provider-card-active'
-            : 'provider-card provider-card-inactive';
+            ? 'sasoo-provider-card sasoo-provider-card-active'
+            : 'sasoo-provider-card sasoo-provider-card-inactive';
 
         return (
           <button
             key={opt.id}
+            ref={(el) => {
+              buttonRefs.current[index] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={selected}
@@ -80,12 +100,39 @@ export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, gem
             disabled={!opt.hasKey}
             // 선택된 카드만 탭 순서에 남긴다 — 그룹 안 이동은 화살표로 한다.
             tabIndex={selected || (!selectable.some((o) => o.id === value) && opt.hasKey) ? 0 : -1}
-            className={className}
+            className={`${className} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent`}
             onClick={() => opt.hasKey && onChange(opt.id)}
           >
-            <span className="text-sm font-semibold text-fg">{opt.name}</span>
-            <span className="text-xs text-fg-secondary">{opt.model}</span>
-            <span id={statusId} className="mt-2 text-xs text-fg-muted">
+            <span className="flex w-full items-center justify-between gap-2">
+              <span className={`text-sm font-semibold ${opt.hasKey ? 'text-fg' : 'text-fg-secondary'}`}>
+                {opt.name}
+              </span>
+              <span
+                aria-hidden="true"
+                className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                  !opt.hasKey
+                    ? 'border-border bg-bg'
+                    : selected
+                      ? 'border-accent bg-accent accent-solid-fg'
+                      : 'border-fg-muted/60 bg-surface'
+                }`}
+              >
+                {selected && opt.hasKey && <AppIcon name="success" className="h-3 w-3" />}
+              </span>
+            </span>
+            <span className={`text-xs ${opt.hasKey ? 'text-fg-secondary' : 'text-fg-muted'}`}>
+              {opt.model}
+            </span>
+            <span
+              id={statusId}
+              className={`mt-2 inline-flex items-center gap-1.5 text-xs ${
+                opt.hasKey ? 'text-fg-muted' : 'font-medium text-fg-secondary'
+              }`}
+            >
+              <AppIcon
+                name={opt.hasKey ? 'success-circle' : 'warning'}
+                className={`h-3.5 w-3.5 ${opt.hasKey ? 'text-success-fg' : 'text-warning-fg'}`}
+              />
               {opt.hasKey ? S.settings.aiProviderKeyReady : S.settings.aiProviderKeyMissing}
             </span>
           </button>
