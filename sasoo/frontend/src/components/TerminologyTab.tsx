@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useId, useMemo, useState } from 'react';
 import { AppIcon } from './icons';
 import { ContentState, CopyButton, Modal } from './ui';
 import {
@@ -11,13 +11,23 @@ import type { TerminologyEntry } from '@/lib/readingGuide';
 
 const scopeLabel = (entry: TerminologyEntry) => entry.scope === 'paper' ? '이 논문' : entry.scope === 'field' ? '분야 기본' : '기존 표기 사전';
 
-export default function TerminologyTab({ paperId, generationSupported = true, onSearchInPdf }: {
+export default function TerminologyTab({
+  paperId,
+  generationSupported = true,
+  generationUnavailableReason,
+  onSearchInPdf,
+}: {
   paperId: string | null;
   generationSupported?: boolean;
+  generationUnavailableReason?: string;
   onSearchInPdf?: (term: string, page: number | null) => void;
 }) {
   const terms = useContext(TerminologyContext);
   const { status, guide, error, errorType, reload, generate, cancel } = useSharedReadingGuide();
+  const unavailableReasonId = useId();
+  const unavailableCopy =
+    generationUnavailableReason
+    ?? '현재 실행 환경에서는 새 용어 사전을 만들 수 없어 버튼이 비활성화되어 있어요. 저장된 사전이 있으면 그대로 검색하고 비교할 수 있어요.';
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<{ terms: typeof terms; selected: string[] }>({ terms, selected: [] });
   const selected = selection.terms === terms ? selection.selected : selection.selected.filter(name => terms.some(term => term.term === name));
@@ -60,6 +70,9 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
       <div className="min-w-0 flex-1">
         <h3 className="flex items-center gap-2 text-lg font-semibold text-fg"><AppIcon name="terminology" className="h-4 w-4 text-accent" />용어 사전</h3>
         <p className="mt-1 text-sm text-fg-secondary">영어 용어의 한국어 뜻을 확인하고, 최대 3개를 나란히 비교해요.</p>
+        {!generationSupported && terms.length > 0 && (
+          <p id={unavailableReasonId} className="mt-1 text-xs text-fg-muted">{unavailableCopy}</p>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {visible.length > 0 && (
@@ -70,7 +83,9 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
           />
         )}
         {!busy && status !== 'error' && <button type="button" disabled={!paperId || !generationSupported} onClick={() => setConfirmOpen(true)}
-          className={`${terms.length ? 'btn-ghost' : 'btn-primary'} shrink-0 px-3 py-1.5 text-xs`}>
+          aria-describedby={!generationSupported ? unavailableReasonId : undefined}
+          title={!generationSupported ? unavailableCopy : undefined}
+          className={`${terms.length ? 'btn-ghost' : 'btn-primary'} h-8 shrink-0 px-3 text-xs`}>
           {isRegenerate ? '다시 만들기' : '사전 만들기'}
         </button>}
       </div>
@@ -89,7 +104,11 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
     {!terms.length ? !busy && status !== 'error' && <div className="workbench-empty-state gap-2">
       <AppIcon name="terminology" className="h-6 w-6 text-accent" />
       <p className="text-sm font-medium text-fg">영어 용어를 읽다가 뜻이 궁금할 때</p>
-      <p className="max-w-sm text-sm text-fg-secondary">{generationSupported ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.' : '현재 실행 환경에서는 새 용어 사전을 만들 수 없어요.'}</p>
+      <p id={!generationSupported ? unavailableReasonId : undefined} className="max-w-sm text-sm leading-relaxed text-fg-secondary">
+        {generationSupported
+          ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.'
+          : unavailableCopy}
+      </p>
     </div> : <>
       {terms.every(term => term.scope === 'legacy') && <p className="text-sm text-fg-secondary">
         기존 표기 사전의 영어 항목을 보여주고 있어요. 다시 만들면 분야 기본 용어와 논문의 핵심 용어도 정리해요.

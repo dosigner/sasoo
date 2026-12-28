@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { artifactsPending, buildAnalysisConfirmCopy, buildChatStarterPrompts, buildPhaseSummary, buildWorkbenchStatusSummary, paperFieldLabel, qualitySummaryContradictsCounts } from './workbenchSummaries';
+import { artifactsPending, buildAnalysisConfirmCopy, buildChatStarterPrompts, buildPhaseSummary, buildStepSegments, buildWorkbenchStatusSummary, paperFieldLabel, qualitySummaryContradictsCounts } from './workbenchSummaries';
 import type { AnalysisResults, AnalysisStatus, CostSummary, EvidenceAnchor, PhaseInfo, PhaseStatusValue, Recipe } from '@/lib/api';
 
 describe('paperFieldLabel', () => {
@@ -108,7 +108,48 @@ describe('buildWorkbenchStatusSummary — progressRatio', () => {
     });
     expect(summary.runStateLabel).toBe('부분 완료');
     expect(summary.displayStatusLabel).toBe('부분 완료');
-    expect(summary.statusTone).toBe('danger');
+    expect(summary.statusTone).toBe('warning');
+  });
+
+  it('uses "분석 단계 준비 중" when running with current_phase === null instead of contradictory "분석 대기"', () => {
+    const status = makeStatus(['pending', 'pending', 'pending', 'pending', 'pending'], 'running', null);
+    const summary = buildWorkbenchStatusSummary({
+      status, figures: [], tables: [], recipe: null, visualizations: null,
+    });
+    expect(summary.currentPhaseLabel).toBe('분석 단계 준비 중');
+    expect(summary.runStateLabel).toBe('분석 단계 준비 중');
+    expect(summary.displayStatusLabel).toBe('분석 단계 준비 중');
+  });
+
+  it('maps Rust runtime partial state to warning tone rather than accent or danger', () => {
+    const status: AnalysisStatus = {
+      ...makeStatus(['completed', 'completed', 'completed', 'completed', 'completed'], 'error', null),
+      runtime_state: 'completed',
+      analysis_core_status: 'completed',
+    };
+    const summary = buildWorkbenchStatusSummary({
+      status, figures: [], tables: [], recipe: null, visualizations: null,
+    });
+    expect(summary.displayStatusLabel).toBe('부분 완료');
+    expect(summary.statusTone).toBe('warning');
+  });
+
+  it('buildStepSegments separates 5 core phases and 3 deliverable checks honestly', () => {
+    const status = makeStatus(['completed', 'completed', 'completed', 'completed', 'completed'], 'error', null);
+    status.completion_checks = [
+      ...status.phases.map((p) => ({ stage: p.phase, label: p.phase, status: 'completed' as const, reason: '확인', required: [], result_id: 1 })),
+      { stage: 'synthesis', label: '종합', status: 'completed', reason: '확인', required: [], result_id: 6 },
+      { stage: 'visualization', label: '시각화', status: 'partial', reason: '일부 미완', required: [], result_id: 7 },
+      { stage: 'review_map', label: '리뷰 지도', status: 'skipped', reason: '일반 논문', required: [], result_id: null },
+    ];
+    const segments = buildStepSegments(status);
+    expect(segments.core).toHaveLength(5);
+    expect(segments.deliverables).toHaveLength(3);
+    expect(segments.deliverables.map((d) => [d.id, d.status])).toEqual([
+      ['synthesis', 'completed'],
+      ['visualization', 'partial'],
+      ['review_map', 'skipped'],
+    ]);
   });
 
   it('완료 5/5: progressRatio는 1이다', () => {
