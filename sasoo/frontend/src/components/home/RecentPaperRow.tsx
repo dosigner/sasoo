@@ -45,7 +45,7 @@ function paperStatusClass(status: Paper['status']): string {
     case 'error':
       return 'border-danger/40 text-danger-fg';
     case 'partial':
-      return 'border-accent/40 text-accent';
+      return 'border-warning/40 text-warning-fg';
     case 'unknown':
     case 'cancelled':
       return 'border-danger/40 text-danger-fg';
@@ -65,7 +65,7 @@ function paperStatusDotClass(status: Paper['status']): string {
     case 'error':
       return 'bg-danger';
     case 'partial':
-      return 'bg-accent';
+      return 'bg-warning';
     case 'unknown':
     case 'cancelled':
       return 'bg-danger';
@@ -96,11 +96,11 @@ export default function RecentPaperRow({
         if (shouldIgnoreCardClick(event)) return;
         onOpen(String(paper.id));
       }}
-      className="group w-full cursor-pointer rounded-surface border border-border/50 bg-surface px-4 py-3 text-left transition-colors duration-150 hover:border-border hover:bg-surface-hover/50 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-surface"
+      className="editorial-paper-row group"
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-center justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[14px] font-semibold leading-5 text-fg">
+          <h3 className="text-sm font-semibold leading-5 text-fg">
             <button
               type="button"
               onClick={(event) => {
@@ -111,28 +111,28 @@ export default function RecentPaperRow({
               aria-label={`${paper.title} 워크벤치 열기`}
               className="block w-full cursor-pointer select-text text-left transition-colors hover:text-accent focus-visible:text-accent focus-visible:underline focus-visible:outline-hidden"
             >
-              <span className="line-clamp-1">{paper.title}</span>
+              <span className="line-clamp-2">{paper.title}</span>
             </button>
           </h3>
           {subtitle && (
-            <p className="mt-1 line-clamp-1 text-[13px] leading-5 text-fg-muted">
+            <p className="mt-1 line-clamp-1 text-xs leading-5 text-fg-muted">
               {subtitle}
             </p>
           )}
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-5 text-fg-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-fg-muted">
             <span className="tabular-nums">{metaLabel} {metaValue}</span>
             <span className="text-border" aria-hidden="true">·</span>
             <span>{fieldLabel}</span>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+        <div className="flex shrink-0 items-center gap-2">
           <CopyButton
             text={() => formatPaperCitation(paper)}
             label={`${paper.title} 정보 복사`}
             revealOnHover
           />
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${paperStatusClass(displayStatus)}`}>
+          <span className={`inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap ${paperStatusClass(displayStatus)}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${paperStatusDotClass(displayStatus)}`} />
             {paperStatusLabel(displayStatus)}
           </span>

@@ -14,6 +14,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = '';
+  vi.restoreAllMocks();
 });
 
 function summary(unknown: number): CostSummary {
@@ -27,13 +28,15 @@ function summary(unknown: number): CostSummary {
   };
 }
 
-async function render(data: CostSummary) {
+async function render(data: CostSummary, props: Partial<Parameters<typeof CostDashboard>[0]> = {}) {
   api.getCostSummary.mockResolvedValue(data);
   const container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  await act(async () => root!.render(<CostDashboard refreshKey={0} />));
-  for (const details of container.querySelectorAll('button')) act(() => details.click());
+  await act(async () => root!.render(<CostDashboard refreshKey={0} {...props} />));
+  for (const details of container.querySelectorAll('details')) {
+    details.open = true;
+  }
   return container;
 }
 
@@ -42,25 +45,27 @@ it('marks a total that leaves out requests with unknown usage instead of a plain
   expect(container.textContent).toContain('$0.00');
   expect(container.textContent).toContain('사용량을 확인하지 못한 요청 2건은 합계에서 빠졌어요');
   expect(container.textContent).toContain('미확인 2건');
+  expect(container.textContent).not.toContain('Unknown');
 });
 
 it('shows no notice when every request was priced', async () => {
   const container = await render({ ...summary(0), totals: { ...summary(0).totals, total_cost_usd: 0.5 } });
   expect(container.textContent).not.toContain('미확인');
+  expect(container.textContent).not.toContain('Unknown');
 });
 
-
-it('keeps unknown runtime token totals separate from measured zero', async () => {
+it('keeps unknown runtime token totals separate from measured zero using localized 미확인 labels', async () => {
   const base = summary(2);
   const container = await render({ ...base, efficiency: null, totals: {
     ...base.totals, total_cost_usd: null, total_tokens_in: null, total_tokens_out: null,
   } });
   expect(container.textContent).toContain('현재 실행 환경에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.');
   expect(container.textContent).not.toContain('Unsupported');
+  expect(container.textContent).not.toContain('Unknown');
   const cells = container.querySelectorAll('tfoot td');
-  expect(cells[2]?.textContent?.trim()).toBe('Unknown');
-  expect(cells[3]?.textContent?.trim()).toBe('Unknown');
-  expect(cells[4]?.textContent).toContain('Unknown');
+  expect(cells[2]?.textContent?.trim()).toBe('미확인');
+  expect(cells[3]?.textContent?.trim()).toBe('미확인');
+  expect(cells[4]?.textContent).toContain('미확인');
 });
 
 it('keeps priced subtotals separate from missing costs and measured token counts', async () => {
@@ -70,10 +75,11 @@ it('keeps priced subtotals separate from missing costs and measured token counts
   base.by_model[0].unknown_token_count = 0;
   base.by_model[0].tokens_in = 42;
   const container = await render(base);
-  expect(container.querySelector('tbody')?.textContent).toContain('Unknown (확인된 금액 $0.75)');
+  expect(container.querySelector('tbody')?.textContent).toContain('미확인 (확인된 금액 $0.75)');
   expect(container.querySelector('tbody')?.textContent).toContain('42');
   expect(container.textContent).not.toContain('$0.00');
-  expect(container.querySelector('dl')?.textContent).toContain('2026-10Unknown');
+  expect(container.textContent).not.toContain('Unknown');
+  expect(container.querySelector('dl')?.textContent).toContain('2026-10미확인');
 });
 
 it('queries a UTC month range, shows the filtered total, then restores all months', async () => {
@@ -97,4 +103,84 @@ it('queries a UTC month range, shows the filtered total, then restores all month
   expect(container.textContent).toContain('$2.50');
   await act(async () => container.querySelector<HTMLButtonElement>('button[type=button]')!.click());
   expect(api.getCostSummary).toHaveBeenLastCalledWith(undefined);
+});
+
+it('renders research table semantics (scope=col, scroll-fade wrapper, CSV export with accent-solid-fg) and no nested rounded-surface borders', async () => {
+  const data = summary(0);
+  data.totals.total_cost_usd = 1.25;
+  data.by_model[0].cost_usd = 1.25;
+  data.by_model[0].tokens_in = 1200;
+  data.by_model[0].tokens_out = 450;
+
+  const container = await render(data);
+
+  const headers = [...container.querySelectorAll('thead th')];
+  expect(headers).toHaveLength(5);
+  for (const th of headers) {
+    expect(th.getAttribute('scope')).toBe('col');
+  }
+  expect(container.querySelector('[data-table-scroll="cost-models"]')).not.toBeNull();
+  expect(container.querySelector('.rounded-surface')).toBeNull();
+
+  const csvBtn = container.querySelector<HTMLButtonElement>('[data-export-cost-csv]')!;
+  expect(csvBtn).not.toBeNull();
+  expect(csvBtn.className).toContain('accent-solid-fg');
+
+  const createObjectURL = vi.fn(() => 'blob:cost-csv');
+  const revokeObjectURL = vi.fn();
+  Object.defineProperty(URL, 'createObjectURL', { value: createObjectURL, configurable: true, writable: true });
+  Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true, writable: true });
+  const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+  act(() => csvBtn.click());
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  expect(clickSpy).toHaveBeenCalledTimes(1);
+});
+
+it('makes monthly sparkbar tooltips keyboard-focusable and toggleable with Escape dismissal', async () => {
+  const data = summary(0);
+  data.monthly_costs[0].total_usd = 2.1;
+  const container = await render(data);
+
+  const barBtn = container.querySelector<HTMLButtonElement>('button[aria-describedby]')!;
+  expect(barBtn).not.toBeNull();
+  const tooltipId = barBtn.getAttribute('aria-describedby')!;
+  const tooltip = container.querySelector<HTMLElement>(`#${CSS.escape(tooltipId)}`)!;
+  expect(tooltip.getAttribute('role')).toBe('tooltip');
+  expect(tooltip.className).toContain('group-focus-within:block');
+
+  act(() => barBtn.click());
+  expect(barBtn.getAttribute('aria-expanded')).toBe('true');
+  expect(tooltip.className).toContain('block');
+
+  act(() => {
+    barBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(barBtn.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('branches honestly on Rust P1-8 when table extraction is disabled instead of unconditionally showing 표 검증 대기', async () => {
+  const rustData: CostSummary = {
+    ...summary(0),
+    cost_basis: 'recorded_cost_or_dispatch_rate_estimate',
+  };
+  const container = await render(rustData, { enablePeriodFilter: true });
+  expect(container.textContent).not.toContain('표 검증 대기');
+  expect(container.textContent).toContain('자동 표 추출 미지원');
+
+  // When legacy extracted tables exist in Rust DB, label them honestly as existing
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = '';
+
+  const rustWithLegacyTables: CostSummary = {
+    ...rustData,
+    efficiency: {
+      ...rustData.efficiency!,
+      review_required_tables: 3,
+    },
+  };
+  const legacyContainer = await render(rustWithLegacyTables, { enablePeriodFilter: true });
+  expect(legacyContainer.textContent).toContain('기존 표 검증 대기');
+  expect(legacyContainer.textContent).toContain('3건');
 });

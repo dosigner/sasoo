@@ -15,6 +15,7 @@ import {
 import { useToast } from '@/components/Toast';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
+import '@/styles/pages-editorial.css';
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const ACCEPTED_TYPES = ['application/pdf'];
@@ -202,13 +203,13 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
   }, []);
 
   if (!settingsLoaded || !settingsSnapshot) {
-    return <section className="archive-panel p-6" role="status">업로드 설정을 확인하고 있어요. 설정을 불러오지 못하면 페이지를 다시 열어 주세요.</section>;
+    return <section className="editorial-surface px-5 py-4 text-sm text-fg-muted" role="status">업로드 설정을 확인하고 있어요. 설정을 불러오지 못하면 페이지를 다시 열어 주세요.</section>;
   }
 
   if (settingsSnapshot.mutation_supported === false && !settingsSnapshot.upload_analysis_supported) {
-    return <section className="archive-panel p-6" aria-label="논문 업로드">
-      <h2 className="text-lg font-semibold text-fg">논문 업로드</h2>
-      <p className="mt-2 text-sm text-fg-muted">현재 읽기 전용 실행 환경에서는 새 논문을 업로드할 수 없어요. 저장된 논문은 보관함에서 읽을 수 있어요.</p>
+    return <section className="editorial-surface px-5 py-4" aria-label="논문 업로드">
+      <h2 className="text-base font-semibold text-fg">논문 업로드</h2>
+      <p className="mt-1.5 text-sm text-fg-muted">현재 읽기 전용 실행 환경에서는 새 논문을 업로드할 수 없어요. 저장된 논문은 보관함에서 읽을 수 있어요.</p>
     </section>;
   }
 
@@ -221,10 +222,11 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       onDrop={handleDrop}
       data-upload-stage={stage}
       data-upload-density={isReturning ? 'returning' : 'first'}
+      data-selected={selectedFile ? 'true' : undefined}
       data-dragging={isDragging ? 'true' : undefined}
-      className={`archive-panel upload-panel-shell relative overflow-hidden ${
-        selectedFile ? 'panel-compact' : isReturning ? 'p-3' : 'p-4'
-      } ${isDragging ? 'is-over' : ''}`}
+      className={`editorial-upload-shell upload-panel-shell relative overflow-hidden ${
+        isDragging ? 'is-over' : ''
+      }`}
     >
       <input
         ref={fileInputRef}
@@ -285,27 +287,25 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
 
       {selectedFile && (
         <div className="space-y-4">
-          <div className="rounded-surface border border-border bg-surface/60 p-4">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-surface">
-                <AppIcon name="document" className="h-5 w-5 text-accent" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="line-clamp-2 wrap-anywhere text-sm font-semibold text-fg" title={selectedFile.name}>
-                  {selectedFile.name}
-                </div>
-                <div className="mt-1 text-[13px] text-fg-muted">{formatFileSize(selectedFile.size)}</div>
-              </div>
-              {stage === 'idle' && (
-                <button
-                  type="button"
-                  onClick={clearFile}
-                  className="shrink-0 rounded-full border border-border px-3 py-1.5 text-[13px] text-fg-secondary transition-colors hover:border-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  {S.upload.clear}
-                </button>
-              )}
+          <div className="flex items-center gap-3 border-b border-border/50 pb-4">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-accent/10">
+              <AppIcon name="document" className="h-5 w-5 text-accent" />
             </div>
+            <div className="min-w-0 flex-1">
+              <div className="line-clamp-2 wrap-anywhere text-sm font-semibold text-fg" title={selectedFile.name}>
+                {selectedFile.name}
+              </div>
+              <div className="mt-0.5 text-xs text-fg-muted tabular-nums">{formatFileSize(selectedFile.size)}</div>
+            </div>
+            {stage === 'idle' && (
+              <button
+                type="button"
+                onClick={clearFile}
+                className="inline-flex h-8 shrink-0 items-center rounded-full border border-border px-3 text-xs font-medium text-fg-secondary transition-colors hover:border-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                {S.upload.clear}
+              </button>
+            )}
           </div>
 
           {isBusy && (

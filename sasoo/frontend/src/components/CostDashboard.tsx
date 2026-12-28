@@ -1,28 +1,31 @@
 import { monthChangePercent } from '@/lib/costSummary';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
 import { AppIcon } from '@/components/icons';
+import { CopyButton } from '@/components/ui';
 import { getCostSummary, type CostPeriod, type CostSummary } from '@/lib/api';
+import { downloadBlob } from '@/lib/download';
 import { S } from '@/lib/strings';
+import '@/styles/pages-editorial.css';
 
 // ---------------------------------------------------------------------------
-// Local strings — CostDashboard C1 재구성 전용 신규 문자열.
-// strings.ts가 다른 세션에서 편집 중(dirty)이라 여기 로컬로 둔다.
-// TODO(strings.ts 이관 대상): L.subtitleThisMonth / L.subtitlePapersMid /
-// L.deltaDown / L.deltaUp / L.deltaFlat / L.reviewQueueWaiting /
-// L.callsSuffix / L.itemsSuffix
+// Local strings — CostDashboard C1 재구성 및 Axis 16:B 정직 표기용 문자열.
+// strings.ts는 범위 외이므로 여기 로컬로 유지한다.
 // ---------------------------------------------------------------------------
 
 const L = {
-  // 히어로 부제 텍스트 조각 — 논문 수·편당 평균 수치는 JSX에서
-  // font-mono tabular-nums span으로 감싸 조립한다.
   subtitleThisMonth: '이번 달 · 논문 ',
   subtitlePapersMid: '편 · 편당 평균 ',
   deltaDown: (pct: number) => `▼ ${pct}% 지난달보다 적게`,
   deltaUp: (pct: number) => `▲ ${pct}% 지난달보다 많이`,
   deltaFlat: '지난달과 동일',
+  unknownLabel: '미확인',
   reviewQueueWaiting: '표 검증 대기',
+  reviewQueueLegacyWaiting: '기존 표 검증 대기',
+  tableExtractionUnsupported: '자동 표 추출 미지원',
   callsSuffix: '회',
   itemsSuffix: '건',
+  exportCsv: 'CSV 저장',
+  copyTable: '복사',
 };
 
 // ---------------------------------------------------------------------------
@@ -30,11 +33,11 @@ const L = {
 // ---------------------------------------------------------------------------
 
 function formatCurrency(amount: number | null): string {
-  return amount === null ? 'Unknown' : `$${amount.toFixed(2)}`;
+  return amount === null ? L.unknownLabel : `$${amount.toFixed(2)}`;
 }
 
 function formatTokens(n: number | null): string {
-  if (n === null) return 'Unknown';
+  if (n === null) return L.unknownLabel;
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
@@ -47,13 +50,20 @@ function getBarHeight(value: number, maxValue: number): number {
 
 function formatRowCost(amount: number | null, unknown = 0): string {
   if (!unknown) return formatCurrency(amount);
-  return amount && amount > 0 ? `Unknown (확인된 금액 ${formatCurrency(amount)})` : 'Unknown';
+  return amount && amount > 0
+    ? `${L.unknownLabel} (확인된 금액 ${formatCurrency(amount)})`
+    : L.unknownLabel;
+}
+
+function escapeCsvCell(value: string): string {
+  const safe = value.replace(/"/g, '""');
+  return safe.includes(',') || safe.includes('"') || safe.includes('\n') ? `"${safe}"` : safe;
 }
 
 type MonthlyCost = CostSummary['monthly_costs'][number];
 
 // ---------------------------------------------------------------------------
-// Sparkbar — 6개월 요약 막대. 현재 월만 accent, 과거는 뉴트럴.
+// Sparkbar — 6개월/12개월 요약 막대. 키보드 포커스 및 클릭 토글로 툴팁 접근 가능.
 // ---------------------------------------------------------------------------
 
 interface MonthBarsProps {
@@ -73,12 +83,27 @@ function MonthBars({
   gapClass,
   showLabels = false,
 }: MonthBarsProps) {
+  const tooltipPrefix = useId();
+  const [activeMonth, setActiveMonth] = useState<string | null>(null);
   const maxCost = Math.max(...months.map((m) => m.total_usd ?? 0), 0.01);
 
   return (
-    <div className={`flex items-end ${gapClass} ${maxHeightClass}`}>
+    <div
+      className={`flex items-end ${gapClass} ${maxHeightClass}`}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && activeMonth !== null) {
+          setActiveMonth(null);
+        }
+      }}
+    >
       {months.map((month) => {
         const isCurrent = month.month === currentMonthKey;
+        const isActive = activeMonth === month.month;
+        const monthText = S.cost.monthLabel(month.month.slice(5));
+        const costText = formatRowCost(month.total_usd, month.unknown_cost_count);
+        const paperText = S.cost.paperCount(month.papers_analyzed);
+        const tooltipId = `${tooltipPrefix}-${month.month}`;
+
         return (
           <div
             key={month.month}
@@ -86,32 +111,50 @@ function MonthBars({
               showLabels ? 'flex-1' : barWidthClass
             }`}
           >
-            <div className="flex w-full flex-1 flex-col-reverse items-stretch">
-              <div
-                className={`w-full rounded-t transition-colors ${
-                  isCurrent
-                    ? 'bg-accent group-hover:bg-accent-hover'
-                    : 'bg-fg-muted/30 group-hover:bg-fg-muted/50'
-                }`}
-                style={{ height: `${getBarHeight(month.unknown_cost_count ? 0 : month.total_usd ?? 0, maxCost)}%` }}
-              />
-            </div>
-            {showLabels && (
-              <div className="mt-1 text-2xs text-fg-muted">
-                {S.cost.monthLabel(month.month.slice(5))}
-              </div>
-            )}
-            {/* Tooltip */}
-            <div className="absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 group-hover:block">
-              <div className="whitespace-nowrap rounded-sm border border-border bg-surface px-2 py-1 shadow-lg">
-                <div className="text-2xs text-fg-muted">
-                  {S.cost.monthLabel(month.month.slice(5))}
+            <button
+              type="button"
+              aria-label={`${monthText} ${costText}, ${paperText}`}
+              aria-describedby={tooltipId}
+              aria-expanded={isActive}
+              onClick={() => setActiveMonth((prev) => (prev === month.month ? null : month.month))}
+              onBlur={() => setActiveMonth((prev) => (prev === month.month ? null : prev))}
+              className="flex h-full w-full flex-col items-center justify-end rounded-control focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <span className="flex w-full flex-1 flex-col-reverse items-stretch">
+                <span
+                  className={`block w-full rounded-t transition-colors ${
+                    isCurrent
+                      ? 'bg-accent group-hover:bg-accent-hover group-focus-within:bg-accent-hover'
+                      : 'bg-fg-muted/30 group-hover:bg-fg-muted/50 group-focus-within:bg-fg-muted/50'
+                  }`}
+                  style={{ height: `${getBarHeight(month.unknown_cost_count ? 0 : month.total_usd ?? 0, maxCost)}%` }}
+                />
+              </span>
+              {showLabels && (
+                <span className="mt-1 text-2xs text-fg-muted tabular-nums">
+                  {monthText}
+                </span>
+              )}
+            </button>
+
+            {/* Keyboard + hover accessible tooltip */}
+            <div
+              id={tooltipId}
+              role="tooltip"
+              data-month-tooltip={month.month}
+              className={`pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 ${
+                isActive ? 'block' : 'hidden group-hover:block group-focus-within:block'
+              }`}
+            >
+              <div className="whitespace-nowrap rounded-control border border-border bg-surface px-2.5 py-1.5 shadow-md">
+                <div className="text-2xs font-medium text-fg-muted tabular-nums">
+                  {monthText}
                 </div>
-                <div className="text-2xs font-mono tabular-nums text-fg-secondary">
-                  {formatRowCost(month.total_usd, month.unknown_cost_count)}
+                <div className="font-mono text-2xs text-fg tabular-nums">
+                  {costText}
                 </div>
-                <div className="text-2xs text-fg-muted">
-                  {S.cost.paperCount(month.papers_analyzed)}
+                <div className="text-2xs text-fg-muted tabular-nums">
+                  {paperText}
                 </div>
               </div>
             </div>
@@ -135,7 +178,7 @@ interface AccordionProps {
 function Accordion({ icon, title, children }: AccordionProps) {
   return (
     <details className="group/acc px-4 py-3">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2 text-xs font-semibold text-fg-secondary">
           {icon}
           {title}
@@ -154,44 +197,91 @@ function Accordion({ icon, title, children }: AccordionProps) {
 interface CostDashboardProps {
   refreshKey?: number;
   enablePeriodFilter?: boolean;
+  /** Rust P1-8 환경에서는 자동 PDF 표 추출이 꺼져 있다. 명시하지 않으면 백엔드 메타로 판별한다. */
+  supportsTableExtraction?: boolean;
 }
 
-export default function CostDashboard({ refreshKey, enablePeriodFilter }: CostDashboardProps) {
+export default function CostDashboard({
+  refreshKey,
+  enablePeriodFilter,
+  supportsTableExtraction,
+}: CostDashboardProps) {
   const [period, setPeriod] = useState<CostPeriod>();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   return (
-    <div className="space-y-4">
+    <div>
       {enablePeriodFilter && (
-        <form className="flex flex-wrap items-end gap-2 text-xs" onSubmit={(event) => {
-          event.preventDefault();
-          if (from && to && from <= to) setPeriod({ from, to });
-        }}>
-          <label>시작 월 (UTC)
-            <input type="month" required className="input" value={from} max={to || undefined}
-              onChange={(event) => setFrom(event.target.value)} />
+        <form
+          className="flex flex-wrap items-end gap-3 border-b border-border/50 px-4 py-3 text-xs"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (from && to && from <= to) setPeriod({ from, to });
+          }}
+        >
+          <label className="flex flex-col gap-1 text-fg-muted">
+            <span>시작 월 (UTC)</span>
+            <input
+              type="month"
+              required
+              className="input h-9 py-0 tabular-nums"
+              value={from}
+              max={to || undefined}
+              onChange={(event) => setFrom(event.target.value)}
+            />
           </label>
-          <label>종료 월 (UTC)
-            <input type="month" required className="input" value={to} min={from || undefined}
-              onChange={(event) => setTo(event.target.value)} />
+          <label className="flex flex-col gap-1 text-fg-muted">
+            <span>종료 월 (UTC)</span>
+            <input
+              type="month"
+              required
+              className="input h-9 py-0 tabular-nums"
+              value={to}
+              min={from || undefined}
+              onChange={(event) => setTo(event.target.value)}
+            />
           </label>
-          <button type="submit" className="btn-primary">조회</button>
-          <button type="button" className="btn-ghost" onClick={() => {
-            setFrom('');
-            setTo('');
-            setPeriod(undefined);
-          }}>전체 기간</button>
+          <button type="submit" className="btn-primary h-9 px-3.5 text-xs">조회</button>
+          <button
+            type="button"
+            className="btn-ghost h-9 px-3 text-xs"
+            onClick={() => {
+              setFrom('');
+              setTo('');
+              setPeriod(undefined);
+            }}
+          >
+            전체 기간
+          </button>
         </form>
       )}
-      <CostResults key={period ? period.from + period.to : 'all'} period={period} refreshKey={refreshKey} />
+      <CostResults
+        key={period ? period.from + period.to : 'all'}
+        period={period}
+        refreshKey={refreshKey}
+        enablePeriodFilter={enablePeriodFilter}
+        supportsTableExtraction={supportsTableExtraction}
+      />
     </div>
   );
 }
 
-function CostResults({ refreshKey, period }: { refreshKey?: number; period?: CostPeriod }) {
+function CostResults({
+  refreshKey,
+  period,
+  enablePeriodFilter,
+  supportsTableExtraction,
+}: {
+  refreshKey?: number;
+  period?: CostPeriod;
+  enablePeriodFilter?: boolean;
+  supportsTableExtraction?: boolean;
+}) {
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const modelTableScrollRef = useRef<HTMLDivElement>(null);
+  const [tableScrollFade, setTableScrollFade] = useState({ left: false, right: false });
 
   useEffect(() => {
     let cancelled = false;
@@ -222,6 +312,30 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
       cancelled = true;
     };
   }, [refreshKey, period]);
+
+  const updateModelTableScroll = useCallback(() => {
+    const node = modelTableScrollRef.current;
+    if (!node) {
+      setTableScrollFade((prev) => (prev.left || prev.right ? { left: false, right: false } : prev));
+      return;
+    }
+    const left = node.scrollLeft > 1;
+    const right = node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
+    setTableScrollFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    updateModelTableScroll();
+    const node = modelTableScrollRef.current;
+    if (!node) return;
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateModelTableScroll) : null;
+    observer?.observe(node);
+    window.addEventListener('resize', updateModelTableScroll);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateModelTableScroll);
+    };
+  }, [costData?.by_model.length, updateModelTableScroll]);
 
   const monthlyChartData = useMemo(() => {
     if (!costData?.monthly_costs || costData.monthly_costs.length === 0)
@@ -259,17 +373,67 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
     };
   }, [costData, period]);
 
+  const buildModelTableMarkdown = useCallback(() => {
+    if (!costData) return '';
+    const unknownTotalCount = costData.totals.unknown_cost_count ?? 0;
+    const totalCalls = costData.by_model.reduce((s, m) => s + m.calls, 0);
+    const lines = [
+      `| ${S.cost.modelName} | ${S.cost.calls} | ${S.cost.tokensIn} | ${S.cost.tokensOut} | ${S.cost.cost} |`,
+      '| --- | ---: | ---: | ---: | ---: |',
+      ...costData.by_model.map((m) => {
+        const name = m.provider ? `${m.model} (${m.provider})` : m.model;
+        const tIn = formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_in);
+        const tOut = formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_out);
+        const rowCost = formatRowCost(m.cost_usd, m.unknown_cost_count);
+        return `| ${name} | ${m.calls} | ${tIn} | ${tOut} | ${rowCost} |`;
+      }),
+      `| 합계 | ${totalCalls} | ${formatTokens(costData.totals.total_tokens_in)} | ${formatTokens(costData.totals.total_tokens_out)} | ${unknownTotalCount > 0 ? L.unknownLabel : formatCurrency(costData.totals.total_cost_usd)} |`,
+    ];
+    return lines.join('\n');
+  }, [costData]);
+
+  const handleExportModelCsv = useCallback(() => {
+    if (!costData) return;
+    if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return;
+    const unknownTotalCount = costData.totals.unknown_cost_count ?? 0;
+    const totalCalls = costData.by_model.reduce((s, m) => s + m.calls, 0);
+    const rows: string[][] = [
+      [S.cost.modelName, '공급사', S.cost.calls, S.cost.tokensIn, S.cost.tokensOut, S.cost.cost],
+      ...costData.by_model.map((m) => [
+        m.model,
+        m.provider ?? '',
+        String(m.calls),
+        formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_in),
+        formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_out),
+        formatRowCost(m.cost_usd, m.unknown_cost_count),
+      ]),
+      [
+        '합계',
+        '',
+        String(totalCalls),
+        formatTokens(costData.totals.total_tokens_in),
+        formatTokens(costData.totals.total_tokens_out),
+        unknownTotalCount > 0 ? L.unknownLabel : formatCurrency(costData.totals.total_cost_usd),
+      ],
+    ];
+    const csv = '\uFEFF' + rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n');
+    const filename = period
+      ? `sasoo-cost-by-model-${period.from}-${period.to}.csv`
+      : 'sasoo-cost-by-model.csv';
+    downloadBlob(filename, new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  }, [costData, period]);
+
   if (loading) {
     return (
       <div className="divide-y divide-border/50 animate-pulse">
         <div className="p-4">
-          <div className="mb-3 h-3 w-20 rounded-sm bg-border" />
-          <div className="mb-2 h-9 w-32 rounded-sm bg-border" />
-          <div className="h-3 w-48 rounded-sm bg-border" />
+          <div className="mb-3 h-3 w-20 rounded-control bg-border" />
+          <div className="mb-2 h-9 w-32 rounded-control bg-border" />
+          <div className="h-3 w-48 rounded-control bg-border" />
         </div>
         {[1, 2, 3].map((i) => (
           <div key={i} className="px-4 py-3">
-            <div className="h-4 w-32 rounded-sm bg-border/60" />
+            <div className="h-4 w-32 rounded-control bg-border/60" />
           </div>
         ))}
       </div>
@@ -297,8 +461,8 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
     return (
       <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
         <AppIcon name="bar-chart" className="mb-2.5 h-6 w-6 text-fg-muted" />
-        <p className="text-sm text-fg-secondary font-medium">{S.cost.noData}</p>
-        <p className="text-xs text-fg-muted mt-1 max-w-xs">{S.cost.noDataDesc}</p>
+        <p className="text-sm font-medium text-fg-secondary">{S.cost.noData}</p>
+        <p className="mt-1 max-w-xs text-xs text-fg-muted">{S.cost.noDataDesc}</p>
       </div>
     );
   }
@@ -309,26 +473,32 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
   );
   const cachedSavings = costData.efficiency?.estimated_cached_cost_usd_saved ?? 0;
 
+  // Honest Rust P1-8: Rust backend sets cost_basis ('recorded_cost_or_dispatch_rate_estimate')
+  // and enablePeriodFilter=true while native PDF table extraction is disabled (extract_tables: false).
+  const isRustNativeBackend =
+    costData.cost_basis === 'recorded_cost_or_dispatch_rate_estimate' || enablePeriodFilter === true;
+  const tableExtractionSupported = supportsTableExtraction ?? !isRustNativeBackend;
+
   return (
     <div className="divide-y divide-border/50">
       {/* Hero line: this month's cost + MoM delta + 6-month sparkbar */}
       <div className="p-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs text-fg-muted">
+            <div className="text-xs text-fg-muted tabular-nums">
               {period ? `${period.from} ~ ${period.to} (UTC)` : S.cost.thisMonth}
             </div>
-            <div className="mt-1 flex items-baseline gap-2 flex-wrap">
-              <span className="font-mono tabular-nums text-3xl font-semibold text-fg">
-                {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.currentCost)}
+            <div className="mt-1 flex flex-wrap items-baseline gap-2">
+              <span className="font-mono text-3xl font-semibold text-fg tabular-nums">
+                {unknownThisMonth > 0 ? L.unknownLabel : formatCurrency(hero.currentCost)}
               </span>
               {hero.deltaKind === 'down' && (
-                <span className="text-xs font-mono tabular-nums text-success-fg">
+                <span className="font-mono text-xs text-success-fg tabular-nums">
                   {L.deltaDown(hero.deltaPctAbs)}
                 </span>
               )}
               {hero.deltaKind === 'up' && (
-                <span className="text-xs font-mono tabular-nums text-fg-muted">
+                <span className="font-mono text-xs text-fg-muted tabular-nums">
                   {L.deltaUp(hero.deltaPctAbs)}
                 </span>
               )}
@@ -341,13 +511,13 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
               <span className="font-mono tabular-nums">{hero.papersThisMonth}</span>
               {L.subtitlePapersMid}
               <span className="font-mono tabular-nums">
-                {unknownThisMonth > 0 ? 'Unknown' : formatCurrency(hero.avgThisMonth)}
+                {unknownThisMonth > 0 ? L.unknownLabel : formatCurrency(hero.avgThisMonth)}
               </span>
             </div>
             {cachedSavings > 0 && (
               <div className="mt-1 text-xs text-fg-muted">
                 {S.cost.cacheSavings}{' '}
-                <span className="font-mono tabular-nums text-fg-secondary">
+                <span className="font-mono text-fg-secondary tabular-nums">
                   {formatCurrency(cachedSavings)}
                 </span>
               </div>
@@ -371,157 +541,223 @@ function CostResults({ refreshKey, period }: { refreshKey?: number; period?: Cos
       </div>
 
       {costData.cost_basis === 'recorded_cost_or_dispatch_rate_estimate' && (
-        <p className="text-xs text-fg-muted">기록된 비용과 요청 시점의 단가로 추정한 금액을 합산했어요. 실제 청구액과 다를 수 있어요.</p>
+        <p className="px-4 py-2.5 text-xs text-fg-muted">
+          기록된 비용과 요청 시점의 단가로 추정한 금액을 합산했어요. 실제 청구액과 다를 수 있어요.
+        </p>
       )}
 
-      {/* Savings & verification — single neutral line */}
-      {costData.efficiency ? <div className="rounded-surface border border-border/60 bg-bg/40 px-4 py-3 text-xs text-fg-secondary">
-        <span>{S.cost.cacheSavings} </span>
-        <span className="font-mono tabular-nums text-fg">
-          {formatCurrency(costData.efficiency.estimated_cached_cost_usd_saved)}
-        </span>
-        <span className="mx-1.5 text-fg-muted">·</span>
-        <span>{S.cost.phaseCalls} </span>
-        <span className="font-mono tabular-nums text-fg">{totalPhaseCalls}</span>
-        <span>{L.callsSuffix}</span>
-        <span className="mx-1.5 text-fg-muted">·</span>
-        <span>{L.reviewQueueWaiting} </span>
-        <span className="font-mono tabular-nums text-fg">
-          {costData.efficiency.review_required_tables}
-        </span>
-        <span>{L.itemsSuffix}</span>
-      </div> : <p className="text-xs text-fg-muted">현재 실행 환경에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.</p>}
+      {/* Savings & verification — flat hairline row (no nested rounded-surface box) */}
+      {costData.efficiency ? (
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 bg-bg/40 px-4 py-3 text-xs text-fg-secondary">
+          <span>{S.cost.cacheSavings}</span>
+          <span className="font-mono text-fg tabular-nums">
+            {formatCurrency(costData.efficiency.estimated_cached_cost_usd_saved)}
+          </span>
+          <span className="text-fg-muted" aria-hidden="true">·</span>
+          <span>{S.cost.phaseCalls}</span>
+          <span className="font-mono text-fg tabular-nums">
+            {totalPhaseCalls}
+            {L.callsSuffix}
+          </span>
+          <span className="text-fg-muted" aria-hidden="true">·</span>
+          {tableExtractionSupported ? (
+            <>
+              <span>{L.reviewQueueWaiting}</span>
+              <span className="font-mono text-fg tabular-nums">
+                {costData.efficiency.review_required_tables}
+                {L.itemsSuffix}
+              </span>
+            </>
+          ) : costData.efficiency.review_required_tables > 0 ? (
+            <>
+              <span>{L.reviewQueueLegacyWaiting}</span>
+              <span className="font-mono text-fg tabular-nums">
+                {costData.efficiency.review_required_tables}
+                {L.itemsSuffix}
+              </span>
+            </>
+          ) : (
+            <span className="text-fg-muted">{L.tableExtractionUnsupported}</span>
+          )}
+        </div>
+      ) : (
+        <p className="px-4 py-3 text-xs text-fg-muted">
+          현재 실행 환경에서는 단계별 호출과 캐시 절감량을 집계하지 않아요.
+        </p>
+      )}
 
-      {/* Accordions — collapsed by default, state does not persist */}
-      <div className="divide-y divide-border/60 rounded-surface border border-border/60 bg-surface">
-        {costData.by_model && costData.by_model.length > 0 && (
-          <Accordion
-            icon={<AppIcon name="cpu" className="h-3.5 w-3.5 text-accent" />}
-            title={S.cost.modelBreakdown}
+      {/* Accordions — flat hairline-divided sections inside parent surface (no redundant nested border) */}
+      {costData.by_model && costData.by_model.length > 0 && (
+        <Accordion
+          icon={<AppIcon name="cpu" className="h-3.5 w-3.5 text-accent" />}
+          title={S.cost.modelBreakdown}
+        >
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-2xs text-fg-muted tabular-nums">
+              {costData.by_model.length}개 모델
+            </span>
+            <div className="flex items-center gap-1.5">
+              <CopyButton
+                text={buildModelTableMarkdown}
+                label="모델별 사용량 표 복사"
+                textLabel={L.copyTable}
+                size="sm"
+              />
+              <button
+                type="button"
+                onClick={handleExportModelCsv}
+                data-export-cost-csv
+                className="inline-flex h-7 items-center gap-1.5 rounded-control bg-accent px-2.5 text-2xs font-medium accent-solid-fg transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <AppIcon name="download" className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{L.exportCsv}</span>
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="editorial-table-scroll editorial-table-scroll--embedded editorial-table-scroll--capped"
+            data-table-scroll="cost-models"
+            data-scroll-left={tableScrollFade.left ? 'true' : 'false'}
+            data-scroll-right={tableScrollFade.right ? 'true' : 'false'}
           >
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+            <div
+              ref={modelTableScrollRef}
+              onScroll={updateModelTableScroll}
+              className="editorial-table-scroll-inner"
+            >
+              <table className="editorial-cost-table">
                 <thead>
-                  <tr className="text-xs text-fg-muted border-b border-border/60">
-                    <th className="text-left py-2 pr-2 font-medium">{S.cost.modelName}</th>
-                    <th className="text-right py-2 px-2 font-medium">{S.cost.calls}</th>
-                    <th className="text-right py-2 px-2 font-medium">{S.cost.tokensIn}</th>
-                    <th className="text-right py-2 px-2 font-medium">{S.cost.tokensOut}</th>
-                    <th className="text-right py-2 pl-2 font-medium">{S.cost.cost}</th>
+                  <tr>
+                    <th scope="col" className="text-left">{S.cost.modelName}</th>
+                    <th scope="col" className="text-right">{S.cost.calls}</th>
+                    <th scope="col" className="text-right">{S.cost.tokensIn}</th>
+                    <th scope="col" className="text-right">{S.cost.tokensOut}</th>
+                    <th scope="col" className="text-right">{S.cost.cost}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {costData.by_model.map((m) => (
-                    <tr key={JSON.stringify([m.provider, m.model])} className="border-b border-border/50 last:border-0">
-                      <td className="py-2 pr-2 text-fg-secondary">
-                        {m.model}
+                    <tr key={JSON.stringify([m.provider, m.model])}>
+                      <td className="text-fg-secondary">
+                        <span className="font-medium text-fg">{m.model}</span>
                         {m.provider && <span className="block text-2xs text-fg-muted">{m.provider}</span>}
                       </td>
-                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{m.calls}</td>
-                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_in)}</td>
-                      <td className="py-2 px-2 text-right text-fg-muted font-mono tabular-nums">{formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_out)}</td>
-                      <td className="py-2 pl-2 text-right text-fg font-mono tabular-nums font-semibold">
+                      <td className="text-right font-mono text-fg-muted tabular-nums">{m.calls}</td>
+                      <td className="text-right font-mono text-fg-muted tabular-nums">
+                        {formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_in)}
+                      </td>
+                      <td className="text-right font-mono text-fg-muted tabular-nums">
+                        {formatTokens((m.unknown_token_count ?? m.unknown_cost_count) ? null : m.tokens_out)}
+                      </td>
+                      <td className="text-right font-mono font-semibold text-fg tabular-nums">
                         {formatRowCost(m.cost_usd, m.unknown_cost_count)}
                         {(m.unknown_cost_count ?? 0) > 0 && (
-                          <span className="block text-xs font-normal text-warning-fg">{S.cost.unknownCostCount(m.unknown_cost_count ?? 0)}</span>
+                          <span className="block font-sans text-2xs font-normal text-warning-fg">
+                            {S.cost.unknownCostCount(m.unknown_cost_count ?? 0)}
+                          </span>
                         )}
                       </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t border-border/60">
-                    <td className="py-2 pr-2 text-fg-secondary font-semibold">합계</td>
-                    <td className="py-2 px-2 text-right text-fg-secondary font-mono tabular-nums font-semibold">
+                  <tr>
+                    <td className="font-semibold text-fg-secondary">합계</td>
+                    <td className="text-right font-mono font-semibold text-fg-secondary tabular-nums">
                       {costData.by_model.reduce((s, m) => s + m.calls, 0)}
                     </td>
-                    <td className="py-2 px-2 text-right text-fg-secondary font-mono tabular-nums font-semibold">
+                    <td className="text-right font-mono font-semibold text-fg-secondary tabular-nums">
                       {formatTokens(costData.totals.total_tokens_in)}
                     </td>
-                    <td className="py-2 px-2 text-right text-fg-secondary font-mono tabular-nums font-semibold">
+                    <td className="text-right font-mono font-semibold text-fg-secondary tabular-nums">
                       {formatTokens(costData.totals.total_tokens_out)}
                     </td>
-                    <td className="py-2 pl-2 text-right text-accent font-mono tabular-nums font-semibold">
-                      {unknownTotal > 0 ? 'Unknown' : formatCurrency(costData.totals.total_cost_usd)}
+                    <td className="text-right font-mono font-semibold text-fg tabular-nums">
+                      {unknownTotal > 0 ? L.unknownLabel : formatCurrency(costData.totals.total_cost_usd)}
                       {unknownTotal > 0 && (
-                        <span className="block text-xs font-normal text-warning-fg">{S.cost.unknownCostCount(unknownTotal)}</span>
+                        <span className="block font-sans text-2xs font-normal text-warning-fg">
+                          {S.cost.unknownCostCount(unknownTotal)}
+                        </span>
                       )}
                     </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
-          </Accordion>
-        )}
+          </div>
+        </Accordion>
+      )}
 
-        {costData.per_paper_costs.length > 0 && (
-          <Accordion
-            icon={<AppIcon name="document" className="h-3.5 w-3.5 text-accent" />}
-            title={S.cost.perPaperCost}
-          >
-            <div className="space-y-2">
-              {costData.per_paper_costs.map((paper) => (
-                <div
-                  key={paper.paper_id}
-                  className="border-b border-border/50 last:border-0 pb-2 last:pb-0"
-                >
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-fg-secondary truncate flex-1 mr-2">
-                      {paper.title}
+      {costData.per_paper_costs.length > 0 && (
+        <Accordion
+          icon={<AppIcon name="document" className="h-3.5 w-3.5 text-accent" />}
+          title={S.cost.perPaperCost}
+        >
+          <div className="divide-y divide-border/50">
+            {costData.per_paper_costs.map((paper) => (
+              <div
+                key={paper.paper_id}
+                className="py-2.5 first:pt-0 last:pb-0"
+              >
+                <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 flex-1 truncate font-medium text-fg-secondary">
+                    {paper.title}
+                  </span>
+                  <span className="shrink-0 font-mono font-semibold text-fg tabular-nums">
+                    {formatRowCost(paper.total_usd, paper.unknown_cost_count)}
+                  </span>
+                  {(paper.unknown_cost_count ?? 0) > 0 && (
+                    <span className="shrink-0 text-xs text-warning-fg">
+                      {S.cost.unknownCostCount(paper.unknown_cost_count ?? 0)}
                     </span>
-                    <span className="text-fg font-mono tabular-nums font-semibold">
-                      {formatRowCost(paper.total_usd, paper.unknown_cost_count)}
-                    </span>
-                    {(paper.unknown_cost_count ?? 0) > 0 && (
-                      <span className="ml-2 text-xs text-warning-fg">{S.cost.unknownCostCount(paper.unknown_cost_count ?? 0)}</span>
-                    )}
-                  </div>
-                  <div className="flex gap-2 flex-wrap">
-                    {!paper.unknown_cost_count && Object.entries(paper.phases).map(([phase, cost]) => (
-                      <span
-                        key={phase}
-                        className="text-xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm"
-                      >
-                        {phase}: {formatCurrency(cost)}
-                      </span>
-                    ))}
-                    <span className="text-xs text-fg-secondary bg-surface-hover px-1.5 py-0.5 rounded-sm">
-                      {formatTokens((paper.unknown_token_count ?? paper.unknown_cost_count) ? null : paper.tokens_in + paper.tokens_out)} tokens
-                    </span>
-                  </div>
+                  )}
                 </div>
-              ))}
-            </div>
-          </Accordion>
-        )}
+                <div className="flex flex-wrap gap-1.5">
+                  {!paper.unknown_cost_count && Object.entries(paper.phases).map(([phase, cost]) => (
+                    <span
+                      key={phase}
+                      className="rounded-control bg-surface-hover px-2 py-0.5 text-2xs text-fg-secondary tabular-nums"
+                    >
+                      {phase}: {formatCurrency(cost)}
+                    </span>
+                  ))}
+                  <span className="rounded-control bg-surface-hover px-2 py-0.5 text-2xs text-fg-secondary tabular-nums">
+                    {formatTokens((paper.unknown_token_count ?? paper.unknown_cost_count) ? null : paper.tokens_in + paper.tokens_out)} 토큰
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Accordion>
+      )}
 
-        {monthlyChartData.months.length > 0 && (
-          <Accordion
-            icon={<AppIcon name="bar-chart" className="h-3.5 w-3.5 text-accent" />}
-            title={S.cost.monthlyTrend}
-          >
-            <MonthBars
-              months={monthlyChartData.months.slice(-12)}
-              currentMonthKey={hero.currentMonthKey}
-              maxHeightClass="h-32"
-              barWidthClass="flex-1"
-              gapClass="gap-2"
-              showLabels
-            />
-            <dl className="mt-3 space-y-1 text-xs">
-              {monthlyChartData.months.map((month) => (
-                <div key={month.month} className="flex justify-between gap-2">
-                  <dt>{month.month}</dt>
-                  <dd className="font-mono tabular-nums">
-                    {formatRowCost(month.total_usd, month.unknown_cost_count)}
-                    {!!month.unknown_cost_count && ` (${S.cost.unknownCostCount(month.unknown_cost_count)})`}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </Accordion>
-        )}
-      </div>
+      {monthlyChartData.months.length > 0 && (
+        <Accordion
+          icon={<AppIcon name="bar-chart" className="h-3.5 w-3.5 text-accent" />}
+          title={S.cost.monthlyTrend}
+        >
+          <MonthBars
+            months={monthlyChartData.months.slice(-12)}
+            currentMonthKey={hero.currentMonthKey}
+            maxHeightClass="h-32"
+            barWidthClass="flex-1"
+            gapClass="gap-2"
+            showLabels
+          />
+          <dl className="mt-3 divide-y divide-border/40 text-xs">
+            {monthlyChartData.months.map((month) => (
+              <div key={month.month} className="flex justify-between gap-2 py-1.5">
+                <dt className="font-mono text-fg-muted tabular-nums">{month.month}</dt>
+                <dd className="font-mono text-fg-secondary tabular-nums">
+                  {formatRowCost(month.total_usd, month.unknown_cost_count)}
+                  {!!month.unknown_cost_count && ` (${S.cost.unknownCostCount(month.unknown_cost_count)})`}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </Accordion>
+      )}
     </div>
   );
 }
