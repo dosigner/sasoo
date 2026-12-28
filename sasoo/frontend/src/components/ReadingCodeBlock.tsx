@@ -1,5 +1,6 @@
 import { Children, isValidElement, useEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react';
 import { S } from '@/lib/strings';
+import '@/styles/tables-figures-audit.css';
 
 const COPY_LABELS = {
   idle: S.readingCode.copy,

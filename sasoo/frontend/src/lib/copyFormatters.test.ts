@@ -6,6 +6,7 @@ import {
   formatChatTranscriptText,
   formatDeepDiveText,
   formatPaperCitation,
+  formatRecipeParametersMarkdown,
   formatRecipeText,
   formatSynthesisSummaryText,
   formatTableCardText,
@@ -51,8 +52,73 @@ describe('copyFormatters', () => {
     };
     const text = formatRecipeText(recipe);
     expect(text).toContain('## Train Policy');
-    expect(text).toContain('| 1 | LR \\| base | 1e-4 | cosine |');
+    expect(text).toContain('| # | 파라미터 | 값 | 비고 | 근거 |');
+    expect(text).toContain('| 1 | LR \\| base | 1e-4 | cosine | 검증 미실행 |');
     expect(text).toContain('1. Prepare data');
+  });
+
+  it('includes DEC-012 verification status in formatRecipeParametersMarkdown', () => {
+    const md = formatRecipeParametersMarkdown(
+      [
+        { index: 0, name: 'LR', value: '1e-4', unit: '', notes: 'AdamW' },
+        { index: 1, name: 'Batch', value: '64', unit: '', notes: '' },
+      ],
+      {
+        verifier_version: '1.0',
+        normalizer_version: '1.0',
+        summary: {
+          total: 2,
+          verified: 1,
+          by_display_status: { VERIFIED: 1, UNVERIFIED_PAGE_MISMATCH: 1 },
+        },
+        anchors: [
+          {
+            target_index: 0,
+            target_key: 'LR',
+            target_label: 'LR',
+            source_tag: null,
+            display_status: 'VERIFIED',
+            quote_status: 'matched',
+            page_status: 'matched',
+            value_status: 'matched',
+            matched_page: 4,
+            claimed_page: 4,
+            matched_quote: '1e-4',
+            claimed_quote: '1e-4',
+            match_method: 'exact',
+            match_ratio: 1,
+            bbox: null,
+            corpus: 'pdf',
+            failure_detail: null,
+            verifier_version: '1.0',
+            normalizer_version: '1.0',
+          },
+          {
+            target_index: 1,
+            target_key: 'Batch',
+            target_label: 'Batch',
+            source_tag: null,
+            display_status: 'UNVERIFIED_PAGE_MISMATCH',
+            quote_status: 'matched',
+            page_status: 'mismatch',
+            value_status: 'matched',
+            matched_page: 5,
+            claimed_page: 4,
+            matched_quote: '64',
+            claimed_quote: '64',
+            match_method: 'exact',
+            match_ratio: 1,
+            bbox: null,
+            corpus: 'pdf',
+            failure_detail: null,
+            verifier_version: '1.0',
+            normalizer_version: '1.0',
+          },
+        ],
+      },
+    );
+    expect(md).toContain('| 1 | LR | 1e-4 | AdamW | 원문 확인 (p.4) |');
+    expect(md).toContain('| 2 | Batch | 64 |  | 다른 페이지에서 발견 (p.5) |');
   });
 
   it('formats synthesis summary metrics and table cards', () => {

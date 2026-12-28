@@ -76,13 +76,13 @@ function EquationItem({ eq, expandAll }: { eq: SynthesisEquation; expandAll: boo
         {eq.meaning}
       </p>
       {symbols.length > 0 && (
-        <details open={expandAll || undefined} className="text-2xs text-fg-muted">
-          <summary className="cursor-pointer select-none">{T.symbols}</summary>
-          <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+        <details open={expandAll || undefined} className="text-xs text-fg-muted">
+          <summary className="cursor-pointer select-none font-medium text-fg-secondary">{T.symbols}</summary>
+          <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             {symbols.map((s) => (
               <Fragment key={s.symbol}>
-                <dt className="font-mono text-fg-secondary">{s.symbol}</dt>
-                <dd className="m-0">{s.meaning}</dd>
+                <dt className="font-mono font-medium text-fg">{s.symbol}</dt>
+                <dd className="m-0 text-fg-secondary">{s.meaning}</dd>
               </Fragment>
             ))}
           </dl>

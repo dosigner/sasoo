@@ -1,0 +1,313 @@
+/* ==========================================================================
+ * Tables (16:B) & Figures (17:B) Audit Styles
+ * Scoped component styling — NEVER alters global :root / .dark palette tokens.
+ * Surfaces stay opaque for reading/tables; dark-safe neutral matte for figures.
+ * ========================================================================== */
+
+/* ── 1. Interactive Research Table Scroll Container (16:B, T-02, T-04, T-06) ── */
+.sasoo-table-scroll {
+  --sasoo-table-surface: rgb(var(--surface));
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.sasoo-table-scroll--framed {
+  margin-block: 1rem;
+  border-radius: var(--radius-surface);
+  border: 1px solid rgb(var(--border) / 0.72);
+  background: var(--sasoo-table-surface);
+}
+
+.sasoo-table-scroll--embedded {
+  background: var(--sasoo-table-surface);
+}
+
+.sasoo-table-scroll-viewport {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  background: var(--sasoo-table-surface);
+  border-radius: inherit;
+}
+
+.sasoo-table-scroll--capped .sasoo-table-scroll-viewport {
+  max-height: 26rem;
+  overflow-y: auto;
+}
+
+.sasoo-table-scroll-viewport:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: -2px;
+}
+
+/* Horizontal scroll-fade indicators (never clip tooltips; pointer-events: none) */
+.sasoo-table-scroll::before,
+.sasoo-table-scroll::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 1.5rem;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.sasoo-table-scroll::before {
+  left: 1px;
+  border-top-left-radius: inherit;
+  border-bottom-left-radius: inherit;
+  background: linear-gradient(
+    to right,
+    var(--sasoo-table-surface),
+    rgb(var(--surface) / 0)
+  );
+}
+
+.sasoo-table-scroll::after {
+  right: 1px;
+  border-top-right-radius: inherit;
+  border-bottom-right-radius: inherit;
+  background: linear-gradient(
+    to left,
+    var(--sasoo-table-surface),
+    rgb(var(--surface) / 0)
+  );
+}
+
+.sasoo-table-scroll[data-scroll-left='true']::before {
+  opacity: 1;
+}
+
+.sasoo-table-scroll[data-scroll-right='true']::after {
+  opacity: 1;
+}
+
+/* Restore native table semantics inside .reading-prose, .analysis-content,
+ * .figure-explanation-content, and .chat-markdown (fixes index.css display:block bug) */
+.sasoo-table-scroll table,
+.reading-prose .sasoo-table-scroll table,
+.analysis-content .sasoo-table-scroll table,
+.figure-explanation-content .sasoo-table-scroll table,
+.chat-markdown .sasoo-table-scroll table {
+  display: table;
+  width: 100%;
+  max-inline-size: none;
+  margin-block: 0;
+  overflow: visible;
+  border-collapse: separate;
+  border-spacing: 0;
+  border-block: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sasoo-table-scroll thead th,
+.reading-prose .sasoo-table-scroll thead th,
+.analysis-content .sasoo-table-scroll thead th,
+.figure-explanation-content .sasoo-table-scroll thead th,
+.chat-markdown .sasoo-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--sasoo-table-surface);
+  border-bottom: 1px solid rgb(var(--border) / 0.85);
+  padding: 0.625rem 0.875rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  color: rgb(var(--fg-secondary));
+  text-align: left;
+  white-space: nowrap;
+}
+
+.sasoo-table-scroll tbody td,
+.reading-prose .sasoo-table-scroll tbody td,
+.analysis-content .sasoo-table-scroll tbody td,
+.figure-explanation-content .sasoo-table-scroll tbody td,
+.chat-markdown .sasoo-table-scroll tbody td {
+  border-bottom: 1px solid rgb(var(--border) / 0.48);
+  padding: 0.625rem 0.875rem;
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.sasoo-table-scroll tbody tr:last-child td,
+.reading-prose .sasoo-table-scroll tbody tr:last-child td,
+.analysis-content .sasoo-table-scroll tbody tr:last-child td,
+.figure-explanation-content .sasoo-table-scroll tbody tr:last-child td,
+.chat-markdown .sasoo-table-scroll tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.sasoo-table-scroll tbody tr {
+  transition: background-color var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.sasoo-table-scroll tbody tr:hover {
+  background: rgb(var(--surface-hover) / 0.35);
+}
+
+/* ── 2. Dark-Safe Neutral Matte Frame for Figures & Diagrams (17:B, FIG-02, FIG-04) ── */
+.sasoo-figure-matte {
+  background: rgb(var(--surface-hover) / 0.6);
+  border: 1px solid rgb(var(--border) / 0.72);
+  border-radius: var(--radius-control);
+}
+
+.dark .sasoo-figure-matte {
+  background: #1c1c20;
+  border-color: rgb(255 255 255 / 0.09);
+}
+
+.sasoo-figure-matte img {
+  outline: 1px solid rgb(0 0 0 / 0.08);
+  outline-offset: -1px;
+  transition: filter var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.dark .sasoo-figure-matte img {
+  outline-color: rgb(255 255 255 / 0.1);
+}
+
+.sasoo-figure-matte[data-dim-glare='true'] img {
+  filter: brightness(0.92) contrast(1.03);
+}
+
+.dark .sasoo-figure-matte[data-dim-glare='true'] img {
+  filter: brightness(0.84) contrast(1.04);
+}
+
+/* ── 3. Master-Detail Figure Inspector Container Query Layout (17:B) ── */
+.sasoo-figure-inspector-shell {
+  container-type: inline-size;
+  container-name: figure-inspector;
+  min-width: 0;
+}
+
+.sasoo-figure-inspector-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  align-items: start;
+}
+
+/* Side-by-side when analysis panel has room (>= 640px); stacks automatically at 1024px split */
+@container figure-inspector (min-width: 640px) {
+  .sasoo-figure-inspector-grid {
+    grid-template-columns: minmax(0, 1.12fr) minmax(260px, 0.88fr);
+    gap: 1rem;
+  }
+}
+
+.sasoo-figure-filmstrip {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.25rem 0.125rem 0.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--border)) transparent;
+}
+
+.sasoo-figure-filmstrip::-webkit-scrollbar {
+  height: 6px;
+}
+
+.sasoo-figure-filmstrip::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sasoo-figure-filmstrip::-webkit-scrollbar-thumb {
+  background: rgb(var(--border));
+  border-radius: 9999px;
+}
+
+/* ── 4. Dark-Safe HTML Visualization Wrapper (17:B, FIG-04) ── */
+.sasoo-html-viz-frame {
+  border-radius: var(--radius-surface);
+  border: 1px solid rgb(var(--border) / 0.8);
+  background: rgb(var(--surface-hover) / 0.55);
+  padding: 0.375rem;
+}
+
+.dark .sasoo-html-viz-frame {
+  background: #1c1c20;
+  border-color: rgb(255 255 255 / 0.1);
+}
+
+.dark .sasoo-html-viz-frame[data-dim-glare='true'] iframe {
+  filter: brightness(0.9) contrast(1.02);
+}
+
+/* ── 5. ReadingCodeBlock Legible Toolbar (works inside and outside .reading-prose) ── */
+.reading-code-block {
+  min-inline-size: 0;
+  margin-block: 0.875rem;
+  overflow: hidden;
+  border: 1px solid rgb(var(--border));
+  border-radius: var(--radius-surface);
+  background: rgb(var(--surface));
+}
+
+.reading-code-block .reading-code-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-block-size: 2.25rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+  border-block-end: 1px solid rgb(var(--border));
+  background: rgb(var(--surface));
+  color: rgb(var(--fg-secondary));
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+}
+
+.reading-code-block .reading-code-language {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: rgb(var(--fg-secondary));
+}
+
+.reading-code-block .reading-code-copy {
+  min-block-size: 2rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: var(--radius-control);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: rgb(var(--fg-secondary));
+  transition:
+    color var(--motion-fast, 150ms) var(--ease-standard, ease),
+    background-color var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.reading-code-block .reading-code-copy:hover,
+.reading-code-block .reading-code-copy:active {
+  background: rgb(var(--surface-hover));
+  color: rgb(var(--fg));
+}
+
+/* ── 6. Reduced Motion & Reduced Transparency Fallbacks ── */
+@media (prefers-reduced-motion: reduce) {
+  .sasoo-table-scroll::before,
+  .sasoo-table-scroll::after,
+  .sasoo-table-scroll tbody tr,
+  .sasoo-figure-matte img,
+  .reading-code-block .reading-code-copy {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .sasoo-table-scroll::before,
+  .sasoo-table-scroll::after {
+    width: 2px;
+    background: rgb(var(--border));
+  }
+}

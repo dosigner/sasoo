@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import FigureGallery from './FigureGallery';
+import FigureGallery, { citationAnchor, isRawEmbeddedImage } from './FigureGallery';
+import { resolveResultFigures } from './synthesis/FigureStrip';
 import type { Figure } from '@/lib/api';
 
 const api = vi.hoisted(() => ({
@@ -92,16 +93,77 @@ it('does not start a stream for a read-only paper', async () => {
   expect(api.generateFigureExplanation).not.toHaveBeenCalled();
 });
 
-it('sorts figures in natural numeric order', async () => {
+it('sorts figures in natural numeric order across inspector filmstrip, grid view, and lightbox navigation (SSOT)', async () => {
   const unsorted: Figure[] = ['Image 1', 'Image 10', 'Image 11', 'Image 2'].map((figure_num, idx) => ({
     ...figure,
     id: 100 + idx,
     figure_num,
-    page_number: 1,
+    caption: null,
+    page_number: idx + 1,
   }));
   await act(async () => root.render(
-    <FigureGallery figures={unsorted} paperId="7" visualState="ready" />,
+    <FigureGallery figures={unsorted} paperId="7" visualState="ready" generationSupported={false} />,
   ));
-  const titles = [...container.querySelectorAll('h4')].map((el) => el.textContent?.trim());
-  expect(titles).toEqual(['Image 1', 'Image 2', 'Image 10', 'Image 11']);
+
+  // Default view is Master-Detail Inspector with filmstrip in natural order
+  expect(container.querySelector('[data-figure-view="inspector"]')).not.toBeNull();
+  const filmstripLabels = [...container.querySelectorAll('[data-filmstrip-item]')].map(
+    (el) => el.querySelector('span')?.textContent?.trim(),
+  );
+  expect(filmstripLabels).toEqual(['Image 1', 'Image 2', 'Image 10', 'Image 11']);
+
+  // Honest fallback caption for uncaptioned raw embedded Image N
+  expect(container.textContent).toContain('자동 캡션 없음 · p.1 추출 이미지');
+
+  // Open lightbox from inspector and navigate with ArrowRight -> must visit Image 2 (SSOT), NOT Image 10
+  const expandBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('크게 보기'))!;
+  await act(async () => expandBtn.click());
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain('Image 1');
+  expect(dialog.textContent).toContain('1 / 4');
+
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  });
+  expect(dialog.textContent).toContain('Image 2');
+  expect(dialog.textContent).toContain('2 / 4');
+
+  // Close lightbox and switch to Grid view -> h4 titles also match SSOT order
+  await act(async () => dialog.querySelector<HTMLButtonElement>('button[aria-label="닫기"]')!.click());
+  const gridBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === '그리드')!;
+  await act(async () => gridBtn.click());
+  const gridTitles = [...container.querySelectorAll('[data-figure-view="grid"] h4')].map((el) => el.textContent?.trim());
+  expect(gridTitles).toEqual(['Image 1', 'Image 2', 'Image 10', 'Image 11']);
+});
+
+it('separates official Fig. N anchors from raw Image N assets and prevents FigureStrip collision', async () => {
+  const rawImg: Figure = { ...figure, id: 10, figure_num: 'Image 1', caption: null, page_number: 2 };
+  const officialFig: Figure = { ...figure, id: 11, figure_num: 'Fig. 1', caption: 'Main plot', page_number: 4 };
+
+  expect(isRawEmbeddedImage(rawImg)).toBe(true);
+  expect(isRawEmbeddedImage(officialFig)).toBe(false);
+  expect(citationAnchor(rawImg)).toBe('image-1');
+  expect(citationAnchor(officialFig)).toBe('figure-1');
+
+  // FigureStrip must NOT match raw Image 1 when synthesis references Fig. 1
+  const onlyRaw = resolveResultFigures([{ figure_num: 'Fig. 1', interpretation: 'Key graph' }], [rawImg]);
+  expect(onlyRaw).toHaveLength(0);
+
+  const mixed = resolveResultFigures([{ figure_num: 'Fig. 1', interpretation: 'Key graph' }], [rawImg, officialFig]);
+  expect(mixed).toHaveLength(1);
+  expect(mixed[0].fig.id).toBe(11);
+});
+
+it('renders neutral matte frame with object-contain and glare-dimming toggle', async () => {
+  await act(async () => root.render(
+    <FigureGallery figures={[figure]} paperId="7" visualState="ready" generationSupported={false} />,
+  ));
+  const matte = container.querySelector('.sasoo-figure-matte')!;
+  expect(matte).not.toBeNull();
+  expect(matte.querySelector('img')?.className).toContain('object-contain');
+  expect(matte.getAttribute('data-dim-glare')).toBeNull();
+
+  const glareBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('눈부심 완화'))!;
+  await act(async () => glareBtn.click());
+  expect(container.querySelector('.sasoo-figure-matte')?.getAttribute('data-dim-glare')).toBe('true');
 });

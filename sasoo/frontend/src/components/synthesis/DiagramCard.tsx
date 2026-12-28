@@ -5,6 +5,7 @@ import { S } from '@/lib/strings';
 import { PaperBananaViewer } from '../VisualizationGallery';
 import { HtmlVisualization } from '../HtmlVisualization';
 import { CopyButton } from '@/components/ui';
+import '@/styles/tables-figures-audit.css';
 
 const MermaidRenderer = lazy(() => import('../MermaidRenderer'));
 const T = S.synthesis;
@@ -76,8 +77,8 @@ export function DiagramCard({
   return (
     <article className="group card overflow-hidden p-0">
       <header className="flex items-center gap-2 px-4 pb-2 pt-3">
-        <h4 className="min-w-0 flex-1 truncate text-xs font-medium text-fg-secondary">{item.title}</h4>
-        <div className="flex items-center gap-1 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+        <h4 className="min-w-0 flex-1 truncate text-xs font-semibold text-fg-secondary">{item.title}</h4>
+        <div className="flex items-center gap-1 opacity-75 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           {(item.mermaid_code || item.html_code || item.description) && (
             <CopyButton
               text={item.mermaid_code || item.html_code || item.description || ''}
@@ -142,8 +143,10 @@ export function DiagramCard({
           }}
         >
           {isConcept ? (
-            <div className="px-4 pb-1">
-              <PaperBananaViewer item={item} />
+            <div className="px-4 pb-2">
+              <div className="sasoo-figure-matte overflow-hidden p-2">
+                <PaperBananaViewer item={item} />
+              </div>
             </div>
           ) : (
             <div className="px-4 pb-2">

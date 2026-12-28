@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Markdown, ReadingInlineText } from '@/components/Markdown';
 import { getLibraryAssetUrl, type Table, type VisualState } from '@/lib/api';
 import { S } from '@/lib/strings';
@@ -6,6 +7,33 @@ import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
 import { AppIcon } from '@/components/icons';
 import { CopyButton } from '@/components/ui';
 import { formatTableCardText } from '@/lib/copyFormatters';
+import '@/styles/tables-figures-audit.css';
+
+const PREVIEW_DATA_ROWS = 4;
+
+function sliceMarkdownTablePreview(markdown: string): {
+  preview: string;
+  totalRows: number;
+  truncated: boolean;
+} {
+  const lines = markdown.trim().split(/\r?\n/);
+  if (lines.length <= PREVIEW_DATA_ROWS + 2) {
+    return { preview: markdown, totalRows: Math.max(0, lines.length - 2), truncated: false };
+  }
+  const hasPipeHeader = lines[0]?.includes('|') && /^\s*\|?[\s:-]+\|/.test(lines[1] ?? '');
+  if (!hasPipeHeader) {
+    return { preview: markdown, totalRows: 0, truncated: false };
+  }
+  const bodyLines = lines.slice(2).filter((line) => line.trim().length > 0);
+  if (bodyLines.length <= PREVIEW_DATA_ROWS) {
+    return { preview: markdown, totalRows: bodyLines.length, truncated: false };
+  }
+  return {
+    preview: [...lines.slice(0, 2), ...bodyLines.slice(0, PREVIEW_DATA_ROWS)].join('\n'),
+    totalRows: bodyLines.length,
+    truncated: true,
+  };
+}
 
 interface TableGalleryProps {
   tables: Table[];
@@ -94,6 +122,7 @@ export default function TableGallery({
   artifactsError = null,
   onJumpToTablePage,
 }: TableGalleryProps) {
+  const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
   const effectiveError = visualError ?? artifactsError;
   const placeholder = resolveArtifactPlaceholder(visualState, Boolean(effectiveError));
   const hasArtifactError = placeholder === 'error';
@@ -110,28 +139,63 @@ export default function TableGallery({
   }
 
   if (tables.length === 0) {
-    return (
-        <div className="card flex flex-col items-center justify-center py-8 text-center">
+    if (isPreparingArtifacts || hasArtifactError || isPartialArtifacts) {
+      return (
+        <div className="workbench-empty-state">
           {isPreparingArtifacts ? (
             <AppIcon name="spinner" className="mb-2 h-6 w-6 animate-spin text-accent motion-reduce:animate-none" />
           ) : hasArtifactError ? (
             <AppIcon name="error" className="mb-2 h-6 w-6 text-danger" />
-          ) : isPartialArtifacts ? (
-            <AppIcon name="warning" className="mb-2 h-6 w-6 text-warning" />
           ) : (
-            <AppIcon name="tables" className="mb-2 h-6 w-6 text-fg-muted" />
+            <AppIcon name="warning" className="mb-2 h-6 w-6 text-warning" />
           )}
           <p className="text-sm text-fg-muted">
             {isPreparingArtifacts
               ? S.tables.preparing
               : hasArtifactError
                 ? effectiveError
-                : isPartialArtifacts
-                  ? S.tables.partialWarning
-                : S.tables.noTables}
+                : S.tables.partialWarning}
           </p>
         </div>
       );
+    }
+
+    // Honest Rust P1-8 empty state: automatic PDF table extraction is not enabled yet.
+    return (
+      <div className="workbench-empty-state text-left items-stretch" data-tables-empty-reason="rust-p1-8-unsupported">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-surface-hover text-fg-muted">
+            <AppIcon name="tables" className="h-4 w-4" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <h4 className="text-sm font-semibold text-fg">
+              PDF 표 자동 추출은 아직 지원하지 않아요
+            </h4>
+            <p className="text-xs leading-relaxed text-fg-secondary">
+              {S.tables.noTables}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-2 border-t border-border/60 pt-3 text-xs text-fg-secondary">
+          <p className="text-2xs font-medium text-fg-muted">대신 아래에서 표와 수치를 확인할 수 있어요</p>
+          <ul className="space-y-1.5">
+            <li className="flex items-start gap-2">
+              <AppIcon name="summary" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+              <span><strong className="font-medium text-fg">요약 · 종합 탭</strong>의 본문 Markdown 표에서 정리된 비교 수치를 확인해요.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <AppIcon name="recipe" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+              <span><strong className="font-medium text-fg">레시피 탭</strong>에서 실험 파라미터 표와 근거 검증 상태를 확인해요.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <AppIcon name="search" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+              <span><strong className="font-medium text-fg">원문 PDF 뷰어</strong> 검색창에서 <code className="rounded-sm bg-surface-hover px-1 py-0.5 font-mono text-2xs text-fg">Table</code>을 검색해 표 원본을 바로 찾을 수 있어요.</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -157,6 +221,9 @@ export default function TableGallery({
 
       <div className="grid gap-3">
         {tables.map((table, index) => {
+          const tableKey = String(table.id ?? `${table.table_num ?? 'table'}-${index}`);
+          const isExpanded = Boolean(expandedTables[tableKey]);
+          const previewSlice = table.markdown_text ? sliceMarkdownTablePreview(table.markdown_text) : null;
           const statusDot = buildStatusDot(table);
           const metaLine = [
             typeof table.page_number === 'number' ? S.tables.pageLabel(table.page_number) : null,
@@ -170,7 +237,7 @@ export default function TableGallery({
 
           return (
             <div
-              key={table.id ?? `${table.table_num ?? 'table'}-${index}`}
+              key={tableKey}
               data-citation-anchor={
                 table.table_num?.match(/\d+/)?.[0]
                   ? `table-${table.table_num.match(/\d+/)![0]}`
@@ -181,12 +248,12 @@ export default function TableGallery({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <h3 className="min-w-0 truncate text-base font-[650] text-fg">
+                    <h3 className="min-w-0 truncate text-base font-semibold text-fg">
                       {table.table_num || `Table ${index + 1}`}
                     </h3>
                     <span
                       role="img"
-                      className={`h-[7px] w-[7px] flex-shrink-0 rounded-full ${statusDot.isWarning ? 'bg-warning' : 'bg-success'}`}
+                      className={`h-2 w-2 flex-shrink-0 rounded-full ${statusDot.isWarning ? 'bg-warning' : 'bg-success'}`}
                       title={statusDot.label}
                       aria-label={statusDot.label}
                     />
@@ -203,7 +270,7 @@ export default function TableGallery({
                     </p>
                   )}
                   {(metaLine || (typeof table.page_number === 'number' && onJumpToTablePage)) && (
-                    <div className="mt-2 flex items-center justify-between gap-2 text-2xs text-fg-muted">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-fg-muted">
                       <span>{metaLine}</span>
                       {typeof table.page_number === 'number' && onJumpToTablePage && (
                         <button
@@ -212,11 +279,12 @@ export default function TableGallery({
                             event.stopPropagation();
                             onJumpToTablePage(table);
                           }}
-                          className="-mr-1.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
+                          className="btn-ghost gap-1.5 px-2 py-1 text-xs font-medium text-fg-secondary hover:text-fg"
                           aria-label={S.tables.jumpToPage}
-                          title="PDF에서 보기"
+                          title={S.tables.jumpToPage}
                         >
                           <AppIcon name="document" className="h-3.5 w-3.5" />
+                          PDF p.{table.page_number} 보기
                         </button>
                       )}
                     </div>
@@ -240,7 +308,7 @@ export default function TableGallery({
               </div>
 
               {(table.review_required || table.repair_attempted) && (
-                <div className="rounded-xl bg-bg/40 px-4 py-3">
+                <div className="rounded-surface bg-bg/40 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-2xs text-fg-muted">
                     {table.review_required && (
                       <span className="status-pill border-warning/20 bg-warning/10 text-warning-fg">
@@ -253,7 +321,7 @@ export default function TableGallery({
                       </span>
                     )}
                     {table.repair_confidence != null && (
-                      <span className="status-pill border-border/50 bg-surface/60 text-fg-secondary">
+                      <span className="status-pill border-border/50 bg-surface/60 text-fg-secondary tabular-nums">
                         {S.tables.repairConfidence(formatPercent(table.repair_confidence) || '0%')}
                       </span>
                     )}
@@ -266,49 +334,74 @@ export default function TableGallery({
                 </div>
               )}
 
-              {table.markdown_text && (
-                <div className="rounded-xl border border-border/30 bg-bg/50 px-4 py-3">
-                  <div className="mb-2 flex items-center gap-2 text-2xs font-medium uppercase tracking-[0.14em] text-fg-muted">
+              {table.markdown_text && previewSlice && (
+                <div className="rounded-surface border border-border/50 bg-surface p-3">
+                  <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-medium text-fg-muted">
                     <AppIcon name="tables" className="h-3.5 w-3.5 text-accent" />
-                    {S.tables.markdownPreview}
+                    <span>{S.tables.markdownPreview}</span>
+                    {previewSlice.truncated && (
+                      <span className="text-2xs tabular-nums text-fg-muted">
+                        ({isExpanded ? `${previewSlice.totalRows}행 전체` : `처음 ${PREVIEW_DATA_ROWS}행 / 전체 ${previewSlice.totalRows}행`})
+                      </span>
+                    )}
                     <CopyButton
                       text={table.markdown_text}
                       label="표 Markdown 복사"
                       textLabel="Markdown 복사"
                       size="xs"
-                      className="ml-auto normal-case tracking-normal"
+                      className="ml-auto"
                     />
                   </div>
-                  <div className="analysis-content line-clamp-6 text-sm leading-6 text-fg-secondary">
-                    <Markdown>{table.markdown_text}</Markdown>
+                  <div className="analysis-content text-sm leading-6 text-fg-secondary">
+                    <Markdown>{isExpanded || !previewSlice.truncated ? table.markdown_text : previewSlice.preview}</Markdown>
                   </div>
+                  {previewSlice.truncated && (
+                    <div className="mt-2 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedTables((prev) => ({ ...prev, [tableKey]: !prev[tableKey] }))
+                        }
+                        className="btn-ghost gap-1 px-2 py-1 text-xs font-medium text-accent"
+                        aria-expanded={isExpanded}
+                      >
+                        <AppIcon
+                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                          className="h-3.5 w-3.5"
+                        />
+                        {isExpanded ? '미리보기 접기' : `전체 ${previewSlice.totalRows}행 펼치기`}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                {csvUrl && (
-                  <a
-                    href={csvUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-ghost text-xs"
-                  >
-                    <AppIcon name="download" className="h-3.5 w-3.5" />
-                    {S.tables.csvAsset}
-                  </a>
-                )}
-                {htmlUrl && (
-                  <a
-                    href={htmlUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-ghost text-xs"
-                  >
-                    <AppIcon name="document" className="h-3.5 w-3.5" />
-                    {S.tables.htmlAsset}
-                  </a>
-                )}
-              </div>
+              {(csvUrl || htmlUrl) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {csvUrl && (
+                    <a
+                      href={csvUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-ghost text-xs"
+                    >
+                      <AppIcon name="download" className="h-3.5 w-3.5" />
+                      {S.tables.csvAsset}
+                    </a>
+                  )}
+                  {htmlUrl && (
+                    <a
+                      href={htmlUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-ghost text-xs"
+                    >
+                      <AppIcon name="external-link" className="h-3.5 w-3.5" />
+                      {S.tables.htmlAsset}
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
