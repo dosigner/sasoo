@@ -243,6 +243,11 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         // Record only successful loads so the next poll retries failures.
         const key = resultsKey(phaseStatus);
         if (fetchedResultsKey.current !== key) {
+          // Rust figures and tables are not in the results payload, so reload them for every new snapshot.
+          if (phaseStatus.runtime_state !== undefined && phaseStatus.saved_visuals_supported) {
+            await fetchExistingVisualAssets(targetPaperId, sessionId);
+            if (!isSessionActive(sessionId)) return;
+          }
           try {
             const res = await getAnalysisResults(targetPaperId);
             if (!isSessionActive(sessionId)) return;
@@ -608,7 +613,7 @@ export function useAnalysis(paperId: string | undefined): UseAnalysisReturn {
         applyStatus(s);
         setStatusLoadFailed(false);
         setIsRunning(analysisIsActive(s));
-        if (s.runtime_state === undefined || s.saved_visuals_supported) await fetchExistingVisualAssets(targetPaperId, sessionId);
+        if (s.runtime_state === undefined) await fetchExistingVisualAssets(targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;
         await fetchPhaseResources(s, targetPaperId, sessionId);
         if (cancelled || !isSessionActive(sessionId)) return;

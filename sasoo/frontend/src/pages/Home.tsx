@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { getPapers, getCostSummary, type Paper } from '@/lib/api';
 import { S } from '@/lib/strings';
 import UploadPanel from '@/components/home/UploadPanel';
+import ResearchMap from '@/components/home/ResearchMap';
 import RecentPaperRow, { formatPaperDate } from '@/components/home/RecentPaperRow';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
@@ -30,7 +31,6 @@ export default function Home() {
   const navigate = useNavigate();
   const [recentPapers, setRecentPapers] = useState<Paper[]>([]);
   const [papersTotal, setPapersTotal] = useState<number | null>(null);
-  const [completedTotal, setCompletedTotal] = useState<number | null>(null);
   const [cost, setCost] = useState<CostTileData | null>(null);
   const [papersLoading, setPapersLoading] = useState(true);
   const [papersError, setPapersError] = useState(false);
@@ -51,15 +51,11 @@ export default function Home() {
         );
         setRecentPapers(sorted.slice(0, 5));
         setPapersTotal(response.total);
-        setCompletedTotal(
-          typeof response.completed_count === 'number' ? response.completed_count : null
-        );
       })
       .catch(() => {
         if (cancelled) return;
         setRecentPapers([]);
         setPapersTotal(null);
-        setCompletedTotal(null);
         setPapersError(true);
       })
       .finally(() => {
@@ -110,7 +106,7 @@ export default function Home() {
       : cost.unknownCount > 0 ? `사용량 확인 필요: ${cost.unknownCount}건` : S.home.costEmptyMeta
     : null;
 
-  const hasSummaryRail = cost !== null || papersTotal !== null;
+  const hasSummaryRail = cost !== null;
 
   return (
     <div className="editorial-home-container">
@@ -139,7 +135,7 @@ export default function Home() {
                   to="/library"
                   className="inline-flex items-center gap-1 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
-                  <span>{S.home.viewAll}</span>
+                  <span>{S.home.viewAll(papersTotal ?? recentPapers.length)}</span>
                   <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               )}
@@ -186,72 +182,39 @@ export default function Home() {
             </div>
           </section>
 
-          {hasSummaryRail && (
+          {cost !== null && (
             <aside
               aria-label="연구 요약"
               className="editorial-surface flex h-full flex-col divide-y divide-border/60 overflow-hidden"
             >
-              {cost !== null && (
-                <section className="flex flex-1 flex-col justify-between p-5 animate-fade-in">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-fg-muted">
-                        {S.home.costTitle}
-                      </span>
-                      <AppIcon name="dollar" className="h-4 w-4 text-fg-muted" aria-hidden="true" />
-                    </div>
-                    <div className="mt-2 font-mono text-2xl font-semibold leading-none tracking-apple-body text-fg tabular-nums">
-                      {cost.unknownCount > 0 || cost.costUsd === null ? '미확인' : `$${cost.costUsd.toFixed(2)}`}
-                    </div>
-                    {costMetaLine && (
-                      <p className="mt-2 text-xs leading-5 text-fg-muted tabular-nums">{costMetaLine}</p>
-                    )}
+              <section className="flex flex-1 flex-col justify-between p-5 animate-fade-in">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-fg-muted">
+                      {S.home.costTitle}
+                    </span>
+                    <AppIcon name="dollar" className="h-4 w-4 text-fg-muted" aria-hidden="true" />
                   </div>
-                  <Link
-                    to="/settings#cost"
-                    className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-                  >
-                    <span>{S.home.costOpenSettings}</span>
-                    <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
-                </section>
-              )}
-
-              {papersTotal !== null && (
-                <section className="flex flex-1 flex-col justify-between p-5">
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-fg-muted">
-                        {S.home.libraryTitle}
-                      </span>
-                      <AppIcon name="library" className="h-4 w-4 text-fg-muted" aria-hidden="true" />
-                    </div>
-                    <div className="mt-2 flex items-baseline gap-1.5">
-                      <span className="font-mono text-2xl font-semibold leading-none tracking-apple-body text-fg tabular-nums">
-                        {papersTotal}
-                      </span>
-                      <span className="text-sm text-fg-muted">
-                        {S.home.libraryUnit}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs leading-5 text-fg-muted tabular-nums">
-                      {completedTotal !== null
-                        ? S.library.collectionReady(completedTotal)
-                        : S.home.actionLibraryDesc}
-                    </p>
+                  <div className="mt-2 font-mono text-2xl font-semibold leading-none tracking-apple-body text-fg tabular-nums">
+                    {cost.unknownCount > 0 || cost.costUsd === null ? '미확인' : `$${cost.costUsd.toFixed(2)}`}
                   </div>
-                  <Link
-                    to="/library"
-                    className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-                  >
-                    <span>{S.home.libraryOpen}</span>
-                    <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
-                </section>
-              )}
+                  {costMetaLine && (
+                    <p className="mt-2 text-xs leading-5 text-fg-muted tabular-nums">{costMetaLine}</p>
+                  )}
+                </div>
+                <Link
+                  to="/settings#cost"
+                  className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                >
+                  <span>{S.home.costOpenSettings}</span>
+                  <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </section>
             </aside>
           )}
         </div>
+
+        <ResearchMap />
       </div>
     </div>
   );

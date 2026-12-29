@@ -29,13 +29,13 @@ export function AgentPrompts({ value, onChange }: {
   return (
     <SettingSection title="에이전트 지침" description="새 분석부터 적용해요. 입력 내용을 지우고 저장하면 기본 지침으로 돌아가요.">
       {agents?.length === 0 && (
-        <p role="status" className="settings-row-block bg-surface text-xs text-fg-muted">
+        <p role="status" className="settings-row-block bg-surface text-sm text-fg-muted">
           사용 가능한 에이전트가 없어요.
         </p>
       )}
       {agents?.map((agent) => (
         <details key={agent.key} className="sasoo-disclosure bg-surface">
-          <summary className="sasoo-disclosure-summary flex min-h-11 cursor-pointer items-center gap-2 px-4 py-3 text-sm font-medium text-fg transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent">
+          <summary className="sasoo-disclosure-summary settings-row-block flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-fg transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent">
             <AppIcon
               name="chevron-right"
               className="sasoo-disclosure-chevron h-4 w-4 shrink-0 text-fg-muted"

@@ -136,6 +136,14 @@ fn persist(
     Ok(())
 }
 
+/// One row of the Home topic map. Papers match by name or keyword.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ResearchTopic {
+    pub name: String,
+    #[serde(default)]
+    pub keywords: Vec<String>,
+}
+
 #[derive(Default, Deserialize)]
 pub struct SettingsPatch {
     pub openai_model: Option<String>,
@@ -160,6 +168,7 @@ pub struct SettingsPatch {
     pub field_expertise: Option<String>,
     pub reading_experience: Option<String>,
     pub research_role: Option<String>,
+    pub research_topics: Option<Vec<ResearchTopic>>,
     pub agent_overrides: Option<BTreeMap<String, BTreeMap<String, String>>>,
 }
 
@@ -216,6 +225,7 @@ pub struct SettingsDto {
     pub field_expertise: String,
     pub reading_experience: String,
     pub research_role: String,
+    pub research_topics: Vec<ResearchTopic>,
 }
 
 pub fn mask_api_key(key: &str) -> String {
@@ -240,6 +250,37 @@ pub fn parse_research_areas(raw: &str) -> Vec<String> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+pub(crate) fn parse_research_topics(raw: &str) -> Vec<ResearchTopic> {
+    serde_json::from_str(raw).unwrap_or_default()
+}
+
+fn checked_research_topics(topics: Vec<ResearchTopic>) -> Result<Vec<ResearchTopic>> {
+    let fits = |text: &str| !text.is_empty() && text.chars().count() <= 60;
+    let topics: Vec<_> = topics
+        .into_iter()
+        .map(|topic| ResearchTopic {
+            name: topic.name.trim().to_owned(),
+            keywords: topic
+                .keywords
+                .iter()
+                .map(|word| word.trim().to_owned())
+                .collect(),
+        })
+        .collect();
+    if topics.len() > 8
+        || topics.iter().any(|topic| {
+            !fits(&topic.name)
+                || topic.keywords.len() > 30
+                || topic.keywords.iter().any(|word| !fits(word))
+        })
+    {
+        return Err(SasooError::InvalidInput(
+            "research_topics allows 8 topics, 30 keywords each, 60 characters each.".into(),
+        ));
+    }
+    Ok(topics)
 }
 
 pub fn effective_provider(
@@ -349,6 +390,13 @@ pub fn prepare_settings_patch(
     if let Some(value) = patch.research_areas {
         values.insert("research_areas".into(), legacy_json_areas(&value));
     }
+    if let Some(value) = patch.research_topics {
+        values.insert(
+            "research_topics".into(),
+            serde_json::to_string(&checked_research_topics(value)?)
+                .map_err(|_| SasooError::InvalidInput("Invalid research topics.".into()))?,
+        );
+    }
     if values.is_empty() && patch.library_path.is_none() {
         return Err(SasooError::InvalidInput("No settings to update.".into()));
     }
@@ -437,6 +485,20 @@ pub fn prepare_settings_patch(
     })
 }
 
+/// A saved model that this version no longer offers counts as not saved.
+/// v0.6.7 and earlier saved a Gemini model name at every start, so rejecting it locks users out.
+pub(crate) fn stored_model<'a>(
+    rows: &'a BTreeMap<String, String>,
+    key: &str,
+    offered: &[&str],
+    default: &'a str,
+) -> &'a str {
+    rows.get(key)
+        .map(String::as_str)
+        .filter(|model| offered.contains(model))
+        .unwrap_or(default)
+}
+
 /// Map stored metadata and already-masked credential state to the legacy response.
 pub fn settings_from_rows(
     rows: &BTreeMap<String, String>,
@@ -465,18 +527,20 @@ pub fn settings_from_rows(
         .map_err(|_| {
             SasooError::InvalidInput("Stored max_concurrent_analyses is invalid.".into())
         })?;
-    let openai_model = get("openai_model", DEFAULT_OPENAI_MODEL);
-    allowed(
-        &openai_model,
+    let openai_model = stored_model(
+        rows,
+        "openai_model",
         &ALLOWED_OPENAI_MODELS,
-        "Stored openai_model is invalid.",
-    )?;
-    let gemini_model = get("gemini_model", DEFAULT_GEMINI_MODEL);
-    allowed(
-        &gemini_model,
+        DEFAULT_OPENAI_MODEL,
+    )
+    .to_owned();
+    let gemini_model = stored_model(
+        rows,
+        "gemini_model",
         &ALLOWED_GEMINI_MODELS,
-        "Stored gemini_model is invalid.",
-    )?;
+        DEFAULT_GEMINI_MODEL,
+    )
+    .to_owned();
     let pipeline = get("extraction_pipeline_version", "resolver_v1");
     Ok(SettingsDto {
         openai_model,
@@ -513,6 +577,7 @@ pub fn settings_from_rows(
         field_expertise: get("field_expertise", "major"),
         reading_experience: get("reading_experience", "regular"),
         research_role: get("research_role", "grad_student"),
+        research_topics: parse_research_topics(&get("research_topics", "[]")),
     })
 }
 

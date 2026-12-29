@@ -113,12 +113,12 @@ describe('Home editorial layout (07:B + 08:B)', () => {
     const host = await renderHome();
     expect(host.querySelector('.editorial-home-container')).not.toBeNull();
     expect(host.textContent).toContain('$2.10');
-    expect(host.textContent).toContain('4');
-    expect(host.textContent).toContain('분석 완료 3편');
+    expect(host.textContent).toContain('전체 4편 보기');
+    expect(host.textContent).toContain('논문 3편 분석');
     expect(host.querySelector('.editorial-paper-row')).not.toBeNull();
     // Ensure blank ArcCards stack is gone
     expect(host.querySelector('[class*="arc-card"]')).toBeNull();
-    expect(host.querySelectorAll('.tabular-nums').length).toBeGreaterThanOrEqual(3);
+    expect(host.querySelectorAll('.tabular-nums').length).toBeGreaterThanOrEqual(2);
   });
 
   it('localizes unknown monthly cost as 미확인 instead of English Unknown', async () => {

@@ -29,6 +29,10 @@ export const S = {
     defaultsNote: '여기서 정한 값이 새 논문 분석의 기본값으로 쓰여요.',
     backgroundTitle: '연구 배경',
     backgroundDesc: '연구 분야와 주제를 적어 두면 분석 관점에 반영해요.',
+    topics: '연구 주제',
+    topicsHelp: '홈의 연구 지형에 한 줄씩 나와요. 한 줄에 주제 하나를 쓰고, 쌍점(:) 뒤에 찾을 단어를 쉼표로 나눠 적어요. 최대 8개예요.',
+    topicsPlaceholder: '메타표면: metasurface, 메타물질\n로봇 학습: robot learning, 휴머노이드',
+    topicsTooMany: (n: number) => `주제는 8개까지 저장할 수 있어요. 지금 ${n}개예요.`,
     levelTitle: '설명 눈높이',
     levelDesc: '분석이 나에게 설명하는 깊이와 관점을 맞춰요.',
     // 아래 세 표의 키는 backend/api/analysis_context.py의 표와 집합이 같아야 한다
@@ -111,16 +115,30 @@ export const S = {
     actionLibraryDesc: '보관한 논문을 확인해요',
     recentPapers: '최근 논문',
     recentEmpty: '위에서 첫 논문을 올리면 여기에 쌓여요.',
-    viewAll: '전체 보기',
+    viewAll: (total: number) => `전체 ${total}편 보기`,
     costTitle: '이번 달 비용',
     costOpenSettings: '자세히 보기',
     costMeta: (papers: number) => `논문 ${papers}편 분석`,
     costUnknown: (n: number) => `미확인 ${n}건 제외`,
     costDelta: (delta: string) => `지난달 대비 ${delta}`,
     costEmptyMeta: '논문을 분석하면 비용이 여기에 표시돼요.',
-    libraryTitle: '연구 보관함',
-    libraryUnit: '편',
-    libraryOpen: '보관함 열기',
+  },
+
+  // ── 홈의 연구 지형 ──
+  researchMap: {
+    title: '연구 지형',
+    editTopics: '주제 편집',
+    copies: (n: number) => `같은 논문을 다시 올린 ${n}건은 빼고 셌어요`,
+    types: { article: '연구 논문', review: '리뷰', conference: '학회 논문', preprint: '프리프린트' },
+    topic: '주제',
+    other: '그 외',
+    older: '이전',
+    olderName: (year: number) => `${year}년 이전`,
+    yearName: (year: number) => `${year}년`,
+    unknownYear: '미상',
+    unknownYearName: '발행 연도 미상',
+    noTopics: '연구 주제를 정하면 논문이 어느 주제에 몰려 있고 어디가 비었는지 보여줘요.',
+    setTopics: '연구 주제 정하기',
   },
 
   // ── Upload Page ──
@@ -237,6 +255,7 @@ export const S = {
       figuresOnly: (figureCount: number) => `그림 ${figureCount}개를 추출했어요. 표는 찾지 못했어요.`,
       tablesOnly: (tableCount: number) => `표 ${tableCount}개를 추출했어요. 그림은 찾지 못했어요.`,
       none: '그림과 표를 추출하지 못해 텍스트 분석만으로 진행했어요.',
+      pending: '분석을 마치면 그림과 표를 여기에 정리해요.',
       figureTabCount: (figureCount: number) => `그림 ${figureCount}개를 추출했어요.`,
       figureTabNone: '추출한 그림이 없어요. 원문 PDF에서 그림을 확인해 주세요.',
       tableTabCount: (tableCount: number) => `표 ${tableCount}개를 복구했어요.`,
@@ -762,6 +781,7 @@ export const S = {
   // ── Recipe Card ──
   recipe: {
     title: '재현성 레시피',
+    pending: '분석을 마치면 재현 파라미터를 여기에 정리해요.',
     noRecipe: '아직 레시피를 만들지 않았어요. 분석을 실행하면 파라미터를 뽑아요.',
     exportCsv: 'CSV',
     // CSV 열 이름. 엑셀에서 사용자가 그대로 읽는 문자열이라 여기 둔다. 순서 계약은

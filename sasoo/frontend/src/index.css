@@ -1616,6 +1616,19 @@
     animation: fadeIn 150ms var(--ease-out-strong) both;
   }
 
+  /* 홈 '연구 지형'의 표식이 오래된 연도부터 나타난다. */
+  .topic-mark {
+    animation: topicMarkIn 0.3s var(--ease-out-strong) both;
+    animation-delay: calc(var(--i) * 18ms);
+  }
+
+  @keyframes topicMarkIn {
+    from {
+      opacity: 0;
+      scale: 0.5;
+    }
+  }
+
   @keyframes fadeInUp {
     from {
       opacity: 0;
@@ -2800,6 +2813,7 @@
      (Pure opacity one-shots like .animate-fade-in/.animate-fade-out stay,
      and .animate-spin loading spinners are intentionally left running.) */
     .animate-page-enter,
+    .topic-mark,
     .animate-backdrop-in,
     .animate-modal-in,
     .animate-backdrop-out,

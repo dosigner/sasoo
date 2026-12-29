@@ -244,7 +244,7 @@ export function buildPhaseSummary(
   tables: Table[],
   visualizations: VisualizationPlan | null,
 ): PhaseSummary {
-  if (!results) {
+  if (!results || (phase === 'citation' && !results.citation)) {
     return {
       summaryLine: null,
       collapsedMeta: [],
@@ -333,6 +333,7 @@ export function buildPhaseSummary(
     // 첫 줄은 앱이 확실히 아는 사실(figureCount/tableCount)로만 만든다. 모델의
     // quality_summary는 이 개수와 모순될 수 있어(예: 실제로 뽑았는데 "추출 못함"이라고
     // 서술) 보조 문장(detailLine)으로 강등하고, 모순이면 아예 숨긴다.
+    const none = results.visual ? S.workbench.visualSummary.none : S.workbench.visualSummary.pending;
     const summaryLine =
       figureCount > 0 && tableCount > 0
         ? S.workbench.visualSummary.both(figureCount, tableCount)
@@ -340,21 +341,21 @@ export function buildPhaseSummary(
           ? S.workbench.visualSummary.figuresOnly(figureCount)
           : tableCount > 0
             ? S.workbench.visualSummary.tablesOnly(tableCount)
-            : S.workbench.visualSummary.none;
+            : none;
 
     const figureLine =
       figureCount > 0
         ? S.workbench.visualSummary.figureTabCount(figureCount)
         : tableCount > 0
           ? S.workbench.visualSummary.figureTabNone
-          : S.workbench.visualSummary.none;
+          : none;
 
     const tableLine =
       tableCount > 0
         ? S.workbench.visualSummary.tableTabCount(tableCount)
         : figureCount > 0
           ? S.workbench.visualSummary.tableTabNone
-          : S.workbench.visualSummary.none;
+          : none;
 
     const rawQualitySummary = typeof visual.quality_summary === 'string' ? visual.quality_summary.trim() : '';
     const detailLine =
@@ -403,7 +404,9 @@ export function buildPhaseSummary(
         ? evidenceCounts
           ? `파라미터 ${params}개, 근거 확인 ${evidenceCounts.verified}건`
           : '재현 파라미터와 근거를 정리했어요.'
-        : '레시피 정보를 더 확인해야 해요.';
+        : recipe || results.recipe
+          ? '레시피 정보를 더 확인해야 해요.'
+          : S.recipe.pending;
 
     return {
       summaryLine,

@@ -29,6 +29,11 @@
       "labels": ["dependencies", "security", "overrides"]
     },
     {
+      "description": "plist 3.1.0(electron-builder)은 xmldom 0.9에서 Info.plist를 읽지 못한다. #92가 0.9.12로 올려 macOS 묶기가 깨졌고 CI는 이 단계를 돌리지 않아 못 잡았다.",
+      "matchPackageNames": ["@xmldom/xmldom"],
+      "allowedVersions": "<0.9"
+    },
+    {
       "description": "patch와 minor는 묶어서 한 PR로. 매주 월요일 1건이면 검토가 감당된다.",
       "matchUpdateTypes": ["patch", "minor"],
       "matchDepTypes": ["dependencies", "devDependencies"],

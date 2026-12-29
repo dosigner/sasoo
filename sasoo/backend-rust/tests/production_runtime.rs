@@ -283,6 +283,51 @@ async fn production_backs_up_and_preserves_legacy_v130_database() {
 }
 
 #[tokio::test]
+async fn production_registers_api_keys_saved_by_v130_and_keeps_known_epochs() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("library")).unwrap();
+    let db_path = dir.path().join("sasoo.db");
+    let conn = Connection::open(&db_path).unwrap();
+    conn.execute_batch(LEGACY_SCHEMA).unwrap();
+    // v1.3.0 stores the key but knows no epoch. An empty value means no key.
+    conn.execute_batch(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('openai_api_key','enc:v1:saved-by-v130'),('gemini_api_key','');",
+    )
+    .unwrap();
+    drop(conn);
+    let epochs = || -> Vec<(String, i64)> {
+        let conn = Connection::open(&db_path).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT provider,epoch FROM runtime_credential_epochs ORDER BY provider")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+
+    let http = reqwest::Client::new();
+    let (server, base) = start_production(dir.path(), &http).await;
+    shutdown(server, &http, &base).await;
+    assert_eq!(epochs(), [("openai".to_owned(), 1)]);
+
+    // A Python session can add another key later. The known epoch must not change.
+    Connection::open(&db_path)
+        .unwrap()
+        .execute_batch(
+            "UPDATE runtime_credential_epochs SET epoch=3 WHERE provider='openai';
+             UPDATE settings SET value='enc:v1:added-in-python' WHERE key='gemini_api_key';",
+        )
+        .unwrap();
+    let (server, base) = start_production(dir.path(), &http).await;
+    shutdown(server, &http, &base).await;
+    assert_eq!(
+        epochs(),
+        [("gemini".to_owned(), 1), ("openai".to_owned(), 3)]
+    );
+}
+
+#[tokio::test]
 async fn production_missing_api_key_returns_korean_credential_guidance_without_approval_gate() {
     let dir = tempfile::tempdir().unwrap();
     let http = reqwest::Client::new();

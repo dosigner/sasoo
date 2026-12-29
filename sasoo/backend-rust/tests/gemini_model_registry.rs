@@ -241,25 +241,29 @@ fn defaults_stored_settings_and_role_selection_cover_text_and_image_roles() {
 }
 
 #[test]
-fn invalid_stored_models_and_invalid_thinking_levels_are_rejected_at_settings_and_snapshot() {
+fn retired_stored_models_fall_back_to_defaults_so_an_upgrade_keeps_working() {
     for (key, value) in [
-        ("gemini_model", "gemini-4-carbon"),
+        ("gemini_model", "gemini-3-flash-preview"), // Saved by v0.6.7 at every start.
+        ("gemini_model", "gemini-2.5-flash"),
         ("gemini_model", "gemini-3.8-flash"),
         ("openai_model", "gpt-5.6-luna"),
-        ("ai_provider", "anthropic"),
     ] {
         let rows = BTreeMap::from([(key.into(), value.into())]);
-        assert!(
-            ModelSettings::from_stored_rows(&rows).is_err(),
+        assert_eq!(
+            ModelSettings::from_stored_rows(&rows).unwrap(),
+            ModelSettings::default(),
             "{key}={value}"
         );
-        if key != "ai_provider" {
-            assert!(
-                settings_from_rows(&rows, "/library", SecretDisplay::default()).is_err(),
-                "settings_from_rows should reject {key}={value}"
-            );
-        }
+        let dto = settings_from_rows(&rows, "/library", SecretDisplay::default()).unwrap();
+        assert_eq!(dto.openai_model, DEFAULT_OPENAI_MODEL, "{key}={value}");
+        assert_eq!(dto.gemini_model, DEFAULT_GEMINI_MODEL, "{key}={value}");
     }
+}
+
+#[test]
+fn invalid_stored_provider_and_invalid_thinking_levels_are_rejected_at_settings_and_snapshot() {
+    let rows = BTreeMap::from([("ai_provider".into(), "anthropic".into())]);
+    assert!(ModelSettings::from_stored_rows(&rows).is_err());
 
     // ConfigSnapshot rejects Gemini 4 text with `minimal`, and Nano Banana 3 with `low` or `xhigh`.
     let mut cfg = base_config_input(ProviderId::Gemini);

@@ -505,6 +505,22 @@ export interface Settings {
   field_expertise: string;
   reading_experience: string;
   research_role: string;
+  /** 홈 연구 지형의 주제. Rust 서버만 준다. */
+  research_topics?: ResearchTopic[];
+}
+
+export interface ResearchTopic {
+  name: string;
+  keywords: string[];
+}
+
+export interface MapPaper {
+  id: number;
+  title: string;
+  doi: string | null;
+  year: number | null;
+  type: 'article' | 'review' | 'conference' | 'preprint';
+  key_topics: string[];
 }
 
 export interface ModelStats {
@@ -1282,6 +1298,10 @@ export async function updateSettings(
     method: 'PUT',
     body: JSON.stringify(data),
   });
+}
+
+export async function getResearchMap(): Promise<{ topics: ResearchTopic[]; papers: MapPaper[] }> {
+  return request('/research-map');
 }
 
 export type CostPeriod = { from: string; to: string };

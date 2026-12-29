@@ -412,7 +412,7 @@ export default function Settings() {
           title={S.settings.aiProvider}
           description={S.settings.aiProviderDesc}
         >
-          <div className="bg-surface px-4 py-4">
+          <div className="settings-row-block bg-surface">
             <ProviderCards
               value={aiProvider}
               onChange={setAiProvider}

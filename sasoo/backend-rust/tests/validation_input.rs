@@ -387,9 +387,13 @@ async fn verify_saved_pdf(complete: bool) {
         .collect::<Vec<_>>();
     if complete {
         assert!(driver.finish_validated_pdf(&versions, [0; 32]).is_err());
+        // The data root of an installed app has no marker file.
+        let marker = root.join(".sasoo-rust-validation-root");
+        std::fs::remove_file(&marker).unwrap();
         driver
             .finish_validated_pdf(&versions, manifest_hash)
             .unwrap();
+        std::fs::write(&marker, b"isolated-validation-v1\n").unwrap();
         std::fs::create_dir_all(root.join("library/fixture")).unwrap();
         std::fs::write(root.join("library/fixture/paper.pdf"), source).unwrap();
         for _ in 0..2 {

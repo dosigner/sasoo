@@ -520,3 +520,32 @@ it('loads legacy Python visualizations read-only before any Rust execution', asy
   expect(observed?.visualizations?.items[0].title).toBe('legacy diagram');
   expect(observed?.visualizations?.can_edit_html).toBe(false);
 });
+
+it('reads saved figures and tables again after a new Rust run finishes', async () => {
+  vi.useFakeTimers();
+  let execution = 'first-run';
+  let state = 'completed';
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const snapshot = { ...status(state), execution_id: execution, saved_visuals_supported: true };
+    const assets = { total: 0, visual_state: 'partial', visual_error: null, artifacts_ready: false };
+    const payload = url.endsWith('/status') ? snapshot
+      : url.endsWith('/figures') ? { ...assets, figures: [], visual_error: execution }
+      : url.endsWith('/tables') ? { ...assets, tables: [], visual_error: execution }
+      : url.endsWith('/run') ? { paper_id: 1 }
+      : { paper_id: 1, status: snapshot, current_results: {} };
+    return { ok: true, status: 200, json: async () => payload };
+  }));
+  let observed: ReturnType<typeof useAnalysis> | undefined;
+  function Probe() { observed = useAnalysis('1'); return null; }
+  root = createRoot(document.createElement('div'));
+  await act(async () => root?.render(<Probe />));
+  expect(observed?.figures?.visual_error).toBe('first-run');
+
+  execution = 'second-run';
+  state = 'running';
+  await act(async () => { await observed?.startAnalysis(); });
+  state = 'completed';
+  await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+  expect(observed?.figures?.visual_error).toBe('second-run');
+  expect(observed?.tables?.visual_error).toBe('second-run');
+});
