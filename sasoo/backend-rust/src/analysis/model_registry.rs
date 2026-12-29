@@ -6,6 +6,7 @@ use crate::{
     http::settings::{
         ALLOWED_GEMINI_MODELS, ALLOWED_OPENAI_MODELS, DEFAULT_GEMINI_IMAGE_MODEL,
         DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_IMAGE_MODEL, DEFAULT_OPENAI_MODEL, SettingsDto,
+        stored_model,
     },
     providers::gemini::validate_thinking_level,
     types::ProviderId,
@@ -103,7 +104,8 @@ impl ModelSettings {
     }
 
     /// Resolve validated model settings directly from stored SQLite `settings` rows.
-    /// Absent keys fall back to current defaults; present unsupported values fail.
+    /// Absent keys fall back to current defaults; so do saved models that this version no longer offers.
+    /// An unsupported provider fails.
     pub fn from_stored_rows(rows: &BTreeMap<String, String>) -> Result<Self> {
         let ai_raw = rows
             .get("ai_provider")
@@ -115,14 +117,18 @@ impl ModelSettings {
             .map(String::as_str)
             .unwrap_or(ai_raw);
         let image_provider = parse_provider(image_raw)?;
-        let openai_model = rows
-            .get("openai_model")
-            .map(String::as_str)
-            .unwrap_or(DEFAULT_OPENAI_MODEL);
-        let gemini_model = rows
-            .get("gemini_model")
-            .map(String::as_str)
-            .unwrap_or(DEFAULT_GEMINI_MODEL);
+        let openai_model = stored_model(
+            rows,
+            "openai_model",
+            &ALLOWED_OPENAI_MODELS,
+            DEFAULT_OPENAI_MODEL,
+        );
+        let gemini_model = stored_model(
+            rows,
+            "gemini_model",
+            &ALLOWED_GEMINI_MODELS,
+            DEFAULT_GEMINI_MODEL,
+        );
         Self::new(ai_provider, image_provider, openai_model, gemini_model)
     }
 }

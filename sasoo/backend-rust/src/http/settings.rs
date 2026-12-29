@@ -485,6 +485,20 @@ pub fn prepare_settings_patch(
     })
 }
 
+/// A saved model that this version no longer offers counts as not saved.
+/// v0.6.7 and earlier saved a Gemini model name at every start, so rejecting it locks users out.
+pub(crate) fn stored_model<'a>(
+    rows: &'a BTreeMap<String, String>,
+    key: &str,
+    offered: &[&str],
+    default: &'a str,
+) -> &'a str {
+    rows.get(key)
+        .map(String::as_str)
+        .filter(|model| offered.contains(model))
+        .unwrap_or(default)
+}
+
 /// Map stored metadata and already-masked credential state to the legacy response.
 pub fn settings_from_rows(
     rows: &BTreeMap<String, String>,
@@ -513,18 +527,20 @@ pub fn settings_from_rows(
         .map_err(|_| {
             SasooError::InvalidInput("Stored max_concurrent_analyses is invalid.".into())
         })?;
-    let openai_model = get("openai_model", DEFAULT_OPENAI_MODEL);
-    allowed(
-        &openai_model,
+    let openai_model = stored_model(
+        rows,
+        "openai_model",
         &ALLOWED_OPENAI_MODELS,
-        "Stored openai_model is invalid.",
-    )?;
-    let gemini_model = get("gemini_model", DEFAULT_GEMINI_MODEL);
-    allowed(
-        &gemini_model,
+        DEFAULT_OPENAI_MODEL,
+    )
+    .to_owned();
+    let gemini_model = stored_model(
+        rows,
+        "gemini_model",
         &ALLOWED_GEMINI_MODELS,
-        "Stored gemini_model is invalid.",
-    )?;
+        DEFAULT_GEMINI_MODEL,
+    )
+    .to_owned();
     let pipeline = get("extraction_pipeline_version", "resolver_v1");
     Ok(SettingsDto {
         openai_model,

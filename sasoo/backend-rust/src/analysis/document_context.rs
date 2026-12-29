@@ -1,7 +1,9 @@
 //! Document context (port of services/document_context.py + section_splitter.py).
 //!
-//! Output must equal Python's dicts exactly. Python `re` differs from the `regex`
-//! crate in three ways handled here: `\s` also covers U+001C..U+001F (`S`), `\w` is
+//! For the same sections, output must equal Python's dicts exactly. The rule that finds
+//! a section heading is stricter than Python's (see `Heading`).
+//!
+//! Python `re` differs from the `regex` crate in three ways handled here: `\s` also covers U+001C..U+001F (`S`), `\w` is
 //! letters, numbers and `_` (`W`), and `\b` uses that `\w`. Python's zero-width `\b`
 //! is rewritten as a one-char guard consumed next to the match; group `m` (when
 //! present) carries Python's match span.
@@ -10,7 +12,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, sync::LazyLock};
 
-pub const CONTEXT_BUILDER_VERSION: &str = "document-context-v4";
+pub const CONTEXT_BUILDER_VERSION: &str = "document-context-v5";
 pub const VISUAL_SOURCE_VERSION: &str = "visual-source-v3-pdf";
 
 const S: &str = r"[\s\x1C-\x1F]";
@@ -229,20 +231,23 @@ const SECTION_PATTERNS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// `(type, rf'^.*\b{p}\b.*$' MULTILINE|IGNORECASE, re.search(rf'\b{p}\b'))` per pattern.
+/// `(type, re.search(rf'\b{p}\b', IGNORECASE), re.search(rf'\b{p}\b'))` per pattern.
 static SECTION_REGEXES: LazyLock<Vec<(&str, Regex, Regex)>> = LazyLock::new(|| {
-    let nwl = format!("(?-i:[^{W}\\n])");
     SECTION_PATTERNS
         .iter()
         .flat_map(|(kind, patterns)| patterns.iter().map(move |p| (*kind, *p)))
         .map(|(kind, p)| {
-            let line = rx(&format!(r"(?mi)^.*(?:^|{nwl}){p}(?:{nwl}|$).*$"));
+            let any_case = rx(&format!(r"(?i)(?:\A|<NW>)(?P<m>{p})(?:<NW>|\z)"));
             let word = rx(&format!(r"(?:\A|<NW>){p}(?:<NW>|\z)"));
-            (kind, line, word)
+            (kind, any_case, word)
         })
         .collect()
 });
 
+lazy_rx!(
+    HEADING_NUMBER,
+    r"\A[^\w(]*(?P<number>(?:\d+(?:\.\d+)*[.)]?|[IVX]+[.)]|[A-Z][.)]|\(\d+\))\s+[^\w]*)?"
+);
 lazy_rx!(HEADING_ARABIC, r"^(\d+(?:\.\d+)*)\.\s+(.+)$");
 lazy_rx!(HEADING_ROMAN, r"^([IVX]+)\.\s+(.+)$");
 lazy_rx!(HEADING_LETTER, r"^([A-Z])\.\s+(.+)$");
@@ -294,7 +299,73 @@ fn is_line_break(c: char) -> bool {
     )
 }
 
-/// Port of `services.section_splitter.SectionSplitter`.
+/// Spaces and Markdown emphasis around a heading.
+fn decoration(c: char) -> bool {
+    py_space(c) || matches!(c, '*' | '_')
+}
+
+/// A line that can be a section heading.
+///
+/// PDF text keeps the line breaks of the page, so "We present a method that uses" is a
+/// short line too. Python takes every short line with the section word, which cuts the
+/// abstract at such a line.
+// shortcut: a table cell that reads "Method" still counts; use font sizes when the parser has them.
+struct Heading<'l> {
+    title: &'l str,
+    /// Byte offset of `title` in the line.
+    at: usize,
+    line_len: usize,
+    numbered: bool,
+}
+
+impl<'l> Heading<'l> {
+    fn parse(line: &'l str) -> Option<Self> {
+        let prefix = HEADING_NUMBER.captures(line)?;
+        let at = prefix.get(0)?.end();
+        let title = line[at..].trim_end_matches(decoration);
+        title.starts_with(char::is_uppercase).then_some(Self {
+            title,
+            at,
+            line_len: line.len(),
+            numbered: prefix.name("number").is_some(),
+        })
+    }
+
+    /// Offset in the line where the section text starts, if this is a heading for `word`.
+    fn text_start(&self, word: &Regex) -> Option<usize> {
+        let name = py_search(word, self.title)?;
+        let (before, after) = (&self.title[..name.start()], &self.title[name.end()..]);
+        // "Abstract: We ...", "Abstract We ...": the text starts on the heading line.
+        let is_abstract = name.as_str().eq_ignore_ascii_case("abstract");
+        let rest = after.trim_start_matches(decoration);
+        let mark = rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, ':' | '—') || is_abstract && matches!(c, '.' | '-' | '–'));
+        let spaced =
+            is_abstract && after.starts_with(py_space) && rest.starts_with(char::is_uppercase);
+        if before.is_empty() && (mark.is_some() || spaced) {
+            let text = rest[mark.map_or(0, char::len_utf8)..].trim_start_matches(decoration);
+            return Some(self.at + self.title.len() - text.len());
+        }
+        // "Results", "Results and discussion", "4. Simulation results".
+        let after = if after == "." { "" } else { after };
+        let words = |s: &'l str| s.split(py_space).filter(|w| !w.is_empty());
+        let joins = |w: Option<&str>| w.is_some_and(|w| w == "&" || w.eq_ignore_ascii_case("and"));
+        let plain = |s: &str| !s.contains(['.', ',', ':', ';', '?', '!', '"', '“']);
+        // Without a number, "Satellite Observation" is more often a table cell.
+        let named = (before.is_empty() || joins(words(before).next_back()))
+            && (after.is_empty() || joins(words(after).next()));
+        (words(before).count() <= 2
+            && words(after).count() <= 5
+            && plain(before)
+            && plain(after)
+            && (self.numbered || named))
+            .then_some(self.line_len)
+    }
+}
+
+/// Port of `services.section_splitter.SectionSplitter`, except the rule for headings.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SectionSplitter;
 
@@ -305,30 +376,32 @@ impl SectionSplitter {
             return sections;
         }
         let sections = self.detect_sections_by_headings(full_text);
-        if sections.0.len() > 1 {
+        // A page header or a numbered reference is not a heading. Their "sections" repeat a
+        // name and overwrite each other, so most of the paper is missing.
+        let kept: usize = sections.0.iter().map(|(_, text)| text.len()).sum();
+        if sections.0.len() > 1 && kept > full_text.len() / 3 {
             return sections;
         }
         Sections(vec![("full_text".into(), full_text.into())])
     }
 
     fn detect_sections_by_patterns(&self, text: &str) -> Sections {
-        let mut positions: Vec<(&str, usize)> = Vec::new();
-        for (kind, line_re, _) in SECTION_REGEXES.iter() {
-            for m in line_re.find_iter(text) {
-                if clen(strip(m.as_str())) > 100 {
-                    continue;
-                }
-                positions.push((kind, m.start()));
+        // (type, start of the heading line, start of the section text), in text order.
+        let mut positions: Vec<(&str, usize, usize)> = Vec::new();
+        let mut at = 0;
+        for line in text.split('\n') {
+            if let Some(heading) = Heading::parse(line) {
+                positions.extend(SECTION_REGEXES.iter().filter_map(|(kind, any_case, _)| {
+                    Some((*kind, at, at + heading.text_start(any_case)?))
+                }));
             }
+            at += line.len() + 1;
         }
-        positions.sort_by_key(|p| p.1); // stable, like list.sort
         let mut sections = Sections::default();
-        for (i, (kind, start)) in positions.iter().enumerate() {
+        for (i, (kind, _, start)) in positions.iter().enumerate() {
             let end = positions.get(i + 1).map_or(text.len(), |p| p.1);
-            let mut body = strip(&text[*start..end]);
-            if let Some((_, rest)) = body.split_once('\n') {
-                body = strip(rest);
-            }
+            // One line can match several types; the last one gets the text.
+            let body = strip(text.get(*start..end).unwrap_or(""));
             let merged = match sections.get(kind) {
                 Some(prev) => format!("{prev}\n\n{body}"),
                 None => body.to_owned(),
@@ -547,7 +620,12 @@ impl SectionSplitter {
             }
             return self.trim_reference_tail(full);
         }
-        self.trim_reference_tail(&parts.join("\n\n"))
+        let body = parts.join("\n\n");
+        // The references already have their own section, so a numbered list here is text.
+        if sections.get("references").is_some_and(|t| !t.is_empty()) {
+            return body;
+        }
+        self.trim_reference_tail(&body)
     }
 
     fn compose_reference_source_text(&self, sections: &Sections) -> String {
@@ -870,8 +948,17 @@ pub fn build_document_context_from_text(
     pdf_signature: Option<Value>,
     parser_version: &str,
 ) -> Value {
-    let splitter = SectionSplitter;
-    let sections = splitter.split(full_text);
+    let sections = SectionSplitter.split(full_text);
+    build_document_context(&sections, full_text, pdf_signature, parser_version)
+}
+
+/// Everything after the split; the recorded Python values check it on their own sections.
+pub fn build_document_context(
+    sections: &Sections,
+    full_text: &str,
+    pdf_signature: Option<Value>,
+    parser_version: &str,
+) -> Value {
     let signature = pdf_signature
         .filter(truthy)
         .unwrap_or_else(|| json!({"pdf_mtime_ns": 0, "pdf_size": 0}));
@@ -881,8 +968,8 @@ pub fn build_document_context_from_text(
         "parser_version": parser_version,
         "context_builder_version": CONTEXT_BUILDER_VERSION,
         "sections": sections.to_json(),
-        "phase_inputs": build_phase_inputs(&splitter, &sections, full_text),
-        "quantitative_candidates": extract_quantitative_candidates(&sections),
+        "phase_inputs": build_phase_inputs(&SectionSplitter, sections, full_text),
+        "quantitative_candidates": extract_quantitative_candidates(sections),
         "full_text": full_text,
     })
 }

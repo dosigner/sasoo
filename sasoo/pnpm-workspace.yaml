@@ -1,6 +1,7 @@
 # override는 이 파일에만 적는다. pnpm 11은 package.json의 pnpm 필드를 읽지 않고, pnpm 10은 그 필드가 있으면 이 목록을 무시한다.
 overrides:
-  '@xmldom/xmldom@<=0.8.14': '0.9.12'
+  # plist 3.1.0(electron-builder)은 xmldom 0.9에서 Info.plist를 읽지 못해 macOS 묶기가 실패한다. 0.8 안에서만 올려라.
+  '@xmldom/xmldom@<=0.8.14': '0.8.15'
   'brace-expansion@<1.1.21': '5.1.6'
   'brace-expansion@>=2.0.0 <2.1.7': '2.1.8'
   'brace-expansion@>=4.0.0 <5.0.12': '5.0.12'
