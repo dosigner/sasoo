@@ -22,6 +22,8 @@ pub mod papers;
 pub mod pdf_candidate;
 #[cfg(feature = "pdf-xberg-native")]
 mod report;
+#[cfg(feature = "pdf-xberg-native")]
+mod research_map;
 pub mod settings;
 #[cfg(feature = "pdf-xberg-native")]
 pub(crate) mod visuals;
@@ -156,6 +158,7 @@ pub fn declared_routes() -> &'static BTreeMap<String, Vec<String>> {
             ),
             ("/api/analysis/{paper_id}/reconcile", vec!["POST".into()]),
             ("/api/pdf-operations/{operation_id}", vec!["GET".into()]),
+            ("/api/research-map", vec!["GET".into()]),
             (
                 "/api/papers/{paper_id}/extraction",
                 vec!["GET".into(), "POST".into()],
@@ -369,6 +372,9 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             return response;
         }
         if let Some(response) = cost::dispatch(reader, &path, &mut req).await {
+            return response;
+        }
+        if let Some(response) = research_map::dispatch(reader, &path, &mut req).await {
             return response;
         }
         if let Some(response) = visuals::dispatch(reader, &path, &mut req).await {

@@ -4,8 +4,8 @@ import { Link, useNavigate } from 'react-router';
 import { getPapers, getCostSummary, type Paper } from '@/lib/api';
 import { S } from '@/lib/strings';
 import UploadPanel from '@/components/home/UploadPanel';
+import ResearchMap from '@/components/home/ResearchMap';
 import RecentPaperRow, { formatPaperDate } from '@/components/home/RecentPaperRow';
-import ArcCards from '@/components/amicro/ArcCards';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
 
@@ -31,7 +31,6 @@ export default function Home() {
   const [recentPapers, setRecentPapers] = useState<Paper[]>([]);
   const [papersTotal, setPapersTotal] = useState<number | null>(null);
   const [cost, setCost] = useState<CostTileData | null>(null);
-  const [libraryHovered, setLibraryHovered] = useState(false);
   const [papersLoading, setPapersLoading] = useState(true);
   const [papersError, setPapersError] = useState(false);
   const [papersAttempt, setPapersAttempt] = useState(0);
@@ -129,7 +128,7 @@ export default function Home() {
                   to="/library"
                   className="text-[13px] font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
-                  {S.home.viewAll}
+                  {S.home.viewAll(papersTotal ?? recentPapers.length)}
                 </Link>
               )}
             </div>
@@ -182,35 +181,10 @@ export default function Home() {
                 </Link>
               </section>
             )}
-
-            {papersTotal !== null && (
-              <section
-                className="card"
-                onMouseEnter={() => setLibraryHovered(true)}
-                onMouseLeave={() => setLibraryHovered(false)}
-              >
-                <div className="text-2xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
-                  {S.home.libraryTitle}
-                </div>
-                <div className="mt-2 flex items-end justify-between gap-2">
-                  <div className="text-[1.7rem] font-semibold leading-none tracking-apple-body text-fg tabular-nums">
-                    {papersTotal}
-                    <span className="ml-1 text-base font-normal text-fg-muted">
-                      {S.home.libraryUnit}
-                    </span>
-                  </div>
-                  <ArcCards hovered={libraryHovered} className="mr-2" />
-                </div>
-                <Link
-                  to="/library"
-                  className="mt-3 inline-flex text-sm text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-                >
-                  {S.home.libraryOpen}
-                </Link>
-              </section>
-            )}
           </div>
         </div>
+
+        <ResearchMap />
       </div>
     </div>
   );

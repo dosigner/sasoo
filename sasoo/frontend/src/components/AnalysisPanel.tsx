@@ -956,6 +956,8 @@ export default function AnalysisPanel({
   const recipeSummary = buildPhaseSummary('recipe', results, recipe, figureList, tableList, visualizations);
   const deepDiveSummary = buildPhaseSummary('deep_dive', results, recipe, figureList, tableList, visualizations);
   const recipeReady = getPhaseStatus('recipe') === 'completed' && Boolean(paperId);
+  // 분석하면 레시피가 생길 논문이다. 실행 환경이 막힌 것처럼 말하지 않는다.
+  const awaitingRecipe = !recipe && !recipeReady && !isReview && status?.interactive_supported !== false;
   const workbenchStatus = buildWorkbenchStatusSummary({
     status,
     artifactStatus,
@@ -1522,7 +1524,7 @@ export default function AnalysisPanel({
                 <AppIcon name="experiment" className="h-4 w-4 text-accent" />
                 <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
               </div>
-              {status?.runtime_state !== undefined && !status.local_experiment_plan ? (
+              {status?.runtime_state !== undefined && !status.local_experiment_plan && !awaitingRecipe ? (
                 <p className="text-sm text-fg-muted">현재 실행 환경에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
               ) : recipeReady && paperId ? (
                 <ExperimentPlanTab key={paperId} paperId={paperId} recipeAvailable={recipeReady} localRecipe={status?.local_experiment_plan} />
