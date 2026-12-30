@@ -655,12 +655,14 @@ describe('AnalysisPanel summary reading', () => {
     expect(container.textContent).toContain('PDF 표 자동 추출을 지원하지 않아요');
   });
 
-  // The server reports every stage without a saved result as "missing", also before and during a run.
+  // The server reports every stage without a saved result as "missing", whatever the state of the run.
   it.each([
-    ['pending', 'pending', false],
-    ['running', 'running', false],
-    ['failed', 'error', true],
-  ])('treats a missing stage as a failure only after the run ended: %s', async (runtime_state, overall_status, failed) => {
+    ['pending', 'pending', 'pending', '분석 전'],
+    ['running', 'running', 'pending', '분석 중'],
+    ['cancelled', 'cancelled', 'cancelled', '취소됨'],
+    [undefined, 'cancelled', 'cancelled', '취소됨'], // the Python server sends no runtime_state
+    ['failed', 'error', 'missing', '분석 실패'],
+  ])('shows a missing stage by the state of the run: %s, %s', async (runtime_state, overall_status, shown, title) => {
     const stages = ['screening', 'citation', 'visual', 'recipe', 'deep_dive', 'synthesis', 'visualization', 'review_map'];
     const response = {
       ...status, runtime_state, overall_status, progress_pct: 0,
@@ -674,9 +676,12 @@ describe('AnalysisPanel summary reading', () => {
     const container = await render(data, { status: await getAnalysisStatus('1') });
 
     const segments = [...container.querySelectorAll<HTMLElement>('[data-stepper-segment]')];
-    expect(segments.map((segment) => segment.dataset.segStatus)).toEqual(stages.map(() => (failed ? 'missing' : 'pending')));
-    expect(container.querySelector('[data-status-failure]') !== null).toBe(failed);
-    expect(container.textContent?.includes('산출물 없음')).toBe(failed);
+    expect(segments.map((segment) => segment.dataset.segStatus)).toEqual(stages.map(() => shown));
+    expect(container.querySelector('[data-status-failure]') !== null).toBe(shown === 'missing');
+    expect(container.textContent?.includes('산출물 없음')).toBe(shown === 'missing');
+    expect(container.querySelector('.analysis-status-bar h3')?.textContent).toBe(title);
+    expect(phase(container, 'citation').textContent).toContain(shown === 'cancelled' ? '취소됨' : '대기');
+    expect(container.querySelector('[data-stepper-highlights]')?.textContent?.includes('screening: 취소됨') ?? false).toBe(shown === 'cancelled');
   });
 
   it('surfaces deliverable failures in inline alert and explains disabled reading tools in plain Korean', async () => {

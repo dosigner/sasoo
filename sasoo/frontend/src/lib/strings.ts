@@ -628,6 +628,7 @@ export const S = {
   // ── Status badges ──
   status: {
     skipped: '건너뜀',
+    cancelled: '취소됨',
     analyzed: '분석 완료',
     analyzing: '분석 중',
     pending: '대기',

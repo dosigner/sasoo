@@ -45,6 +45,7 @@ const STATUS_LABELS: Record<StepSegmentStatus, string> = {
   completed: '완료',
   partial: '부분 완료',
   skipped: S.status.skipped,
+  cancelled: S.status.cancelled,
   error: '실패',
   missing: '산출물 없음',
   unsupported: '미지원',

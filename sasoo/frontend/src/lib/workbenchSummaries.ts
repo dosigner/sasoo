@@ -852,6 +852,7 @@ export function buildWorkbenchStatusSummary(params: {
   visualizations: VisualizationPlan | null;
   terminalState?: 'cancelled' | null;
 }): WorkbenchStatusSummary {
+  if (params.status?.overall_status === 'cancelled') params = { ...params, terminalState: 'cancelled' };
   const core = buildWorkbenchStatusSummaryCore(params);
   const runtime = runtimeStatusCopy(params.status);
   if (runtime) {

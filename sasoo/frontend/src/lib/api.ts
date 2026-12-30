@@ -116,7 +116,7 @@ export type UploadResponse = Paper;
 
 // Analysis types
 export type AnalysisPhase = 'screening' | 'citation' | 'visual' | 'recipe' | 'deep_dive';
-export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped' | 'partial';
+export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped' | 'partial' | 'cancelled';
 export type VisualState = 'ready' | 'running' | 'error' | 'partial';
 export interface PhaseInfo {
   phase: AnalysisPhase;
@@ -135,8 +135,8 @@ export interface PhaseInfo {
 export interface StageCompletion {
   stage: AnalysisPhase | 'synthesis' | 'visualization' | 'review_map';
   label: string;
-  /** 'pending' is set by markUnreachedStages. The server sends 'missing' instead. */
-  status: 'pending' | 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
+  /** markUnreachedStages sets 'pending' and 'cancelled'. The server sends 'missing' instead. */
+  status: 'pending' | 'cancelled' | 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
   reason: string;
   required: string[];
   result_id: number | null;
