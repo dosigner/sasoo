@@ -1,7 +1,7 @@
 // Adapted from Amicro (MIT) — https://github.com/Subhan-code/Amicro--Micro-transitions-
 // CardCoverFlow를 sasoo 토큰·제어형 activeIndex로 재작성.
 import { motion, useReducedMotion } from 'motion/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import { coverFlowTransform } from '@/lib/coverflow';
 
 export interface CoverFlowItem {
@@ -38,7 +38,7 @@ export default function CoverFlow({ items, activeIndex, onActiveChange, onOpen }
               className="absolute aspect-4/3 w-[180px] cursor-pointer"
               initial={false}
               animate={{ x: t.x * 2.2, rotateY: t.rotateY, z: t.z, scale: t.scale, opacity: t.opacity }}
-              transition={reduceMotion ? { duration: 0 } : { duration: 0.18, ease: [0.77, 0, 0.175, 1] }}
+              transition={reduceMotion ? { duration: 0 } : { duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
               style={{ zIndex: 100 - Math.abs(i - activeIndex) }}
               onClick={() => (isActive ? onOpen?.(i) : onActiveChange(i))}
             >
@@ -50,8 +50,8 @@ export default function CoverFlow({ items, activeIndex, onActiveChange, onOpen }
               />
               <motion.div
                 className="absolute -bottom-6 left-[-30px] right-[-30px] overflow-hidden text-ellipsis whitespace-nowrap text-center text-2xs font-medium text-fg-muted"
-                animate={{ opacity: isActive ? 1 : 0, y: isActive ? 0 : -5 }}
-                transition={reduceMotion ? { duration: 0 } : undefined}
+                animate={{ opacity: isActive ? 1 : 0, y: isActive ? 0 : -4 }}
+                transition={reduceMotion ? { duration: 0 } : { duration: 0.15, ease: [0.23, 1, 0.32, 1] }}
               >
                 {item.title}
               </motion.div>
@@ -65,9 +65,9 @@ export default function CoverFlow({ items, activeIndex, onActiveChange, onOpen }
           type="button"
           onClick={toPrev}
           disabled={activeIndex === 0}
-          className="rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg disabled:opacity-40"
+          className="rounded-full p-1 text-fg-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg disabled:opacity-40 motion-reduce:transition-none"
         >
-          <ChevronLeft className="h-3.5 w-3.5" />
+          <AppIcon name="chevron-left" className="h-3.5 w-3.5" />
         </button>
         <div className="flex items-center justify-center gap-1">
           {items.map((_, i) => (
@@ -76,7 +76,7 @@ export default function CoverFlow({ items, activeIndex, onActiveChange, onOpen }
               type="button"
               onClick={() => onActiveChange(i)}
               aria-label={`${i + 1}`}
-              className={`h-1 cursor-pointer rounded-full transition-all duration-300 ${
+              className={`h-1 cursor-pointer rounded-full transition-[width,background-color] duration-150 ease-out motion-reduce:transition-none ${
                 activeIndex === i ? 'w-4 bg-accent' : 'w-1 bg-fg-muted/40 hover:bg-fg-muted/70'
               }`}
             />
@@ -86,9 +86,9 @@ export default function CoverFlow({ items, activeIndex, onActiveChange, onOpen }
           type="button"
           onClick={toNext}
           disabled={activeIndex === items.length - 1}
-          className="rounded-full p-1 text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg disabled:opacity-40"
+          className="rounded-full p-1 text-fg-muted transition-colors duration-150 hover:bg-surface-hover hover:text-fg disabled:opacity-40 motion-reduce:transition-none"
         >
-          <ChevronRight className="h-3.5 w-3.5" />
+          <AppIcon name="chevron-right" className="h-3.5 w-3.5" />
         </button>
       </div>
     </div>

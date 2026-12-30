@@ -2,6 +2,7 @@ import type {
   Figure,
   Paper,
   Recipe,
+  RecipeEvidence,
   ReviewMap,
   ReviewMapPart,
   SynthesisResult,
@@ -9,7 +10,11 @@ import type {
 } from '@/lib/api';
 import type { DiscussionItem } from '@/hooks/useDiscussion';
 import {
+  attachEvidence,
+  evidenceBadge,
+  evidenceTarget,
   parseRecipeParameters,
+  resolveDisplayStatus,
   type RecipeParameterRow,
 } from '@/lib/evidence';
 import type {
@@ -157,15 +162,26 @@ export function formatReproductionRowsText(
   return [header, divider, ...body].join('\n');
 }
 
-export function formatRecipeParametersMarkdown(parameters: readonly RecipeParameterRow[]): string {
+export function formatRecipeParametersMarkdown(
+  parameters: readonly RecipeParameterRow[],
+  evidence?: RecipeEvidence | null,
+): string {
   if (parameters.length === 0) return '';
+  const anchored = attachEvidence([...parameters], evidence ?? null);
   const lines = [
-    '| # | Parameter | Value | Notes |',
-    '| --- | --- | --- | --- |',
-    ...parameters.map(
-      (row) =>
-        `| ${row.index + 1} | ${escapeCell(row.name || '-')} | ${escapeCell(formatMetricValue(row) || '-')} | ${escapeCell(row.notes || '')} |`,
-    ),
+    `| ${S.analysis.md.paramNum} | ${S.analysis.md.paramName} | ${S.analysis.md.paramValue} | ${S.analysis.md.paramNotes} | ${S.recipe.evidence.column} |`,
+    '| --- | --- | --- | --- | --- |',
+    ...anchored.map(({ row, anchor }) => {
+      const status = resolveDisplayStatus(anchor);
+      const label = evidenceBadge(status).label;
+      const target = evidenceTarget(anchor);
+      const evidenceText = target
+        ? target.kind === 'candidate'
+          ? `${label} (후보 p.${target.page})`
+          : `${label} (p.${target.page})`
+        : label;
+      return `| ${row.index + 1} | ${escapeCell(row.name || '-')} | ${escapeCell(formatMetricValue(row) || '-')} | ${escapeCell(row.notes || '')} | ${escapeCell(evidenceText)} |`;
+    }),
   ];
   return lines.join('\n');
 }
@@ -190,7 +206,7 @@ export function formatRecipeText(recipe: Recipe): string {
     sections.push(`### ${S.recipe.materials}\n${materials.map((m) => `- ${m}`).join('\n')}`);
   }
   if (parameters.length > 0) {
-    sections.push(`### ${S.recipe.parameters}\n${formatRecipeParametersMarkdown(parameters)}`);
+    sections.push(`### ${S.recipe.parameters}\n${formatRecipeParametersMarkdown(parameters, recipe.evidence ?? null)}`);
   }
   if (steps.length > 0) {
     sections.push(

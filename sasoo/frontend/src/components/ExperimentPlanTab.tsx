@@ -1,13 +1,5 @@
 import { useState, useCallback, useEffect } from 'react';
-import {
-  FlaskConical,
-  Loader2,
-  AlertCircle,
-  CheckCircle2,
-  AlertTriangle,
-  Clock,
-  MessageSquare,
-} from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import {
   getExperimentPlan,
   generateExperimentPlan,
@@ -152,7 +144,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
   if (!recipeAvailable) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-        <FlaskConical className="w-10 h-10 text-fg-muted mb-3" />
+        <AppIcon name="experiment" className="mb-3 h-6 w-6 text-fg-muted" />
         <h3 className="text-sm font-semibold text-fg-secondary mb-1">
           분석을 끝내면 실험 계획서를 만들 수 있어요
         </h3>
@@ -167,7 +159,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-5 h-5 text-accent animate-spin" />
+        <AppIcon name="spinner" className="h-5 w-5 animate-spin text-accent motion-reduce:animate-none" />
         <span className="ml-2 text-sm text-fg-muted">불러오고 있어요...</span>
       </div>
     );
@@ -177,7 +169,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
   if (!plan) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center px-6">
-        <FlaskConical className="w-10 h-10 text-accent mb-3" />
+        <AppIcon name="experiment" className="mb-3 h-6 w-6 text-accent" />
         <h3 className="text-sm font-semibold text-fg mb-1">
           실험 재현 가이드 생성
         </h3>
@@ -186,7 +178,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
         </p>
         {error && (
           <div className="flex items-center gap-1.5 text-xs text-danger mb-3">
-            <AlertCircle className="w-3.5 h-3.5" />
+            <AppIcon name="error" className="h-3.5 w-3.5" />
             {error}
           </div>
         )}
@@ -197,12 +189,12 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
         >
           {generating ? (
             <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+              <AppIcon name="spinner" className="mr-1.5 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
               만들고 있어요...
             </>
           ) : (
             <>
-              <FlaskConical className="w-3.5 h-3.5 mr-1.5" />
+              <AppIcon name="experiment" className="mr-1.5 h-3.5 w-3.5" />
               실험 계획서 생성
             </>
           )}
@@ -231,7 +223,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
             }}
             className="btn-primary flex-1 py-2 text-sm"
           >
-            <FlaskConical className="w-3.5 h-3.5 mr-1.5" />
+            <AppIcon name="experiment" className="mr-1.5 h-3.5 w-3.5" />
             {S.experimentPlan.regenerateConfirm}
           </button>
           <button
@@ -266,7 +258,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
       <div className="flex flex-wrap gap-2">
         {content.estimated_total_time && (
           <span className="badge text-2xs bg-accent/10 text-accent">
-            <Clock className="w-3 h-3 mr-1" />
+            <AppIcon name="clock" className="mr-1 h-3.5 w-3.5" />
             {content.estimated_total_time}
           </span>
         )}
@@ -293,7 +285,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-xs font-semibold text-warning-fg flex items-center gap-1.5">
-              <AlertTriangle className="w-3.5 h-3.5" />
+              <AppIcon name="warning" className="h-3.5 w-3.5" />
               주의사항 ({content.warnings.length})
             </h4>
             <CopyButton
@@ -339,7 +331,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
           <div className="space-y-1">
             {content.equipment_checklist.map((eq, i) => (
               <div key={i} className="flex items-center gap-2 text-xs">
-                <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${eq.essential ? 'text-accent' : 'text-fg-muted'}`} />
+                <AppIcon name="success-circle" className={`h-3.5 w-3.5 shrink-0 ${eq.essential ? 'text-accent' : 'text-fg-muted'}`} />
                 <span className="text-fg">{eq.name}</span>
                 {eq.specification && (
                   <span className="text-fg-muted">— {eq.specification}</span>
@@ -422,7 +414,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
                     <span className="text-xs font-medium text-fg">{step.title}</span>
                     {step.duration && (
                       <span className="badge text-2xs bg-surface text-fg-muted">
-                        <Clock className="w-2.5 h-2.5 mr-0.5" />
+                        <AppIcon name="clock" className="mr-1 h-3.5 w-3.5" />
                         {step.duration}
                       </span>
                     )}
@@ -451,7 +443,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
         <div className="bg-surface/50 border border-border rounded-xl p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
             <h4 className="text-xs font-semibold text-accent flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5" />
+              <AppIcon name="chat" className="h-3.5 w-3.5" />
               사수의 한마디
             </h4>
             <CopyButton
@@ -479,7 +471,7 @@ export default function ExperimentPlanTab({ paperId, recipeAvailable, localRecip
         >
           {generating ? (
             <>
-              <Loader2 className="w-3 h-3 animate-spin mr-1" />
+              <AppIcon name="spinner" className="mr-1 h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
               다시 만들고 있어요...
             </>
           ) : (

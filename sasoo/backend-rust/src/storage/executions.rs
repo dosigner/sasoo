@@ -285,7 +285,7 @@ pub async fn reconcile_execution(
             })
         {
             return Err(SasooError::Conflict(
-                "이전 분석 워커 프로세스가 아직 종료되지 않았습니다.".into(),
+                "이전 분석 워커 프로세스가 아직 종료되지 않았어요.".into(),
             ));
         }
         let settled_permits = tx
@@ -326,7 +326,7 @@ pub async fn reconcile_execution(
         tx.execute(
             "UPDATE analysis_runs
              SET status=?1, pid=NULL,
-                 error_message=COALESCE(error_message,'사용자가 미확인 실행을 정산하고 잠금을 해제했습니다.'),
+                 error_message=COALESCE(error_message,'사용자가 미확인 실행을 정산하고 잠금을 해제했어요.'),
                  updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE paper_id=?2",
             params![run_status, paper.0],

@@ -1,0 +1,239 @@
+/* ==========================================================================
+ * PDF Viewer Design — Axis 15:B
+ * Option B: Slim top toolbar + safe-margin bottom capsule + opt-in dark glare
+ * mitigation + smart SelectionExplainPopover.
+ *
+ * Strict boundaries:
+ * - Does NOT touch index.css or liquid-glass.css (Axis 04 excluded).
+ * - Layer-1 PDF reading surface stays 100% opaque (NO blur behind PDF text).
+ * - Dark-mode dimming is opt-in (OFF by default) and never dims toolbar/popover.
+ * ========================================================================== */
+
+.pdf-viewer-shell {
+  container-type: inline-size;
+  background-color: rgb(var(--surface-hover));
+}
+
+.dark .pdf-viewer-shell {
+  background-color: rgb(var(--bg));
+}
+
+.pdf-viewer-stage {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  background-color: rgb(var(--surface-hover));
+}
+
+.dark .pdf-viewer-stage {
+  background-color: rgb(var(--bg));
+}
+
+/* Host-level fallback ONLY when Shadow DOM scoped viewport dimming is unavailable.
+ * In normal EmbedPDF open Shadow DOM runtime, data-pdf-dimming-scope="shadow"
+ * applies the filter strictly to #document-content .bg-bg-app so the top toolbar,
+ * sidebars, bottom capsule, and SelectionExplainPopover remain untouched. */
+.dark .pdf-viewer-stage[data-pdf-dimming='on'][data-pdf-dimming-scope='host'] {
+  filter: brightness(0.86) contrast(1.04);
+}
+
+/* ── Safe-margin bottom dock (sits strictly below the PDF scroll stage) ── */
+.pdf-viewer-capsule-dock {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 8px 12px;
+  border-top: 1px solid rgb(var(--border) / 0.72);
+  background-color: rgb(var(--surface-hover));
+}
+
+.dark .pdf-viewer-capsule-dock {
+  background-color: rgb(var(--bg));
+}
+
+.pdf-viewer-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgb(var(--border));
+  background-color: rgb(var(--surface));
+  color: rgb(var(--fg));
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.07);
+}
+
+.dark .pdf-viewer-capsule {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.36);
+}
+
+.pdf-capsule-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pdf-capsule-divider {
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  flex-shrink: 0;
+  background-color: rgb(var(--border));
+}
+
+.pdf-capsule-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: rgb(var(--fg-secondary));
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.pdf-capsule-btn:hover:not(:disabled) {
+  background-color: rgb(var(--surface-hover));
+  color: rgb(var(--fg));
+}
+
+.pdf-capsule-btn:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 1px;
+}
+
+.pdf-capsule-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.pdf-capsule-btn--toggle {
+  padding: 0 9px;
+}
+
+.pdf-capsule-btn--active {
+  background-color: rgb(var(--accent));
+  border-color: transparent;
+  color: rgb(var(--accent-fg));
+}
+
+.dark .pdf-capsule-btn--active {
+  color: rgb(24 24 27);
+}
+
+.pdf-capsule-btn--active:hover:not(:disabled) {
+  background-color: rgb(var(--accent-hover));
+  color: rgb(var(--accent-fg));
+}
+
+.dark .pdf-capsule-btn--active:hover:not(:disabled) {
+  color: rgb(24 24 27);
+}
+
+.pdf-capsule-page-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+}
+
+.pdf-capsule-page-input {
+  width: 2.35rem;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgb(var(--border) / 0.85);
+  background-color: rgb(var(--bg));
+  color: rgb(var(--fg));
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.pdf-capsule-page-input:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 1px;
+  border-color: rgb(var(--accent));
+}
+
+.pdf-capsule-page-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pdf-capsule-page-total {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fg-muted));
+  white-space: nowrap;
+}
+
+.pdf-capsule-zoom-readout {
+  min-width: 2.75rem;
+  text-align: center;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fg-secondary));
+  white-space: nowrap;
+}
+
+/* Narrow split-pane adaptation (e.g. 1024x680 1:2 split ~300-380px PDF width) */
+@container (max-width: 410px) {
+  .pdf-capsule-label {
+    display: none;
+  }
+
+  .pdf-capsule-btn--toggle {
+    padding: 0 6px;
+  }
+}
+
+@container (max-width: 310px) {
+  .pdf-capsule-zoom-readout {
+    display: none;
+  }
+}
+
+/* ── Smart SelectionExplainPopover (keeps .liquid-glass-pill untouched) ── */
+.pdf-selection-popover {
+  max-width: calc(100% - 24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdf-capsule-btn,
+  .pdf-selection-popover {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .pdf-viewer-capsule {
+    background-color: rgb(var(--surface));
+    border-color: rgb(var(--border));
+  }
+}

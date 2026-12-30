@@ -397,4 +397,35 @@ describe('Library individual filter dismissal', () => {
       expect(filterText).not.toContain(enLabel);
     }
   });
+
+  it('aligns toolbar controls to h-10, wraps library table in scroll-fade container, and uses warning dot for partial status', async () => {
+    apiMocks.getPapers.mockResolvedValue({
+      papers: [makePaper(1, { status: 'partial', year: 2025 })],
+      total: 1,
+      completed_count: 0,
+      page: 1,
+      page_size: 20,
+    });
+    const host = await renderLibrary();
+
+    const searchInput = host.querySelector<HTMLInputElement>('input[aria-label="논문 검색"]')!;
+    const filterToggle = host.querySelector<HTMLButtonElement>('button[aria-label="필터 열기/닫기"]')!;
+    const sortTrigger = host.querySelector<HTMLButtonElement>('button[aria-label="정렬 기준"]')!;
+    expect(searchInput.className).toContain('h-10');
+    expect(filterToggle.className).toContain('h-10');
+    expect(sortTrigger.className).toContain('h-10');
+
+    expect(host.querySelector('.editorial-library-header')).not.toBeNull();
+    expect(host.querySelector('[data-table-scroll="library"]')).not.toBeNull();
+
+    const partialRow = host.querySelector('tbody tr')!;
+    const statusDot = partialRow.querySelector('td:nth-child(2) span.rounded-full')!;
+    expect(statusDot.className).toContain('bg-warning');
+    expect(statusDot.className).not.toContain('bg-accent');
+
+    const yearCell = partialRow.querySelector('td:nth-child(5)')!;
+    const dateCell = partialRow.querySelector('td:nth-child(6)')!;
+    expect(yearCell.className).toContain('tabular-nums');
+    expect(dateCell.className).toContain('tabular-nums');
+  });
 });

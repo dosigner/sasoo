@@ -36,7 +36,7 @@ export default function SectionOutline({ outline, scopeRef }: SectionOutlineProp
   return (
     <nav
       aria-label="섹션 목차"
-      className="mb-3 rounded-lg border border-border bg-surface px-3 py-2"
+      className="mb-3 border-y border-border/50 py-2"
     >
       <ul className="space-y-0.5">
         {outline.map((item) => (

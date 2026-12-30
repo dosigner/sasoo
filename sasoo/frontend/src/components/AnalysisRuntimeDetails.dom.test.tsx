@@ -22,12 +22,14 @@ async function render(s: AnalysisStatus) {
   await act(async () => root?.render(<AnalysisRuntimeDetails status={s} results={results} />));
   return container;
 }
-it('shows unknown usage and labels saved prior results separately', async () => {
+it('shows localized unknown usage and labels saved prior results separately', async () => {
   const view = await render(status);
-  expect(view.querySelector('[aria-label="분석 사용량"]')?.textContent).toContain('비용: Unknown');
+  const usage = view.querySelector('[aria-label="분석 사용량"]');
+  expect(usage?.textContent).toContain('비용: 미확인');
+  expect(usage?.className).toContain('tabular-nums');
   expect(view.textContent).not.toContain('$0.0000');
   expect(view.textContent).toContain('이전 성공 결과 (1)');
-  expect(view.textContent).toContain('스크리닝: Previous');
+  expect(view.textContent).toContain('스크리닝: 이전 결과');
   expect(view.textContent).toContain('보존한 이전 요약');
 });
 it('keeps a confirmed zero distinct from unknown', async () => {
@@ -36,5 +38,5 @@ it('keeps a confirmed zero distinct from unknown', async () => {
 });
 it('does not trust zero totals while the execution needs reconciliation', async () => {
   const view = await render({ ...status, runtime_state: 'needs_reconciliation', usage_unknown: false, total_cost_usd: 0, total_tokens_in: 0, total_tokens_out: 0 });
-  expect(view.querySelector('[aria-label="분석 사용량"]')?.textContent).toContain('비용: Unknown');
+  expect(view.querySelector('[aria-label="분석 사용량"]')?.textContent).toContain('비용: 미확인');
 });

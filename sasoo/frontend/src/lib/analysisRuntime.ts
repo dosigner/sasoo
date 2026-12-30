@@ -30,7 +30,7 @@ export function runtimeStatusCopy(status: AnalysisStatus | null): {
   const state = status.runtime_state;
   if (state === 'needs_reconciliation') return {
     label: '상태 확인 필요', tone: 'danger',
-    description: '원격 요청의 결과를 확인해야 해요. 미확인 상태 정리를 눌러 예약 비용을 정산하고 잠금을 해제하면 다시 분석할 수 있어요.',
+    description: '중단된 분석의 응답을 확인하지 못했어요. 미확인 상태 정리를 눌러 예약 금액을 추정 비용에 반영하고 잠금을 해제하면 다시 분석할 수 있어요.',
   };
   if (state === 'recovery_pending') return {
     label: '복구 필요', tone: 'danger',
@@ -51,8 +51,8 @@ export function runtimeStatusCopy(status: AnalysisStatus | null): {
   }
   if (state === 'partial' || (state === 'completed' && status.overall_status !== 'completed')) return {
     label: '부분 완료', tone: 'accent', description: status.analysis_core_status === 'completed'
-      ? '핵심 분석은 완료됐어요. 미지원 단계가 있어 전체 분석은 부분 완료 상태예요.'
-      : '이번 실행의 결과가 일부만 준비됐어요. 단계별 산출물을 확인하세요.',
+      ? '핵심 분석은 완료됐어요. 지원하지 않는 단계가 있어 전체 분석은 부분 완료 상태예요.'
+      : '이번 실행의 결과가 일부만 준비됐어요. 단계별 결과를 확인해 주세요.',
   };
   if (state === 'completed') return { label: '분석 완료', tone: 'success', description: '요청한 분석 결과가 준비됐어요.' };
   if (state === 'pending') return { label: '분석 전', tone: 'accent', description: '분석을 시작하면 단계별 결과를 확인할 수 있어요.' };

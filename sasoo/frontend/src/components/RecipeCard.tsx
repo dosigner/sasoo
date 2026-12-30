@@ -1,10 +1,11 @@
 import { useState, useCallback } from 'react';
-import type { EvidenceAnchor, Recipe } from '@/lib/api';
+import type { EvidenceAnchor, EvidenceDisplayStatus, Recipe } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { downloadBlob } from '@/lib/download';
 import { AppIcon } from '@/components/icons';
 import CascadeIn from '@/components/amicro/CascadeIn';
 import { Badge, CopyButton, Tooltip } from '@/components/ui';
+import { TableScrollContainer } from '@/components/Markdown';
 import { formatRecipeParametersMarkdown, formatRecipeText } from '@/lib/copyFormatters';
 import {
   attachEvidence,
@@ -19,6 +20,7 @@ import {
 import { generateCsvFromRecipe } from '@/lib/recipeCsv';
 import { formatMetricValue } from '@/lib/synthesisBlocks';
 import { stripRecipeStepNumber } from '@/lib/recipeSteps';
+import '@/styles/tables-figures-audit.css';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -37,6 +39,25 @@ interface RecipeCardProps {
 function downloadCsv(content: string, filename: string) {
   const bom = '\uFEFF'; // UTF-8 BOM for Excel compatibility
   downloadBlob(filename, new Blob([bom + content], { type: 'text/csv;charset=utf-8;' }));
+}
+
+function statusTextClass(tone: ReturnType<typeof evidenceBadge>['tone']): string {
+  switch (tone) {
+    case 'success':
+      return 'text-success-fg';
+    case 'warning':
+      return 'text-warning-fg';
+    case 'danger':
+      return 'text-danger-fg';
+    case 'accent':
+      return 'text-accent';
+    default:
+      return 'text-fg-muted';
+  }
+}
+
+function isQuietUnverified(status: EvidenceDisplayStatus): boolean {
+  return status === 'UNVERIFIED_NOT_RUN' || status === 'UNVERIFIED_NO_QUOTE' || status === 'UNVERIFIED_NO_TEXT_LAYER';
 }
 
 // ---------------------------------------------------------------------------
@@ -127,12 +148,29 @@ export default function RecipeCard({
   // 배지는 백엔드 summary 원본이 아니라 화면에 실제 붙은 anchored 결과로 센다 —
   // fail-closed로 숨겨진 앵커가 있으면 백엔드 summary와 표 숫자가 어긋난다.
   const evidenceCounts = summarizeAnchoredEvidence(anchored);
+  const foundOtherPageCount = anchored.filter(
+    ({ anchor }) => resolveDisplayStatus(anchor) === 'UNVERIFIED_PAGE_MISMATCH',
+  ).length;
+  const notRunCount = anchored.filter(
+    ({ anchor }) => resolveDisplayStatus(anchor) === 'UNVERIFIED_NOT_RUN',
+  ).length;
+  const allNotRun = anchored.length > 0 && notRunCount === anchored.length;
+  const otherUnverifiedCount = Math.max(
+    0,
+    anchored.length - evidenceCounts.verified - foundOtherPageCount - notRunCount,
+  );
+  const allValuesCompactNumeric =
+    parameters.length > 0 &&
+    parameters.every((row) => {
+      const formatted = formatMetricValue(row);
+      return formatted.length > 0 && formatted.length <= 18 && /\d/.test(formatted);
+    });
 
   return (
     <div>
-      {/* Header — signature 3px accent bar on the left */}
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="flex items-center gap-2 border-l-[3px] border-accent pl-2.5 text-sm font-semibold text-fg">
+      {/* Header */}
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-fg">
           <AppIcon name="recipe" className="w-4 h-4 text-accent" />
           {title}
         </h3>
@@ -143,18 +181,19 @@ export default function RecipeCard({
             textLabel="복사"
           />
           <button
+            type="button"
             onClick={exportCsv}
-            className="btn-ghost text-2xs px-2 py-1"
+            className="btn-ghost text-xs px-2 py-1"
             title={S.recipe.exportCsv}
           >
             {exported ? (
               <>
-                <AppIcon name="success" className="w-3 h-3 text-success" />
+                <AppIcon name="success" className="w-3.5 h-3.5 text-success" />
                 {S.recipe.exported}
               </>
             ) : (
               <>
-                <AppIcon name="download" className="w-3 h-3" />
+                <AppIcon name="download" className="w-3.5 h-3.5" />
                 {S.recipe.exportCsv}
               </>
             )}
@@ -168,12 +207,14 @@ export default function RecipeCard({
         <div className="card p-3 mb-3 flex items-center gap-4">
           {confidence !== undefined && (
             <div className="text-xs text-fg-muted">
-              {S.recipe.confidence} <span className="text-fg font-mono">{(confidence * 100).toFixed(0)}%</span>
+              {S.recipe.confidence}{' '}
+              <span className="text-fg font-mono font-medium tabular-nums">{(confidence * 100).toFixed(0)}%</span>
             </div>
           )}
           {reproducibilityScore !== undefined && (
             <div className="text-xs text-fg-muted">
-              {S.recipe.reproducibility} <span className="text-fg font-mono">{(reproducibilityScore * 100).toFixed(0)}%</span>
+              {S.recipe.reproducibility}{' '}
+              <span className="text-fg font-mono font-medium tabular-nums">{(reproducibilityScore * 100).toFixed(0)}%</span>
             </div>
           )}
         </div>
@@ -209,7 +250,7 @@ export default function RecipeCard({
         <CascadeIn index={2}>
         <div className="card p-3 mb-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.materials}</h4>
+            <h4 className="text-xs font-medium text-fg-muted">{S.recipe.materials}</h4>
             <CopyButton text={materials.map((m) => `- ${m}`).join('\n')} label="재료 복사" size="xs" />
           </div>
           <ul className="space-y-1">
@@ -224,35 +265,103 @@ export default function RecipeCard({
         </CascadeIn>
       )}
 
-      {/* Parameters Table */}
-      {parameters.length > 0 && (
-        <CascadeIn index={3}>
+      {/* Parameters Table or No Parameters Warning (single CascadeIn index 3) */}
+      <CascadeIn index={3}>
+      {parameters.length > 0 ? (
         <div className="card p-0 overflow-hidden mb-3">
-          <div className="px-3 py-2 border-b border-border bg-surface/70 flex items-center justify-between gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">
+          <div className="px-3 py-2 border-b border-border bg-surface flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-semibold text-fg-secondary tabular-nums">
               {S.recipe.parameters} ({parameters.length})
             </h4>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {evidenceSummary && (
                 <Badge variant={evidenceSummaryTone(evidenceCounts.verified, evidenceCounts.total)}>
                   {S.recipe.evidence.summaryBadge(evidenceCounts.verified, evidenceCounts.total)}
                 </Badge>
               )}
               <CopyButton
-                text={() => formatRecipeParametersMarkdown(parameters)}
-                label="파라미터 표 복사"
+                text={() => formatRecipeParametersMarkdown(parameters, recipe.evidence ?? null)}
+                label="파라미터 Markdown 복사"
+                textLabel="Markdown"
                 size="xs"
               />
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="btn-ghost text-2xs px-2 py-1"
+                title={S.recipe.exportCsv}
+              >
+                {exported ? (
+                  <>
+                    <AppIcon name="success" className="w-3 h-3 text-success" />
+                    {S.recipe.exported}
+                  </>
+                ) : (
+                  <>
+                    <AppIcon name="download" className="w-3 h-3" />
+                    {S.recipe.exportCsv}
+                  </>
+                )}
+              </button>
             </div>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-xs">
+
+          {/* Concise top verification summary strip (avoids 30 repeated badges while keeping DEC-012 honesty) */}
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 bg-bg/45 px-3 py-2 text-xs text-fg-muted tabular-nums"
+            data-recipe-evidence-summary="true"
+          >
+            {allNotRun ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 font-medium text-fg-secondary">
+                  <AppIcon name="info" className="h-3.5 w-3.5 text-fg-muted" />
+                  전체 {parameters.length}개 항목 · {S.recipe.evidence.status.UNVERIFIED_NOT_RUN}
+                </span>
+                <span className="text-2xs text-fg-muted">{S.recipe.evidence.notRunNotice}</span>
+              </>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 text-success-fg font-medium">
+                  <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+                  {S.recipe.evidence.status.VERIFIED} {evidenceCounts.verified}건
+                </span>
+                {foundOtherPageCount > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-warning-fg font-medium">
+                    <span className="h-2 w-2 rounded-full bg-warning" aria-hidden="true" />
+                    {S.recipe.evidence.status.UNVERIFIED_PAGE_MISMATCH} {foundOtherPageCount}건
+                  </span>
+                )}
+                {otherUnverifiedCount > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-fg-secondary">
+                    <span className="h-2 w-2 rounded-full bg-danger" aria-hidden="true" />
+                    미확인 {otherUnverifiedCount}건
+                  </span>
+                )}
+                {notRunCount > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                    <span className="h-2 w-2 rounded-full bg-border" aria-hidden="true" />
+                    {S.recipe.evidence.status.UNVERIFIED_NOT_RUN} {notRunCount}건
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+
+          <TableScrollContainer
+            scrollKey="recipe-parameters"
+            embedded
+            capped={parameters.length > 8}
+            ariaLabel={S.recipe.parameters}
+          >
+            <table className="w-full min-w-[540px] text-xs">
               <thead>
-                <tr className="border-b border-border bg-surface/30">
-                  <th scope="col" className="text-left font-semibold text-fg-muted px-3 py-2 w-8">#</th>
-                  <th scope="col" className="text-left font-semibold text-fg-secondary px-3 py-2">Parameter</th>
-                  <th scope="col" className="text-left font-semibold text-fg-secondary px-3 py-2">Value</th>
-                  <th scope="col" className="text-left font-semibold text-fg-secondary px-3 py-2">{S.recipe.evidence.column}</th>
+                <tr>
+                  <th scope="col" className="w-10 text-right">{S.analysis.md.paramNum}</th>
+                  <th scope="col">{S.analysis.md.paramName}</th>
+                  <th scope="col" className={allValuesCompactNumeric ? 'text-right' : undefined}>
+                    {S.analysis.md.paramValue}
+                  </th>
+                  <th scope="col">{S.recipe.evidence.column}</th>
                 </tr>
               </thead>
               <tbody>
@@ -260,38 +369,56 @@ export default function RecipeCard({
                   const status = resolveDisplayStatus(anchor);
                   const badge = evidenceBadge(status);
                   const target = evidenceTarget(anchor);
+                  const quiet = isQuietUnverified(status);
                   return (
-                    <tr key={row.index} className="border-b border-border/50 last:border-b-0 hover:bg-surface-hover/30 transition-colors">
-                      <td className="px-3 py-2 align-top font-mono tabular-nums text-fg-muted">{row.index + 1}</td>
-                      <td className="px-3 py-2 align-top">
-                        <div className="text-sm text-fg-secondary">{row.name || '-'}</div>
+                    <tr key={row.index}>
+                      <td className="text-right font-mono tabular-nums text-fg-muted">{row.index + 1}</td>
+                      <td>
+                        <div className="text-sm font-medium text-fg">{row.name || '-'}</div>
                         {row.notes && (
-                          <div className="mt-0.5 text-xs text-fg-muted">{row.notes}</div>
+                          <div className="mt-0.5 text-xs leading-relaxed text-fg-muted">{row.notes}</div>
                         )}
                       </td>
-                      <td className="px-3 py-2 align-top font-mono text-sm tabular-nums">
-                        <span className="text-accent">{formatMetricValue(row) || '-'}</span>
+                      <td
+                        className={`font-mono text-sm font-medium text-fg tabular-nums ${
+                          allValuesCompactNumeric ? 'text-right' : ''
+                        }`}
+                      >
+                        {formatMetricValue(row) || '-'}
                       </td>
-                      <td className="px-3 py-2 align-top">
-                        <div className="flex min-w-[136px] flex-col items-start gap-1.5 whitespace-nowrap">
+                      <td>
+                        <div className="flex min-w-[132px] flex-col items-start gap-1 whitespace-nowrap">
                           <Tooltip
                             content={<span className="block max-w-xs whitespace-pre-wrap">{evidenceTooltip(anchor)}</span>}
                           >
-                            <span aria-label={badge.label}>
-                              <Badge variant={badge.tone}>
-                                <AppIcon name={badge.icon} className="w-3 h-3 mr-1" />
+                            {quiet ? (
+                              <span
+                                tabIndex={0}
+                                aria-label={badge.label}
+                                className="inline-flex cursor-help items-center gap-1.5 text-2xs text-fg-muted focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-accent"
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-border" aria-hidden="true" />
+                                {status === 'UNVERIFIED_NOT_RUN' ? '미실행' : badge.label}
+                              </span>
+                            ) : (
+                              <span
+                                tabIndex={0}
+                                aria-label={badge.label}
+                                className={`inline-flex cursor-help items-center gap-1 text-xs font-medium focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-accent ${statusTextClass(badge.tone)}`}
+                              >
+                                <AppIcon name={badge.icon} className="w-3.5 h-3.5 shrink-0" />
                                 {badge.label}
-                              </Badge>
-                            </span>
+                              </span>
+                            )}
                           </Tooltip>
                           {anchor && target && onJumpToEvidence && (
                             <button
                               type="button"
                               onClick={() => onJumpToEvidence(anchor)}
-                              className="btn-ghost gap-1 px-2 py-1 text-xs font-medium"
+                              className="btn-ghost gap-1 px-1.5 py-0.5 text-2xs font-medium"
                               title={S.recipe.evidence.jump}
                             >
-                              <AppIcon name="arrow-right" className="w-3.5 h-3.5 shrink-0" />
+                              <AppIcon name="arrow-right" className="w-3 h-3 shrink-0" />
                               {S.recipe.evidence.jumpLabel}
                               {target.kind === 'confirmed'
                                 ? ` ${S.recipe.evidence.confirmedPage(target.page)}`
@@ -307,28 +434,23 @@ export default function RecipeCard({
                 })}
               </tbody>
             </table>
-          </div>
+          </TableScrollContainer>
         </div>
-        </CascadeIn>
-      )}
-
-      {/* No parameters warning */}
-      {parameters.length === 0 && (
-        <CascadeIn index={3}>
+      ) : (
         <div className="card p-3 mb-3 border-warning/20 bg-warning/5">
           <p className="text-xs text-warning-fg">
             {S.recipe.noParams}
           </p>
         </div>
-        </CascadeIn>
       )}
+      </CascadeIn>
 
       {/* Steps */}
       {steps.length > 0 && (
         <CascadeIn index={4}>
         <div className="card p-3 mb-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.steps}</h4>
+            <h4 className="text-xs font-medium text-fg-muted">{S.recipe.steps}</h4>
             <CopyButton
               text={steps.map((step, i) => `${i + 1}. ${stripRecipeStepNumber(step)}`).join('\n')}
               label="절차 복사"
@@ -352,7 +474,7 @@ export default function RecipeCard({
         <CascadeIn index={5}>
         <div className="mb-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wide text-fg-muted">{S.recipe.criticalNotes}</h4>
+            <h4 className="text-xs font-medium text-fg-muted">{S.recipe.criticalNotes}</h4>
             <CopyButton
               text={criticalNotes.map((note) => `- ${note}`).join('\n')}
               label="주의사항 복사"
@@ -363,9 +485,9 @@ export default function RecipeCard({
             {criticalNotes.map((note, index) => (
               <div
                 key={index}
-                className="flex items-start gap-2 bg-warning/5 border border-warning/20 rounded-lg px-3 py-2"
+                className="flex items-start gap-2 bg-warning/5 border border-warning/20 rounded-control px-3 py-2"
               >
-                <AppIcon name="warning" className="w-3 h-3 text-warning mt-0.5 shrink-0" />
+                <AppIcon name="warning" className="w-3.5 h-3.5 text-warning mt-0.5 shrink-0" />
                 <p className="text-xs text-warning-fg leading-relaxed">
                   {note}
                 </p>
@@ -381,7 +503,7 @@ export default function RecipeCard({
         <CascadeIn index={6}>
         <div className="card p-3 mb-3 border-danger/20 bg-danger/5">
           <div className="mb-1.5 flex items-center justify-between gap-2">
-            <h4 className="text-2xs font-medium uppercase tracking-wide text-danger-fg">{S.recipe.missingInfo}</h4>
+            <h4 className="text-xs font-medium text-danger-fg">{S.recipe.missingInfo}</h4>
             <CopyButton
               text={missingInfo.map((info) => `- ${info}`).join('\n')}
               label="누락 정보 복사"

@@ -154,7 +154,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
                         size="xs"
                       />
                     </div>
-                    <div className="mt-1 mb-1.5 font-[650] text-fg"><Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.question}</Markdown></div>
+                    <div className="mt-1 mb-1.5 font-semibold text-fg"><Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.question}</Markdown></div>
                     <Markdown codeTools citations={sourceCitations} emphasisLimits={SECONDARY_EMPHASIS_LIMITS}>{answer.answer}</Markdown>
                     <details className="reading-details mt-2">
                       <summary className="focus-visible:outline-2 focus-visible:outline-accent">
@@ -178,7 +178,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
                 {extensions.transferChecks.map((check, index) => (
                   <article key={index} className="reading-hairline-row">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h4 className="m-0 min-w-0 flex-1 text-[15px] font-[650] leading-snug text-fg">{check.item}</h4>
+                      <h4 className="m-0 min-w-0 flex-1 text-base font-semibold leading-snug text-fg">{check.item}</h4>
                       <div className="flex shrink-0 items-center gap-3">
                         <span className={`reading-basis-label reading-basis-${check.condition_basis}`}>
                           {S.deepDive.basis[check.condition_basis]}
@@ -209,7 +209,7 @@ export function DeepDiveSummary({ data, citations }: DeepDiveSummaryProps) {
       )}
       {narrative.additional && (
         <details data-summary-additional className="reading-details reading-section-block">
-          <summary className="text-sm font-[650] text-fg focus-visible:outline-2 focus-visible:outline-accent">
+          <summary className="text-sm font-semibold text-fg focus-visible:outline-2 focus-visible:outline-accent">
             {S.deepDive.additional}
           </summary>
           <div className="reading-details-body">

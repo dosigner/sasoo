@@ -382,7 +382,7 @@ pub fn prepare_python_from_env() -> Result<()> {
         [], |row| row.get(0)).map_err(db_sql_error)?;
         if busy {
             return Err(SasooError::Conflict(
-                "끝나지 않았거나 결과를 확인하지 못한 분석이 있습니다. Rust 서버에서 분석을 끝내거나 '미확인 상태 정리'를 누른 뒤 Python으로 전환해 주세요.".into(),
+                "끝나지 않았거나 결과를 확인하지 못한 분석이 있어요. 분석을 마치거나 ‘미확인 상태 정리’를 실행한 뒤 Python으로 전환해 주세요.".into(),
             ));
         }
     } else {

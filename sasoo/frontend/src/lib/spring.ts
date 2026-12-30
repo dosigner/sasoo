@@ -15,7 +15,7 @@ export interface AnimateSpringOptions {
   to: number;
   /** Initial velocity in value-units per second (e.g. gesture release velocity). Default 0. */
   velocity?: number;
-  /** Apple-style response time in seconds — smaller is snappier. Default 0.3. */
+  /** Apple-style response time in seconds — tightened to 0.16s (150–180ms settle). */
   response?: number;
   /** Damping ratio. 1.0 = critically damped (no overshoot), <1 = bouncy, >1 = sluggish. Default 1.0. */
   dampingRatio?: number;
@@ -23,10 +23,18 @@ export interface AnimateSpringOptions {
   restDisplacement?: number;
   /** Settle threshold for |velocity|. Default 0.01. */
   restVelocity?: number;
+  /** Snap immediately to `to` (e.g. keyboard trigger or reduced motion). */
+  instant?: boolean;
   /** Called every animation frame with the current value. */
   onUpdate: (value: number) => void;
   /** Called once when the spring settles at `to`. */
   onSettle?: () => void;
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
 /** Starts a critically-damped spring animation. Returns a cancel function. */
@@ -35,17 +43,27 @@ export function animateSpring(opts: AnimateSpringOptions): () => void {
     from,
     to,
     velocity = 0,
-    response = 0.3,
+    response = 0.16,
     dampingRatio = 1.0,
     restDisplacement = 0.01,
     restVelocity = 0.01,
+    instant = false,
     onUpdate,
     onSettle,
   } = opts;
 
-  const angularFrequency = (2 * Math.PI) / response;
+  if (instant || prefersReducedMotion() || Math.abs(from - to) < restDisplacement) {
+    onUpdate(to);
+    onSettle?.();
+    return () => {};
+  }
+
+  // Clamp response to crisp critically-damped <= 180ms range with zero overshoot.
+  const effectiveResponse = Math.min(Math.max(response, 0.12), 0.18);
+  const effectiveDampingRatio = Math.max(dampingRatio, 1.0);
+  const angularFrequency = (2 * Math.PI) / effectiveResponse;
   const stiffness = angularFrequency * angularFrequency;
-  const damping = dampingRatio * 2 * Math.sqrt(stiffness);
+  const damping = effectiveDampingRatio * 2 * Math.sqrt(stiffness);
 
   let x = from;
   let v = velocity;

@@ -1,13 +1,16 @@
-import { useState, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
-import { Markdown, type MarkdownCitationOptions } from '@/components/Markdown';
-import { type CitationTarget } from '@/lib/citations';
 import {
-  BookOpen,
-  GitBranch,
-  Loader2,
-  Circle,
-  AlertCircle,
-} from 'lucide-react';
+  useState,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type KeyboardEvent,
+} from 'react';
+import { Markdown, type MarkdownCitationOptions } from '@/components/Markdown';
+import { officialFigureNumber, type CitationTarget } from '@/lib/citations';
 import {
   type ArtifactStatus,
   type AnalysisResults,
@@ -25,12 +28,22 @@ import {
   type Figure,
   type Table,
 } from '@/lib/api';
-import { analysisNeedsReconciliation } from '@/lib/analysisRuntime';
-import { artifactsUnsettled, buildPhaseSummary, buildWorkbenchStatusSummary, PHASE_LABELS } from '@/lib/workbenchSummaries';
+import { analysisIsActive, analysisNeedsReconciliation } from '@/lib/analysisRuntime';
+import {
+  artifactsUnsettled,
+  buildPhaseSummary,
+  buildStepSegments,
+  buildWorkbenchStatusSummary,
+  PHASE_LABELS,
+  STAGE_LABELS,
+  type StepSegmentStatus,
+  type StepSegmentVM,
+} from '@/lib/workbenchSummaries';
 import { S } from '@/lib/strings';
 import { getSummaryDisplayStatus, readInputCoverage, readSummaryExtensions } from '@/lib/summaryContent';
 import { focusReadingTarget } from '@/lib/readingNavigation';
 import { extractOutline } from '@/lib/mdOutline';
+import { ReadingGuideContext, TerminologyContext } from '@/lib/readingGuideContext';
 import SectionOutline from './SectionOutline';
 import FigureGallery from './FigureGallery';
 import TableGallery from './TableGallery';
@@ -49,11 +62,16 @@ import { SynthesisView } from './synthesis/SynthesisView';
 import ProgressTracker from './ProgressTracker';
 import AnalysisRuntimeDetails from './AnalysisRuntimeDetails';
 import Modal from './ui/Modal';
-import AnalysisTabs from './workbench/AnalysisTabs';
+import AnalysisTabs, { type AnalysisTabItem } from './workbench/AnalysisTabs';
+import '@/styles/workbench-tabs-progress.css';
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
+
+type PrimaryTab = 'summary' | 'synthesis' | 'review' | 'visuals' | 'recipe' | 'reading';
+type VisualsSubTab = 'figures' | 'tables';
+type ReadingSubTab = 'guide' | 'terminology';
 
 interface AnalysisPanelProps {
   status: AnalysisStatus | null;
@@ -122,7 +140,7 @@ const PHASE_META: Record<string, {
     number: 1,
   },
   citation: {
-    icon: BookOpen,
+    icon: (props) => <AppIcon name="library" {...props} />,
     label: S.analysis.phase2,
     description: S.analysis.phase2Desc,
     number: 2,
@@ -140,14 +158,45 @@ const PHASE_META: Record<string, {
     number: 4,
   },
   deep_dive: {
-    icon: GitBranch,
+    icon: (props) => <AppIcon name="git-branch" {...props} />,
     label: S.deepDive.title,
     description: S.deepDive.description,
     number: 5,
   },
 };
 
-// Phase order (used for rendering in the panel below)
+const SEGMENT_STATUS_LABELS: Record<StepSegmentStatus, string> = {
+  pending: '대기',
+  running: '실행 중',
+  completed: '완료',
+  partial: '부분 완료',
+  skipped: S.status.skipped,
+  error: '실패',
+  missing: '산출물 없음',
+  unsupported: '미지원',
+};
+
+function segmentScale(status: StepSegmentStatus): number {
+  switch (status) {
+    case 'completed':
+    case 'error':
+    case 'missing':
+      return 1;
+    case 'running':
+    case 'partial':
+      return 0.55;
+    case 'skipped':
+    case 'unsupported':
+    case 'pending':
+    default:
+      return 0;
+  }
+}
+
+function segmentTitle(seg: StepSegmentVM): string {
+  const statusLabel = SEGMENT_STATUS_LABELS[seg.status];
+  return seg.reason ? `${seg.label}: ${statusLabel} — ${seg.reason}` : `${seg.label}: ${statusLabel}`;
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -158,12 +207,17 @@ const PHASE_META: Record<string, {
 function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
   icon: React.ReactNode;
   label: string;
+  labelClass?: string;
 } {
   switch (phaseStatus) {
     case 'partial':
-      return { icon: <AlertCircle className="w-3.5 h-3.5 text-fg-muted" />, label: '부분 완료' };
+      return {
+        icon: <AppIcon name="warning" className="h-3.5 w-3.5 text-warning" />,
+        label: '부분 완료',
+        labelClass: 'text-warning-fg',
+      };
     case 'skipped':
-      return { icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />, label: S.status.skipped };
+      return { icon: <AppIcon name="circle" className="h-3.5 w-3.5 text-fg-muted" />, label: S.status.skipped };
     case 'completed':
       return {
         icon: <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />,
@@ -176,13 +230,14 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
       };
     case 'error':
       return {
-        icon: <AlertCircle className="w-3.5 h-3.5 text-danger" />,
+        icon: <AppIcon name="error" className="h-3.5 w-3.5 text-danger" />,
         label: S.status.error,
+        labelClass: 'text-danger-fg',
       };
     case 'pending':
     default:
       return {
-        icon: <Circle className="w-3.5 h-3.5 text-fg-muted" />,
+        icon: <AppIcon name="circle" className="h-3.5 w-3.5 text-fg-muted" />,
         label: S.status.pending,
       };
   }
@@ -265,98 +320,120 @@ function PhaseSection({
             ? 'border-border/38'
             : phaseStatus === 'error'
               ? 'border-danger/16'
-              : 'border-border/32'
+              : phaseStatus === 'partial'
+                ? 'border-warning/25'
+                : 'border-border/32'
       }`}
     >
       <button
+        type="button"
         onClick={toggleExpanded}
-        className={`w-full flex items-center gap-3.5 px-0 py-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
-          copyText && hasContent ? 'pr-8' : ''
-        } ${
+        className={`flex w-full flex-col gap-2 px-0 py-3.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
           hasContent
-            ? 'hover:text-fg cursor-pointer'
+            ? 'cursor-pointer hover:text-fg'
             : 'cursor-default opacity-60'
         }`}
         disabled={!hasContent}
         aria-expanded={expanded}
         aria-label={`${meta.label} ${expanded ? '닫기' : '열기'}`}
       >
-        <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border ${
-          isActive
-            ? 'border-accent/18 bg-accent/8'
-            : phaseStatus === 'error'
-              ? 'border-danger/18 bg-danger/8'
-              : 'border-border/45 bg-bg/75'
-        }`}>
-          <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-accent' : phaseStatus === 'error' ? 'text-danger' : 'text-fg-muted'}`} />
+        <div className={`flex min-h-8 w-full items-center gap-3 ${copyText && hasContent ? 'pr-9' : ''}`}>
+          <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+            isActive
+              ? 'border-accent/20 bg-accent/8'
+              : phaseStatus === 'error'
+                ? 'border-danger/20 bg-danger/8'
+                : phaseStatus === 'partial'
+                  ? 'border-warning/25 bg-warning/10'
+                  : 'border-border/45 bg-bg/75'
+          }`}>
+            <Icon className={`h-4 w-4 ${
+              isActive
+                ? 'text-accent'
+                : phaseStatus === 'error'
+                  ? 'text-danger'
+                  : phaseStatus === 'partial'
+                    ? 'text-warning'
+                    : 'text-fg-muted'
+            }`} />
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <div className={`text-sm font-semibold leading-5 ${toneClasses}`}>
+              {meta.label}
+            </div>
+            <div className="mt-0.5 break-keep text-2xs leading-4 text-fg-muted">
+              {expanded ? meta.description : statusInfo.label}
+            </div>
+          </div>
+
+          <span className="inline-flex shrink-0 items-center gap-1.5 text-2xs">
+            {statusInfo.icon}
+            <span className={`hidden font-normal sm:inline ${statusInfo.labelClass ?? 'text-fg-muted'}`}>
+              {statusInfo.label}
+            </span>
+          </span>
+
+          <span className="shrink-0 text-fg-muted">
+            <AppIcon
+              name="chevron-down"
+              className={`h-4 w-4 transition-transform duration-150 ease-out ${expanded ? 'rotate-180' : ''}`}
+            />
+          </span>
         </div>
 
-        <div className="flex-1 min-w-0">
-          <div className={`text-sm font-medium ${toneClasses}`}>
-            {meta.label}
+        {phaseStatus === 'error' && errorMessage && hasContent && (
+          <div className="pl-11 break-keep text-sm leading-5 text-danger-fg">{errorMessage}</div>
+        )}
+
+        {!expanded && collapsedMeta.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pl-11">
+            {collapsedMeta.map((item) => {
+              const text = typeof item === 'string' ? item : item.text;
+              const accent = typeof item !== 'string' && item.accent;
+              return (
+                <span key={text} className={accent ? 'chip-tint tabular-nums' : 'chip-soft'}>
+                  {text}
+                </span>
+              );
+            })}
           </div>
-          <div className="mt-1 break-keep text-2xs text-fg-muted">
-            {expanded ? meta.description : statusInfo.label}
-          </div>
-          {phaseStatus === 'error' && errorMessage && hasContent && (
-            <div className="mt-1 break-keep text-sm leading-5 text-danger-fg">{errorMessage}</div>
-          )}
-          {!expanded && collapsedMeta.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              {collapsedMeta.map((item) => {
-                const text = typeof item === 'string' ? item : item.text;
-                const accent = typeof item !== 'string' && item.accent;
-                return (
-                  <span key={text} className={accent ? 'chip-tint tabular-nums' : 'chip-soft'}>
-                    {text}
-                  </span>
-                );
-              })}
-            </div>
-          )}
-          {expanded && metaItems.length > 0 && (
-            <div className="mt-2.5 flex flex-wrap gap-x-6 gap-y-2">
-              {metaItems.map((m) => (
-                <div key={m.label}>
-                  <div className="text-[10px] font-medium text-fg-muted">{m.label}</div>
-                  <div className={`mt-0.5 whitespace-nowrap text-[13px] font-[650] tabular-nums ${m.accent ? 'text-accent' : 'text-fg'}`}>
-                    {m.value}
-                  </div>
+        )}
+
+        {expanded && metaItems.length > 0 && (
+          <div className="screening-meta-grid pt-1" data-screening-meta>
+            {metaItems.map((m) => (
+              <div key={m.label} className="min-w-0">
+                <div className="text-2xs font-medium text-fg-muted">{m.label}</div>
+                <div className={`mt-0.5 truncate text-sm font-semibold tabular-nums ${m.accent ? 'text-accent' : 'text-fg'}`} title={m.value}>
+                  {m.value}
                 </div>
-              ))}
-            </div>
-          )}
-          {expanded && metaItems.length === 0 && expandedMeta.length > 0 && (
-            <div className="mt-2 text-xs font-normal text-fg-muted">
-              {expandedMeta.join(', ')}
-            </div>
-          )}
-          {!expanded && summaryLine && (
-            <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-muted">
-              {summaryLine}
-            </div>
-          )}
-        </div>
+              </div>
+            ))}
+          </div>
+        )}
 
-        <span className="inline-flex items-center gap-1.5 text-2xs shrink-0">
-          {statusInfo.icon}
-          <span className="hidden font-normal text-fg-muted sm:inline">{statusInfo.label}</span>
-        </span>
+        {expanded && metaItems.length === 0 && expandedMeta.length > 0 && (
+          <div className="pl-11 text-xs font-normal text-fg-muted">
+            {expandedMeta.join(', ')}
+          </div>
+        )}
 
-        <span className="text-fg-muted shrink-0">
-          <AppIcon
-            name="chevron-down"
-            className={`w-4 h-4 transition-transform duration-200 ease-out ${expanded ? 'rotate-180' : ''}`}
-          />
-        </span>
+        {!expanded && summaryLine && (
+          <div className="pl-11 line-clamp-2 text-xs leading-relaxed text-fg-muted">
+            {summaryLine}
+          </div>
+        )}
       </button>
+
       {copyText && hasContent && (
-        <CopyButton
-          text={copyText}
-          label={`${meta.label} 복사`}
-          size="xs"
-          className="absolute right-0 top-4"
-        />
+        <div className="absolute right-0 top-3.5 flex h-8 items-center">
+          <CopyButton
+            text={copyText}
+            label={`${meta.label} 복사`}
+            size="xs"
+          />
+        </div>
       )}
 
       {phaseStatus === 'error' && errorMessage && !hasContent && (
@@ -365,10 +442,10 @@ function PhaseSection({
 
       {hasContent && (
         // hidden이 풀리는 순간 CSS 애니메이션이 다시 시작되므로, 펼칠 때마다 짧게 나타난다.
-        <div className="phase-section-body pb-7" hidden={!expanded}>
+        <div className="phase-section-body pb-6" hidden={!expanded}>
           {phaseStatus === 'running' && !content && (
             <div className="flex items-center gap-2 py-4" role="status" aria-busy="true">
-              <Loader2 className="w-4 h-4 text-accent animate-spin" />
+              <AppIcon name="spinner" className="h-4 w-4 animate-spin text-accent motion-reduce:animate-none" />
               <span className="text-xs text-fg-muted">
                 {S.analysis.analyzingDots}
               </span>
@@ -377,7 +454,7 @@ function PhaseSection({
 
           {phaseStatus === 'completed' && !content && !children && (
             <div className="flex items-center gap-2 py-4" role="status" aria-busy="true">
-              <Loader2 className="w-4 h-4 text-fg-muted animate-spin" />
+              <AppIcon name="spinner" className="h-4 w-4 animate-spin text-fg-muted motion-reduce:animate-none" />
               <span className="text-xs text-fg-muted">
                 {S.analysis.loadingResults}
               </span>
@@ -711,6 +788,78 @@ function formatPhaseAsMarkdown(phase: AnalysisPhase, data: Record<string, unknow
 }
 
 // ---------------------------------------------------------------------------
+// 2nd-Tier Quiet Pill Sub-Tabs Helper
+// ---------------------------------------------------------------------------
+
+interface SubTabItem<K extends string> {
+  key: K;
+  label: string;
+  cue?: string;
+}
+
+function QuietSubTabs<K extends string>({
+  items,
+  activeKey,
+  onSelect,
+  ariaLabel,
+  rightSlot,
+}: {
+  items: ReadonlyArray<SubTabItem<K>>;
+  activeKey: K;
+  onSelect: (key: K) => void;
+  ariaLabel: string;
+  rightSlot?: React.ReactNode;
+}) {
+  const buttonRefs = useRef(new Map<K, HTMLButtonElement>());
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentKey: K) => {
+    const idx = items.findIndex((item) => item.key === currentKey);
+    if (idx === -1 || items.length <= 1) return;
+    let nextIdx: number | null = null;
+    if (event.key === 'ArrowRight') nextIdx = (idx + 1) % items.length;
+    else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + items.length) % items.length;
+    else if (event.key === 'Home') nextIdx = 0;
+    else if (event.key === 'End') nextIdx = items.length - 1;
+    if (nextIdx === null) return;
+    event.preventDefault();
+    const target = items[nextIdx];
+    buttonRefs.current.get(target.key)?.focus();
+    onSelect(target.key);
+  };
+
+  return (
+    <div className="editorial-subtabs-bar" data-subtabs-bar>
+      <div role="tablist" aria-label={ariaLabel} aria-orientation="horizontal" className="editorial-subtabs">
+        {items.map((item) => {
+          const isActive = item.key === activeKey;
+          return (
+            <button
+              key={item.key}
+              ref={(node) => {
+                if (node) buttonRefs.current.set(item.key, node);
+                else buttonRefs.current.delete(item.key);
+              }}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              tabIndex={isActive ? 0 : -1}
+              data-subtab-key={item.key}
+              className="editorial-subtab"
+              onClick={() => onSelect(item.key)}
+              onKeyDown={(event) => handleKeyDown(event, item.key)}
+            >
+              <span>{item.label}</span>
+              {item.cue && <span className="editorial-subtab-cue">{item.cue}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {rightSlot && <div className="flex shrink-0 items-center gap-2">{rightSlot}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
 
@@ -743,16 +892,19 @@ export default function AnalysisPanel({
 }: AnalysisPanelProps) {
   const stepsRegionId = useId();
   const detailsRegionId = useId();
+  const tabsBaseId = useId();
   const stepsToggle = useRef<HTMLButtonElement>(null);
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [reconcileModalOpen, setReconcileModalOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'summary' | 'review' | 'synthesis' | 'guide' | 'terminology' | 'figures' | 'tables' | 'recipe'>('summary');
+  const [activeTab, setActiveTab] = useState<PrimaryTab>('summary');
+  const [visualsSubTab, setVisualsSubTab] = useState<VisualsSubTab>('figures');
+  const [readingSubTab, setReadingSubTab] = useState<ReadingSubTab>('guide');
   const [deepDiveExpanded, setDeepDiveExpanded] = useState(true);
   const [screeningExpanded, setScreeningExpanded] = useState(true);
   const [citationExpanded, setCitationExpanded] = useState(false);
   const [summaryFocus, setSummaryFocus] = useState<{ index: number | null; token: number; selector?: string } | null>(null);
-  const [returnFromSummary, setReturnFromSummary] = useState<'figures' | 'tables' | null>(null);
+  const [returnFromSummary, setReturnFromSummary] = useState<'figures' | 'tables' | 'synthesis' | null>(null);
   const pendingSummaryCitation = useRef<string | null>(null);
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
@@ -761,6 +913,10 @@ export default function AnalysisPanel({
   const summaryScrollTop = useRef(0);
   const summaryRequestToken = useRef(0);
   const handledSummaryToken = useRef(0);
+
+  const sharedGuide = useContext(ReadingGuideContext);
+  const sharedTerms = useContext(TerminologyContext);
+
   const deepDiveData = useMemo(() => {
     const data = results?.deep_dive;
     if (!data) return null;
@@ -773,6 +929,13 @@ export default function AnalysisPanel({
   const status = getSummaryDisplayStatus(backendStatus, deepDiveData);
   const [retryId, setRetryId] = useState<string | null>(null);
   const canInteract = interactiveSupported ?? status?.interactive_supported ?? (status?.runtime_state === undefined);
+  const generationSupported = canInteract && chatModel !== null;
+  const generationUnavailableReason = !canInteract
+    ? '현재 실행 환경에서는 생성 기능을 지원하지 않아 버튼이 비활성화되어 있어요. 저장된 결과가 있으면 그대로 볼 수 있어요.'
+    : chatModel === null
+      ? '설정에 연결된 AI 모델이 없어 생성 버튼이 비활성화되어 있어요. 설정에서 API 키와 모델을 확인해 주세요.'
+      : undefined;
+
   const retry = status?.runtime_state && status.execution_id && onRetryStage && !isRunning
     ? status.completion_checks?.find((check) => check.stage === status.retryable_stage
       && ['error', 'missing', 'partial'].includes(check.status))
@@ -784,7 +947,7 @@ export default function AnalysisPanel({
       return match ? parseInt(match, 10) : null;
     };
     const figureNumbers = new Set(
-      (figures?.figures ?? []).map((f) => extractCitationNum(f.figure_num)).filter((n): n is number => n !== null),
+      (figures?.figures ?? []).map((f) => officialFigureNumber(f.figure_num)).filter((n): n is number => n !== null),
     );
     const tableNumbers = new Set(
       (tables?.tables ?? []).map((t) => extractCitationNum(t.table_num)).filter((n): n is number => n !== null),
@@ -808,6 +971,8 @@ export default function AnalysisPanel({
   const reviewOpenedFor = useRef<string | null>(null);
   useLayoutEffect(() => {
     setActiveTab('summary');
+    setVisualsSubTab('figures');
+    setReadingSubTab('guide');
     setStepsExpanded(false);
     setDetailsExpanded(false);
     // 리셋이 자동 열림보다 늦게 와도 리뷰 지도 탭을 다시 열 수 있게 기록을 지운다.
@@ -836,11 +1001,21 @@ export default function AnalysisPanel({
     setActiveTab('review');
   }, [paperId, reviewMap, results?.paper_id]);
 
-  const selectTab = useCallback((tab: typeof activeTab) => {
+  const selectTab = useCallback((tab: PrimaryTab) => {
     if (activeTab === 'summary' && scrollRef.current) summaryScrollTop.current = scrollRef.current.scrollTop;
     setReturnFromSummary(null);
     setActiveTab(tab);
   }, [activeTab]);
+
+  const selectVisualsSubTab = useCallback((subTab: VisualsSubTab) => {
+    setReturnFromSummary(null);
+    setVisualsSubTab(subTab);
+  }, []);
+
+  const selectReadingSubTab = useCallback((subTab: ReadingSubTab) => {
+    setReturnFromSummary(null);
+    setReadingSubTab(subTab);
+  }, []);
 
   const openSummary = useCallback((index: number | null) => {
     selectTab('summary');
@@ -848,23 +1023,43 @@ export default function AnalysisPanel({
     setSummaryFocus({ index, token: ++summaryRequestToken.current });
   }, [selectTab]);
 
-  // 상태부 단계 목록에서 누른 단계의 결과로 이동한다. 요약 탭에 섹션이 있는 단계는
-  // 펼친 뒤 그 섹션 머리로 스크롤하고, 시각 자료와 레시피는 각자의 탭을 연다.
-  const openPhase = useCallback((phase: AnalysisPhase) => {
+  // 상태부 단계 목록·5+3 미니 스테퍼에서 누른 단계의 결과로 이동한다.
+  const openStage = useCallback((stage: StageCompletion['stage'], restoreToggleFocus = false) => {
     setStepsExpanded(false);
-    stepsToggle.current?.focus({ preventScroll: true });
-    if (phase === 'visual') return selectTab('figures');
-    if (phase === 'recipe') return selectTab('recipe');
+    if (restoreToggleFocus) {
+      stepsToggle.current?.focus({ preventScroll: true });
+    }
+    if (stage === 'visual') {
+      selectTab('visuals');
+      setVisualsSubTab('figures');
+      return;
+    }
+    if (stage === 'recipe') {
+      selectTab('recipe');
+      return;
+    }
+    if (stage === 'synthesis' || stage === 'visualization') {
+      selectTab(isReview ? 'review' : 'synthesis');
+      return;
+    }
+    if (stage === 'review_map') {
+      if (isReview) {
+        selectTab('review');
+      } else {
+        setDetailsExpanded(true);
+      }
+      return;
+    }
     selectTab('summary');
-    if (phase === 'screening') setScreeningExpanded(true);
-    else if (phase === 'citation') setCitationExpanded(true);
+    if (stage === 'screening') setScreeningExpanded(true);
+    else if (stage === 'citation') setCitationExpanded(true);
     else setDeepDiveExpanded(true);
     setSummaryFocus({
       index: null,
       token: ++summaryRequestToken.current,
-      selector: `[data-phase="${phase}"] > button`,
+      selector: `[data-phase="${stage}"] > button`,
     });
-  }, [selectTab]);
+  }, [isReview, selectTab]);
 
   useLayoutEffect(() => {
     if (activeTab !== 'summary') {
@@ -888,24 +1083,28 @@ export default function AnalysisPanel({
     return () => cancelAnimationFrame(frame);
   }, [activeTab, paperId, summaryFocus]);
 
-  // Chat citation click-back: activate the target gallery tab, then scroll the
-  // referenced figure/table card into view once it has rendered.
+  // Chat or summary citation click-back: activate 시각자료 + matching sub-tab, then scroll to card.
   useEffect(() => {
     if (!citationFocus) return;
     const key = `${citationFocus.tab}:${citationFocus.anchor}`;
     const fromSummary = pendingSummaryCitation.current === key;
     pendingSummaryCitation.current = null;
-    selectTab(citationFocus.tab);
+    if (activeTabRef.current === 'summary' && scrollRef.current) {
+      summaryScrollTop.current = scrollRef.current.scrollTop;
+    }
+    setActiveTab('visuals');
+    setVisualsSubTab(citationFocus.tab);
     setReturnFromSummary(fromSummary ? citationFocus.tab : null);
     return scrollToCitationAnchor(scrollRef.current, citationFocus.anchor);
   }, [citationFocus]);
 
-  // 종합 뷰의 그림 참조 클릭. 채팅 인용 칩과 같은 경로로 그림 탭의 카드로 간다.
+  // 종합 뷰의 그림 참조 클릭. 채팅 인용 칩과 같은 경로로 시각자료 > 그림 카드로 간다.
   const openFigureFromSynthesis = useCallback((anchor: string) => {
     setReturnFromSummary(null);
-    selectTab('figures');
+    setActiveTab('visuals');
+    setVisualsSubTab('figures');
     scrollToCitationAnchor(scrollRef.current, anchor);
-  }, [selectTab]);
+  }, []);
 
   // Determine phase statuses
   const getPhaseStatus = (phaseName: AnalysisPhase): PhaseStatusValue => {
@@ -956,6 +1155,8 @@ export default function AnalysisPanel({
   const recipeSummary = buildPhaseSummary('recipe', results, recipe, figureList, tableList, visualizations);
   const deepDiveSummary = buildPhaseSummary('deep_dive', results, recipe, figureList, tableList, visualizations);
   const recipeReady = getPhaseStatus('recipe') === 'completed' && Boolean(paperId);
+  const recipeParams = (recipe?.recipe ?? results?.recipe)?.parameters;
+  const recipeParamCount = Array.isArray(recipeParams) ? recipeParams.length : 0;
   // 분석하면 레시피가 생길 논문이다. 실행 환경이 막힌 것처럼 말하지 않는다.
   const awaitingRecipe = !recipe && !recipeReady && !isReview && status?.interactive_supported !== false;
   const workbenchStatus = buildWorkbenchStatusSummary({
@@ -967,20 +1168,49 @@ export default function AnalysisPanel({
     visualizations,
     terminalState,
   });
+  const stepSegments = buildStepSegments(status);
   const skippedPhases = status?.phases.filter((phase) => phase.status === 'skipped') ?? [];
   const runningPhases = status?.phases.filter((phase) => phase.status === 'running') ?? [];
-  const failedPhases = status?.phases.filter((phase) => phase.status === 'error') ?? [];
+
+  // Reconcile failures across both core phases and deliverable completion_checks
+  const failedItemsMap = new Map<StageCompletion['stage'], { label: string; reason: string | null }>();
+  for (const phase of status?.phases ?? []) {
+    if (phase.status === 'error') {
+      failedItemsMap.set(phase.phase, {
+        label: PHASE_LABELS[phase.phase],
+        reason: phase.error_message?.trim() || null,
+      });
+    }
+  }
+  for (const check of status?.completion_checks ?? []) {
+    if (check.status === 'error' || check.status === 'missing') {
+      const existing = failedItemsMap.get(check.stage);
+      failedItemsMap.set(check.stage, {
+        label: check.label || STAGE_LABELS[check.stage],
+        reason: existing?.reason || check.reason?.trim() || null,
+      });
+    }
+  }
+  const failedItems = [...failedItemsMap.values()];
+  const failedPhasesText = failedItems
+    .map((item) => (item.reason ? `${item.label} — ${item.reason}` : item.label))
+    .join(', ');
+
+  // Non-completed highlights surfaced directly beside/under the 5+3 mini stepper while collapsed
+  const allSegments = [...stepSegments.core, ...stepSegments.deliverables];
+  const nonCompleteHighlights = allSegments.filter(
+    (seg) =>
+      seg.status === 'partial'
+      || seg.status === 'error'
+      || seg.status === 'missing'
+      || seg.status === 'skipped'
+      || seg.status === 'unsupported',
+  );
+
   const screeningContent = getPhaseContent('screening');
   const citationContent = getPhaseContent('citation');
   const deepDiveCopyText = deepDiveData ? () => formatDeepDiveText(deepDiveData) : undefined;
   const hasAnySummaryCopy = Boolean(screeningContent || deepDiveData || citationContent);
-  const failedPhasesText = failedPhases
-    .map((phase) =>
-      phase.error_message
-        ? `${PHASE_LABELS[phase.phase]} — ${phase.error_message}`
-        : PHASE_LABELS[phase.phase],
-    )
-    .join(', ');
   const buildFullSummaryCopyText = () => {
     const sections: string[] = [];
     if (screeningContent) sections.push(`## ${PHASE_META.screening.label}\n\n${screeningContent}`);
@@ -1008,10 +1238,23 @@ export default function AnalysisPanel({
     && !artifactsUnsettled(artifactStatus)
     && ![figures?.visual_state, tables?.visual_state].some((value) => value === 'partial' || value === 'running' || value === 'error')
     && ![figures?.artifacts_ready, tables?.artifacts_ready].includes(false);
-  const isActiveRun =
-    (status?.overall_status === 'running' || status?.overall_status === 'analyzing')
-    && terminalState !== 'cancelled';
-  const showInlineNextAction = isActiveRun || failedPhases.length > 0 || status?.overall_status === 'pending';
+  const isActiveRun = Boolean(status && analysisIsActive(status) && terminalState !== 'cancelled');
+  const isPartialState =
+    status?.runtime_state === 'partial'
+    || (status?.runtime_state === 'completed' && status.overall_status !== 'completed')
+    || Boolean(status?.phases.some((phase) => phase.status === 'partial'));
+  const needsReconcileOrRecovery = Boolean(
+    status && (analysisNeedsReconciliation(status) || status.runtime_state === 'recovery_pending'),
+  );
+  const isCancelledState = terminalState === 'cancelled' || status?.runtime_state === 'cancelled';
+  const showInlineNextAction =
+    isActiveRun
+    || failedItems.length > 0
+    || status?.overall_status === 'pending'
+    || needsReconcileOrRecovery
+    || isPartialState
+    || isCancelledState
+    || hasIncompleteChecks;
   const hasRuntimeDetails = Boolean(
     status?.runtime_state !== undefined
     || status?.completion_checks?.length
@@ -1029,85 +1272,162 @@ export default function AnalysisPanel({
     : null;
   const hasPhaseSteps = Boolean(status && status.overall_status !== 'pending' && status.phases.length > 0);
   const activeWorkLabel = runningPhases.length > 1
-    ? `${runningPhases.map((phase) => PHASE_LABELS[phase.phase]).join(', ')} (${runningPhases.length}개 동시)`
+    ? `${runningPhases.map((phase) => PHASE_LABELS[phase.phase]).join(' · ')} (${runningPhases.length}개 동시)`
     : runningPhases.length === 1
       ? PHASE_LABELS[runningPhases[0].phase]
       : status?.current_phase
         ? PHASE_LABELS[status.current_phase]
         : workbenchStatus.currentPhaseLabel;
 
-  const tabs: Array<{ key: typeof activeTab; label: string; disabled?: boolean }> = [
-    { key: 'summary', label: S.workbench.summaryTab },
-    ...(isReview ? [{ key: 'review' as const, label: S.reviewMap.tabLabel }] : []),
-    // Review는 synthesis를 만들지 않는다(리뷰 지도로 대체).
-    ...(isReview ? [] : [{ key: 'synthesis' as const, label: S.synthesis.tabLabel }]),
-    { key: 'guide', label: S.workbench.guideTab },
-    { key: 'terminology', label: '용어 사전' },
-    { key: 'figures', label: S.workbench.figuresTab },
-    { key: 'tables', label: S.workbench.tablesTab },
-    { key: 'recipe', label: S.workbench.recipeTab },
+  // Core 5-Tab IA (09:B): 요약 · 종합(또는 리뷰 지도) · 시각자료 · 레시피 · 읽기 도구
+  const tabs: ReadonlyArray<AnalysisTabItem<PrimaryTab>> = [
+    {
+      key: 'summary',
+      label: S.workbench.summaryTab,
+      id: `${tabsBaseId}-tab-summary`,
+      panelId: `${tabsBaseId}-panel-summary`,
+    },
+    isReview
+      ? {
+          key: 'review',
+          label: S.reviewMap.tabLabel,
+          id: `${tabsBaseId}-tab-review`,
+          panelId: `${tabsBaseId}-panel-review`,
+        }
+      : {
+          key: 'synthesis',
+          label: S.synthesis.tabLabel,
+          id: `${tabsBaseId}-tab-synthesis`,
+          panelId: `${tabsBaseId}-panel-synthesis`,
+        },
+    {
+      key: 'visuals',
+      label: '시각자료',
+      count: figureList.length + tableList.length > 0 ? figureList.length + tableList.length : undefined,
+      id: `${tabsBaseId}-tab-visuals`,
+      panelId: `${tabsBaseId}-panel-visuals`,
+    },
+    {
+      key: 'recipe',
+      label: S.workbench.recipeTab,
+      count: recipeParamCount > 0 ? recipeParamCount : undefined,
+      id: `${tabsBaseId}-tab-recipe`,
+      panelId: `${tabsBaseId}-panel-recipe`,
+    },
+    {
+      key: 'reading',
+      label: '읽기 도구',
+      count: sharedTerms.length > 0 ? sharedTerms.length : undefined,
+      hasCue: sharedTerms.length === 0 && Boolean(sharedGuide?.guide),
+      id: `${tabsBaseId}-tab-reading`,
+      panelId: `${tabsBaseId}-panel-reading`,
+    },
   ];
 
+  const visualsSubTabs: ReadonlyArray<SubTabItem<VisualsSubTab>> = [
+    {
+      key: 'figures',
+      label: S.workbench.figuresTab,
+      cue: figureList.length > 0 ? String(figureList.length) : undefined,
+    },
+    {
+      key: 'tables',
+      label: S.workbench.tablesTab,
+      cue: tableList.length > 0
+        ? String(tableList.length)
+        : tables?.visual_state === 'ready'
+          ? '0'
+          : undefined,
+    },
+  ];
+
+  const readingSubTabs: ReadonlyArray<SubTabItem<ReadingSubTab>> = [
+    {
+      key: 'guide',
+      label: S.workbench.guideTab,
+      cue: sharedGuide?.guide ? '저장됨' : undefined,
+    },
+    {
+      key: 'terminology',
+      label: '용어 사전',
+      cue: sharedTerms.length > 0 ? String(sharedTerms.length) : undefined,
+    },
+  ];
+
+  const showReturnToSummaryInVisuals =
+    (visualsSubTab === 'figures' && returnFromSummary === 'figures')
+    || (visualsSubTab === 'tables' && returnFromSummary === 'tables');
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface">
+    <div className="wb-analysis-panel flex h-full min-h-0 flex-col bg-surface">
       <div className="sticky top-0 z-20 flex max-h-[55%] flex-col border-b border-border/70 bg-bg">
-        <div className={`min-h-0 overflow-y-auto overscroll-contain px-6 ${compactCompleted ? 'pt-2 pb-1' : 'pt-2.5 pb-1'}`}>
+        <div className="wb-analysis-gutter min-h-0 overflow-y-auto overscroll-contain">
           {compactCompleted ? (
-            <div data-status-compact className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-fg-secondary">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                <AppIcon name="success" className="motion-success h-3.5 w-3.5 text-success" />
-                <span className="font-semibold text-fg">{workbenchStatus.runStateLabel}</span>
-                <span className="tabular-nums">완료 {workbenchStatus.completedCount}{skippedPhases.length > 0 ? `, 건너뜀 ${skippedPhases.length}` : ''}</span>
-                {inlineCostSummary && (
-                  <>
-                    <span className="text-border" aria-hidden="true">·</span>
-                    <span className="tabular-nums text-fg-muted">{inlineCostSummary}</span>
-                  </>
-                )}
-                {skippedPhases.length > 0 && (
-                  <details className="relative text-fg-muted">
-                    <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-accent">건너뛴 단계 보기</summary>
-                    <ul className="mt-1 break-words rounded-surface border border-border bg-surface p-3">
-                      {skippedPhases.map((phase) => (
-                        <li key={phase.phase}>{PHASE_META[phase.phase].label}: {phase.error_message || S.status.skipped}</li>
-                      ))}
-                    </ul>
-                  </details>
+            <div data-status-compact className="wb-status-band wb-status-band--compact">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-fg-secondary">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <AppIcon name="success" className="motion-success h-3.5 w-3.5 text-success" />
+                  <span className="font-semibold text-fg">{workbenchStatus.runStateLabel}</span>
+                  <span className="tabular-nums">완료 {workbenchStatus.completedCount}{skippedPhases.length > 0 ? `, 건너뜀 ${skippedPhases.length}` : ''}</span>
+                  {inlineCostSummary && (
+                    <>
+                      <span className="text-border" aria-hidden="true">·</span>
+                      <span className="tabular-nums text-fg-muted">{inlineCostSummary}</span>
+                    </>
+                  )}
+                  {skippedPhases.length > 0 && (
+                    <details className="relative text-fg-muted">
+                      <summary className="cursor-pointer focus-visible:outline-2 focus-visible:outline-accent">건너뛴 단계 보기</summary>
+                      <ul className="mt-1 break-words rounded-surface border border-border bg-surface p-3">
+                        {skippedPhases.map((phase) => (
+                          <li key={phase.phase}>{PHASE_META[phase.phase].label}: {phase.error_message || S.status.skipped}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+                {hasRuntimeDetails && (status?.runtime_state !== undefined || status?.completion_checks?.length) && (
+                  <button
+                    type="button"
+                    data-status-details-toggle
+                    aria-expanded={detailsExpanded}
+                    aria-controls={detailsRegionId}
+                    onClick={() => setDetailsExpanded((prev) => !prev)}
+                    className="analysis-status-toggle"
+                  >
+                    <span>{detailsExpanded ? '상세 접기' : '상세'}</span>
+                    <AppIcon
+                      name="chevron-down"
+                      className={`h-3 w-3 transition-transform duration-150 ${detailsExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden="true"
+                    />
+                  </button>
                 )}
               </div>
-              {hasRuntimeDetails && (status?.runtime_state !== undefined || status?.completion_checks?.length) && (
-                <button
-                  type="button"
-                  data-status-details-toggle
-                  aria-expanded={detailsExpanded}
-                  aria-controls={detailsRegionId}
-                  onClick={() => setDetailsExpanded((prev) => !prev)}
-                  className="analysis-status-toggle"
-                >
-                  <span>{detailsExpanded ? '상세 접기' : '상세'}</span>
-                  <AppIcon
-                    name="chevron-down"
-                    className={`h-3 w-3 transition-transform duration-150 ${detailsExpanded ? 'rotate-180' : ''}`}
-                    aria-hidden="true"
-                  />
-                </button>
-              )}
             </div>
           ) : (
-            <div className="analysis-status-bar" data-status-tone={workbenchStatus.statusTone}>
+            <div className="analysis-status-bar wb-status-band" data-status-tone={workbenchStatus.statusTone}>
               <span className="sr-only">{S.workbench.statusRailTitle}</span>
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
                   {isActiveRun ? (
                     <span className="analysis-status-pulse" aria-hidden="true" />
                   ) : workbenchStatus.statusTone === 'danger' ? (
                     <AppIcon name="error" className="h-3.5 w-3.5 shrink-0 text-danger" />
+                  ) : workbenchStatus.statusTone === 'warning' ? (
+                    <AppIcon name="warning" className="h-3.5 w-3.5 shrink-0 text-warning" />
                   ) : workbenchStatus.statusTone === 'success' ? (
                     <AppIcon name="success" className="h-3.5 w-3.5 shrink-0 text-success" />
                   ) : (
                     <span className="h-2 w-2 shrink-0 rounded-full bg-accent" aria-hidden="true" />
                   )}
-                  <h3 className="whitespace-nowrap text-[13px] font-semibold text-fg">
+                  <h3 className={`whitespace-nowrap text-sm font-semibold ${
+                    workbenchStatus.statusTone === 'warning'
+                      ? 'text-warning-fg'
+                      : workbenchStatus.statusTone === 'danger'
+                        ? 'text-danger-fg'
+                        : 'text-fg'
+                  }`}>
                     {isActiveRun ? '분석 중' : workbenchStatus.displayStatusLabel}
                   </h3>
                   {workbenchStatus.totalCount > 0 && (
@@ -1135,7 +1455,7 @@ export default function AnalysisPanel({
                 <div className="flex shrink-0 items-center gap-1.5">
                   {status && analysisNeedsReconciliation(status) && status.execution_id && onReconcile && (
                     <button
-                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-danger-fg"
+                      className="btn-secondary inline-flex h-8 items-center gap-1 px-2.5 text-xs font-medium text-danger-fg"
                       type="button"
                       data-reconcile-trigger
                       onClick={() => setReconcileModalOpen(true)}
@@ -1145,7 +1465,7 @@ export default function AnalysisPanel({
                   )}
                   {retry && status?.execution_id && (
                     <button
-                      className="btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium"
+                      className="btn-secondary inline-flex h-8 items-center gap-1 px-2.5 text-xs font-medium"
                       type="button"
                       onClick={() => setRetryId(status.execution_id ?? null)}
                     >
@@ -1190,23 +1510,92 @@ export default function AnalysisPanel({
                 </div>
               </div>
 
-              <div
-                className="mt-2 h-[2px] rounded-full bg-border"
-                role="progressbar"
-                aria-label={S.workbench.statusRailTitle}
-                aria-valuemin={0}
-                aria-valuemax={Math.max(workbenchStatus.totalCount, 1)}
-                aria-valuenow={Math.round(workbenchStatus.progressRatio * workbenchStatus.totalCount)}
-              >
+              {/* 1-Line 5+3 Mini Stepper Progress Bar (Axis 13:B, GPU-safe scaleX fill) */}
+              <div className="mini-stepper-row" data-mini-stepper>
                 <div
-                  className={`h-[2px] rounded-full transition-[width] duration-500 ease-out ${
-                    workbenchStatus.statusTone === 'danger' ? 'bg-danger' : 'bg-accent'
-                  }`}
-                  style={{ width: `${Math.round(workbenchStatus.progressRatio * 100)}%` }}
+                  role="progressbar"
+                  aria-label={S.workbench.statusRailTitle}
+                  aria-valuemin={0}
+                  aria-valuemax={Math.max(workbenchStatus.totalCount, 1)}
+                  aria-valuenow={Math.round(workbenchStatus.progressRatio * workbenchStatus.totalCount)}
+                  className="sr-only"
                 />
+                <div className="mini-stepper" role="group" aria-label="분석 단계 진행 현황">
+                  <div className="mini-stepper-group mini-stepper-group--core" data-stepper-group="core">
+                    {stepSegments.core.map((seg) => (
+                      <button
+                        key={seg.id}
+                        type="button"
+                        data-stepper-segment={seg.id}
+                        data-seg-status={seg.status}
+                        disabled={seg.status === 'pending'}
+                        title={segmentTitle(seg)}
+                        aria-label={segmentTitle(seg)}
+                        onClick={() => openStage(seg.id)}
+                        className="mini-stepper-seg"
+                      >
+                        <span className="mini-stepper-track">
+                          <span
+                            className="mini-stepper-fill"
+                            style={{ transform: `scaleX(${segmentScale(seg.status)})` }}
+                          />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  {stepSegments.deliverables.length > 0 && (
+                    <>
+                      <span className="mini-stepper-sep" aria-hidden="true" data-stepper-separator />
+                      <div
+                        className="mini-stepper-group mini-stepper-group--deliverables"
+                        data-stepper-group="deliverables"
+                      >
+                        {stepSegments.deliverables.map((seg) => (
+                          <button
+                            key={seg.id}
+                            type="button"
+                            data-stepper-segment={seg.id}
+                            data-seg-status={seg.status}
+                            disabled={seg.status === 'pending' || seg.status === 'skipped' || seg.status === 'unsupported'}
+                            title={segmentTitle(seg)}
+                            aria-label={segmentTitle(seg)}
+                            onClick={() => openStage(seg.id)}
+                            className="mini-stepper-seg"
+                          >
+                            <span className="mini-stepper-track">
+                              <span
+                                className="mini-stepper-fill"
+                                style={{ transform: `scaleX(${segmentScale(seg.status)})` }}
+                              />
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
 
-              {failedPhases.length > 0 && (
+              {nonCompleteHighlights.length > 0 && (
+                <div className="mini-stepper-legend" data-stepper-highlights>
+                  {nonCompleteHighlights.map((seg) => (
+                    <span
+                      key={seg.id}
+                      className={
+                        seg.status === 'error' || seg.status === 'missing'
+                          ? 'text-danger-fg'
+                          : seg.status === 'partial'
+                            ? 'text-warning-fg'
+                            : 'text-fg-muted'
+                      }
+                    >
+                      {seg.label}: {SEGMENT_STATUS_LABELS[seg.status]}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {failedItems.length > 0 && (
                 <div
                   role="alert"
                   data-status-failure
@@ -1221,14 +1610,25 @@ export default function AnalysisPanel({
               )}
 
               {showInlineNextAction && (
-                <p data-status-next-action className="mt-1.5 text-xs leading-snug text-fg-muted">
+                <p
+                  data-status-next-action
+                  className={`mt-1.5 text-xs leading-snug ${
+                    workbenchStatus.statusTone === 'warning'
+                      ? 'text-warning-fg'
+                      : 'text-fg-muted'
+                  }`}
+                >
                   {workbenchStatus.nextActionLabel}
                 </p>
               )}
 
               {hasPhaseSteps && stepsExpanded && status && (
                 <div id={stepsRegionId} data-status-steps-panel className="analysis-status-steps-panel">
-                  <ProgressTracker phases={status.phases} onSelect={openPhase} />
+                  <ProgressTracker
+                    phases={status.phases}
+                    completionChecks={status.completion_checks}
+                    onSelectStage={(stage) => openStage(stage, true)}
+                  />
                 </div>
               )}
             </div>
@@ -1249,8 +1649,8 @@ export default function AnalysisPanel({
 
           {status && analysisNeedsReconciliation(status) && status.execution_id && onReconcile && (
             <Modal open={reconcileModalOpen} onClose={() => setReconcileModalOpen(false)} title="미확인 상태 정리">
-              <p className="mb-4 text-sm text-fg-secondary leading-relaxed">
-                중단된 요청의 원격 응답을 확인할 수 없습니다. 공급사에 비용이 이미 청구되었을 수 있으며, 자동으로 다시 요청하지 않습니다. 잠금을 해제하면 예약 금액 전액이 비용 추정치에 반영되고 다시 분석할 수 있습니다.
+              <p className="mb-4 text-sm leading-relaxed text-fg-secondary">
+                중단된 요청의 원격 응답을 확인할 수 없어요. 공급사에 비용이 이미 청구되었을 수 있으며, 자동으로 다시 요청하지 않아요. 잠금을 해제하면 예약 금액 전액이 비용 추정치에 반영되고 다시 분석할 수 있어요.
               </p>
               <div className="flex gap-2">
                 <button
@@ -1275,7 +1675,7 @@ export default function AnalysisPanel({
               id={detailsRegionId}
               data-status-details-panel
               hidden={!detailsExpanded}
-              className="mt-2.5 mb-1.5 space-y-2.5 rounded-surface border border-border/60 bg-surface px-4 py-3"
+              className="mt-2.5 mb-2 space-y-2.5 rounded-surface border border-border/60 bg-surface px-4 py-3"
             >
               {!compactCompleted && !showInlineNextAction && (
                 <p data-status-next-action className="text-xs leading-relaxed text-fg-secondary">
@@ -1296,7 +1696,7 @@ export default function AnalysisPanel({
                     })()}
                   </summary>
                   <div className="completion-check-content">
-                    <p className="mt-2 text-fg-muted">저장된 결과의 필수 항목과 파일을 확인합니다. 과학적 정확성은 원문과 별도로 검토해 주세요.</p>
+                    <p className="mt-2 text-fg-muted">저장된 결과의 필수 항목과 파일을 확인해요. 과학적 정확성은 원문과 별도로 검토해 주세요.</p>
                     <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-accent" aria-label="단계별 산출물 상태" tabIndex={0}>
                       {status?.completion_checks?.map((check) => (
                         <li key={check.stage} className="min-w-0 break-words">
@@ -1311,7 +1711,7 @@ export default function AnalysisPanel({
             </div>
           )}
         </div>
-        <div className="shrink-0 px-6">
+        <div className="wb-analysis-gutter shrink-0">
           <AnalysisTabs tabs={tabs} activeKey={activeTab} onSelect={selectTab} />
         </div>
       </div>
@@ -1324,76 +1724,101 @@ export default function AnalysisPanel({
           if (activeTab === 'summary') summaryScrollTop.current = event.currentTarget.scrollTop;
         }}
       >
-          <div key={paperId} ref={summaryRef} data-summary-panel hidden={activeTab !== 'summary'} className="reading-panel-content space-y-6">
-            <div className="workbench-tab-heading">
-              <h2 className="text-lg font-semibold text-fg">{S.workbench.summaryTab}</h2>
-              {hasAnySummaryCopy && (
-                <CopyButton
-                  text={buildFullSummaryCopyText}
-                  label="요약 전체 복사"
-                  textLabel="전체 복사"
-                  className="ml-auto"
-                />
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <PhaseSection
-                phaseName="screening"
-                phaseStatus={getPhaseStatus('screening')}
-                errorMessage={getPhaseErrorMessage('screening')}
-                content={screeningContent}
-                defaultExpanded={true}
-                expanded={screeningExpanded}
-                onExpandedChange={setScreeningExpanded}
-                summaryLine={screeningSummary.summaryLine}
-                collapsedMeta={screeningSummary.collapsedMeta}
-                expandedMeta={screeningSummary.expandedMeta}
-                metaItems={screeningSummary.metaItems}
-                tone={screeningSummary.tone}
-                citations={summaryCitations}
-                copyText={screeningContent ?? undefined}
-              />
-
-              <PhaseSection
-                phaseName="deep_dive"
-                phaseStatus={getPhaseStatus('deep_dive')}
-                errorMessage={getPhaseErrorMessage('deep_dive')}
-                content={null}
-                defaultExpanded={true}
-                expanded={deepDiveExpanded}
-                onExpandedChange={setDeepDiveExpanded}
-                summaryLine={deepDiveSummary.summaryLine}
-                collapsedMeta={deepDiveSummary.collapsedMeta}
-                expandedMeta={deepDiveSummary.expandedMeta}
-                tone={deepDiveSummary.tone}
-                citations={summaryCitations}
-                copyText={deepDiveCopyText}
-              >
-                {deepDiveData && <DeepDiveSummary data={deepDiveData} citations={summaryCitations} />}
-              </PhaseSection>
-
-              <PhaseSection
-                phaseName="citation"
-                phaseStatus={getPhaseStatus('citation')}
-                errorMessage={getPhaseErrorMessage('citation')}
-                content={citationContent}
-                defaultExpanded={false}
-                expanded={citationExpanded}
-                onExpandedChange={setCitationExpanded}
-                summaryLine={citationSummary.summaryLine}
-                collapsedMeta={citationSummary.collapsedMeta}
-                expandedMeta={citationSummary.expandedMeta}
-                tone={citationSummary.tone}
-                citations={summaryCitations}
-                copyText={citationContent ?? undefined}
+        {/* 1. 요약 */}
+        <div
+          key={paperId}
+          ref={summaryRef}
+          id={`${tabsBaseId}-panel-summary`}
+          role="tabpanel"
+          aria-labelledby={`${tabsBaseId}-tab-summary`}
+          data-summary-panel
+          hidden={activeTab !== 'summary'}
+          className="reading-panel-content space-y-5"
+        >
+          {hasAnySummaryCopy && (
+            <div className="flex items-center justify-end">
+              <CopyButton
+                text={buildFullSummaryCopyText}
+                label="요약 전체 복사"
+                textLabel="전체 복사"
               />
             </div>
-            {paperId && results && <ReportExport key={paperId} paperId={paperId} supported={canInteract} />}
+          )}
+
+          <div className="space-y-1">
+            <PhaseSection
+              phaseName="screening"
+              phaseStatus={getPhaseStatus('screening')}
+              errorMessage={getPhaseErrorMessage('screening')}
+              content={screeningContent}
+              defaultExpanded={true}
+              expanded={screeningExpanded}
+              onExpandedChange={setScreeningExpanded}
+              summaryLine={screeningSummary.summaryLine}
+              collapsedMeta={screeningSummary.collapsedMeta}
+              expandedMeta={screeningSummary.expandedMeta}
+              metaItems={screeningSummary.metaItems}
+              tone={screeningSummary.tone}
+              citations={summaryCitations}
+              copyText={screeningContent ?? undefined}
+            />
+
+            <PhaseSection
+              phaseName="deep_dive"
+              phaseStatus={getPhaseStatus('deep_dive')}
+              errorMessage={getPhaseErrorMessage('deep_dive')}
+              content={null}
+              defaultExpanded={true}
+              expanded={deepDiveExpanded}
+              onExpandedChange={setDeepDiveExpanded}
+              summaryLine={deepDiveSummary.summaryLine}
+              collapsedMeta={deepDiveSummary.collapsedMeta}
+              expandedMeta={deepDiveSummary.expandedMeta}
+              tone={deepDiveSummary.tone}
+              citations={summaryCitations}
+              copyText={deepDiveCopyText}
+            >
+              {deepDiveData && <DeepDiveSummary data={deepDiveData} citations={summaryCitations} />}
+            </PhaseSection>
+
+            <PhaseSection
+              phaseName="citation"
+              phaseStatus={getPhaseStatus('citation')}
+              errorMessage={getPhaseErrorMessage('citation')}
+              content={citationContent}
+              defaultExpanded={false}
+              expanded={citationExpanded}
+              onExpandedChange={setCitationExpanded}
+              summaryLine={citationSummary.summaryLine}
+              collapsedMeta={citationSummary.collapsedMeta}
+              expandedMeta={citationSummary.expandedMeta}
+              tone={citationSummary.tone}
+              citations={summaryCitations}
+              copyText={citationContent ?? undefined}
+            />
           </div>
+          {paperId && results && <ReportExport key={paperId} paperId={paperId} supported={canInteract} />}
+        </div>
 
+        {/* 2. 종합 */}
         {activeTab === 'synthesis' && (
-          <div className="reading-panel-content space-y-5">
+          <div
+            id={`${tabsBaseId}-panel-synthesis`}
+            role="tabpanel"
+            aria-labelledby={`${tabsBaseId}-tab-synthesis`}
+            className="reading-panel-content space-y-5"
+          >
+            {returnFromSummary === 'synthesis' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
+                  onClick={() => selectTab('summary')}
+                >
+                  요약으로 돌아가기
+                </button>
+              </div>
+            )}
             <SynthesisView
               paperId={paperId ? Number(paperId) : null}
               synthesis={synthesis ?? null}
@@ -1413,95 +1838,105 @@ export default function AnalysisPanel({
           </div>
         )}
 
+        {/* 2 (Review). 리뷰 지도 */}
         {activeTab === 'review' && isReview && (
-          <div className="reading-panel-content">
+          <div
+            id={`${tabsBaseId}-panel-review`}
+            role="tabpanel"
+            aria-labelledby={`${tabsBaseId}-tab-review`}
+            className="reading-panel-content"
+          >
             {reviewMap
               ? <ReviewMapView reviewMap={reviewMap} onJumpToPage={onGuideJumpToPage} />
               : <p className="text-sm text-fg-muted">{S.reviewMap.unavailable}</p>}
           </div>
         )}
 
-        <div hidden={activeTab !== 'guide'} className="reading-panel-content">
-          <ReadingGuideTab
-            key={paperId}
-            paperId={paperId ?? null}
-            generationSupported={canInteract && chatModel !== null}
-            onJumpToPage={onGuideJumpToPage}
-            onSearchInPdf={onGuideSearchInPdf}
-            sectionAnswers={extensions?.kind === 'current' ? extensions.sectionAnswers : undefined}
-            onOpenSummary={openSummary}
-          />
-        </div>
-
-        <div hidden={activeTab !== 'terminology'} className="reading-panel-content">
-          <TerminologyTab key={paperId} paperId={paperId ?? null} generationSupported={canInteract && chatModel !== null} onSearchInPdf={onGuideSearchInPdf} />
-        </div>
-
-        {activeTab === 'figures' && (
-          <div className="reading-panel-content space-y-5">
-            <div className="workbench-tab-heading">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <AppIcon name="figures" className="w-4 h-4 text-accent" />
-                  <h3 className="text-lg font-semibold text-fg">{S.workbench.figuresTab}</h3>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-                  {visualSummary.figureLine || '시각 검증 결과와 Figure를 한곳에서 확인할 수 있어요.'}
-                </p>
-                {visualSummary.detailLine && <p className="mt-1 text-2xs text-fg-muted">{visualSummary.detailLine}</p>}
-              </div>
-              {returnFromSummary === 'figures' && <button type="button" className="btn-ghost shrink-0 px-2.5 py-1 text-xs" onClick={() => selectTab('summary')}>요약으로 돌아가기</button>}
-            </div>
-
-            <FigureGallery
-              figures={figureList}
-              paperId={paperId ?? ''}
-              generationSupported={canInteract && figureModel !== null}
-              cancelSupported={(interactiveSupported ?? status?.interactive_supported) === true}
-              loading={getPhaseStatus('visual') === 'running'}
-              visualState={figures?.visual_state}
-              visualError={figures?.visual_error}
-              artifactsReady={figures?.artifacts_ready}
-              artifactsError={figures?.artifacts_error}
-              onJumpToFigurePage={onJumpToFigurePage}
+        {/* 3. 시각자료 (2nd-tier: 그림 / 표) */}
+        {activeTab === 'visuals' && (
+          <div
+            id={`${tabsBaseId}-panel-visuals`}
+            role="tabpanel"
+            aria-labelledby={`${tabsBaseId}-tab-visuals`}
+            className="reading-panel-content space-y-5"
+          >
+            <QuietSubTabs
+              items={visualsSubTabs}
+              activeKey={visualsSubTab}
+              onSelect={selectVisualsSubTab}
+              ariaLabel="시각자료 하위 탭"
+              rightSlot={showReturnToSummaryInVisuals ? (
+                <button
+                  type="button"
+                  className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
+                  onClick={() => selectTab('summary')}
+                >
+                  요약으로 돌아가기
+                </button>
+              ) : undefined}
             />
+
+            {visualsSubTab === 'figures' ? (
+              <div className="space-y-4">
+                <div className="min-w-0">
+                  <p className="text-xs leading-relaxed text-fg-secondary">
+                    {visualSummary.figureLine || '시각 검증 결과와 그림을 한곳에서 확인할 수 있어요.'}
+                  </p>
+                  {visualSummary.detailLine && (
+                    <p className="mt-1 text-2xs text-fg-muted">{visualSummary.detailLine}</p>
+                  )}
+                </div>
+
+                <FigureGallery
+                  figures={figureList}
+                  paperId={paperId ?? ''}
+                  generationSupported={canInteract && figureModel !== null}
+                  cancelSupported={(interactiveSupported ?? status?.interactive_supported) === true}
+                  loading={getPhaseStatus('visual') === 'running'}
+                  visualState={figures?.visual_state}
+                  visualError={figures?.visual_error}
+                  artifactsReady={figures?.artifacts_ready}
+                  artifactsError={figures?.artifacts_error}
+                  onJumpToFigurePage={onJumpToFigurePage}
+                />
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="min-w-0">
+                  <p className="text-xs leading-relaxed text-fg-secondary">
+                    {visualSummary.tableLine || '복구한 표 구조와 저장한 CSV/HTML 자산을 한곳에서 확인할 수 있어요.'}
+                  </p>
+                  {visualSummary.detailLine && (
+                    <p className="mt-1 text-2xs text-fg-muted">{visualSummary.detailLine}</p>
+                  )}
+                </div>
+
+                <TableGallery
+                  tables={tableList}
+                  loading={getPhaseStatus('visual') === 'running'}
+                  visualState={tables?.visual_state}
+                  visualError={tables?.visual_error}
+                  artifactsReady={tables?.artifacts_ready}
+                  artifactsError={tables?.artifacts_error}
+                  onJumpToTablePage={onJumpToTablePage}
+                />
+              </div>
+            )}
           </div>
         )}
 
-        {activeTab === 'tables' && (
-          <div className="reading-panel-content space-y-5">
-            <div className="workbench-tab-heading">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <AppIcon name="tables" className="w-4 h-4 text-accent" />
-                  <h3 className="text-lg font-semibold text-fg">{S.workbench.tablesTab}</h3>
-                </div>
-                <p className="mt-1 text-xs leading-relaxed text-fg-muted">
-                  {visualSummary.tableLine || '복구한 Table 구조와 저장한 CSV/HTML 자산을 한곳에서 확인할 수 있어요.'}
-                </p>
-                {visualSummary.detailLine && <p className="mt-1 text-2xs text-fg-muted">{visualSummary.detailLine}</p>}
-              </div>
-              {returnFromSummary === 'tables' && <button type="button" className="btn-ghost shrink-0 px-2.5 py-1 text-xs" onClick={() => selectTab('summary')}>요약으로 돌아가기</button>}
-            </div>
-
-            <TableGallery
-              tables={tableList}
-              loading={getPhaseStatus('visual') === 'running'}
-              visualState={tables?.visual_state}
-              visualError={tables?.visual_error}
-              artifactsReady={tables?.artifacts_ready}
-              artifactsError={tables?.artifacts_error}
-              onJumpToTablePage={onJumpToTablePage}
-            />
-          </div>
-        )}
-
+        {/* 4. 레시피 */}
         {activeTab === 'recipe' && (
-          <div className="reading-panel-content space-y-5">
+          <div
+            id={`${tabsBaseId}-panel-recipe`}
+            role="tabpanel"
+            aria-labelledby={`${tabsBaseId}-tab-recipe`}
+            className="reading-panel-content space-y-5"
+          >
             <div className="workbench-tab-heading">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <AppIcon name="recipe" className="w-4 h-4 text-accent" />
+                  <AppIcon name="recipe" className="h-4 w-4 text-accent" />
                   <h3 className="text-lg font-semibold text-fg">
                     {S.workbench.recipeTab}
                   </h3>
@@ -1522,7 +1957,7 @@ export default function AnalysisPanel({
             <div className="border-t border-border/45 pt-5">
               <div className="mb-3 flex items-center gap-2">
                 <AppIcon name="experiment" className="h-4 w-4 text-accent" />
-                <h3 className="text-sm font-[650] text-fg">{S.workbench.experimentTab}</h3>
+                <h3 className="text-sm font-semibold text-fg">{S.workbench.experimentTab}</h3>
               </div>
               {status?.runtime_state !== undefined && !status.local_experiment_plan && !awaitingRecipe ? (
                 <p className="text-sm text-fg-muted">현재 실행 환경에서는 실험 계획서를 별도로 생성할 수 없어요.</p>
@@ -1540,6 +1975,45 @@ export default function AnalysisPanel({
             </div>
           </div>
         )}
+
+        {/* 5. 읽기 도구 (2nd-tier: 읽기 안내 / 용어 사전 — 둘 다 마운트 유지해 검색·비교 상태 보존) */}
+        <div
+          id={`${tabsBaseId}-panel-reading`}
+          role="tabpanel"
+          aria-labelledby={`${tabsBaseId}-tab-reading`}
+          hidden={activeTab !== 'reading'}
+          className="reading-panel-content space-y-5"
+        >
+          <QuietSubTabs
+            items={readingSubTabs}
+            activeKey={readingSubTab}
+            onSelect={selectReadingSubTab}
+            ariaLabel="읽기 도구 하위 탭"
+          />
+
+          <div hidden={readingSubTab !== 'guide'}>
+            <ReadingGuideTab
+              key={paperId}
+              paperId={paperId ?? null}
+              generationSupported={generationSupported}
+              generationUnavailableReason={generationUnavailableReason}
+              onJumpToPage={onGuideJumpToPage}
+              onSearchInPdf={onGuideSearchInPdf}
+              sectionAnswers={extensions?.kind === 'current' ? extensions.sectionAnswers : undefined}
+              onOpenSummary={openSummary}
+            />
+          </div>
+
+          <div hidden={readingSubTab !== 'terminology'}>
+            <TerminologyTab
+              key={paperId}
+              paperId={paperId ?? null}
+              generationSupported={generationSupported}
+              generationUnavailableReason={generationUnavailableReason}
+              onSearchInPdf={onGuideSearchInPdf}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

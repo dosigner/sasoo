@@ -356,7 +356,7 @@ async fn paper_route(
             let mut context=match_selection(&pages[selection.page-1..selection.end_page],selection)?;
             if context.status=="matched" {
                 context.source=Some(format!("native extraction {} (not independently confirmed)",receipt.version));
-                context.reason="저장된 native 추출 본문에서 유일하게 일치했어. 원본 페이지의 독립 검증은 아직 없어.".into();
+                context.reason="저장된 본문에서 한 곳과 일치해요. 원본 페이지 대조 검증은 아직 거치지 않았어요.".into();
             }
             let boxes=if context.status=="matched" && context.selection.page==context.selection.end_page {
                 document.highlight(context.selection.page,&context.selection.text)

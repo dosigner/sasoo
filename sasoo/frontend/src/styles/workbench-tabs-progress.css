@@ -1,0 +1,571 @@
+/* Scoped styles for Workbench header rhythm, 2-tier editorial tabs (Axes 09:B, 10:C),
+ * 5+3 mini stepper progress bar (Axis 13:B), and optical alignment (Axes 07:B, 08:B).
+ * Does not modify global :root/.dark palette tokens.
+ */
+
+/* ── Workbench Header slim 48px single-row rhythm (AL-02, AL-09, Conflict ④) ── */
+.wb-header {
+  min-height: 48px;
+  padding: 6px 16px;
+}
+
+.wb-header-control-sm {
+  height: 32px;
+  min-height: 32px;
+}
+
+.wb-header-control-md {
+  height: 36px;
+  min-height: 36px;
+}
+
+.wb-split-group {
+  height: 36px;
+  padding: 3px;
+}
+
+.wb-split-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  line-height: 1;
+}
+
+/* ── Analysis Panel container & horizon lock (AL-01, AL-05, LAY-03, LAY-10) ── */
+.wb-analysis-panel {
+  container: analysis-panel / inline-size;
+  --wb-gutter-x: 1.5rem; /* 24px — identical for sticky header and reading content (Δ0px) */
+  --wb-track-empty: rgb(134 134 144 / 0.55); /* >= 3:1 border/track cue on Light bg */
+  --wb-track-border: rgb(134 134 144 / 0.72);
+  --wb-track-bg: rgb(134 134 144 / 0.22);
+}
+
+.dark .wb-analysis-panel {
+  --wb-track-empty: rgb(138 138 150 / 0.55); /* >= 3:1 track cue on Dark bg */
+  --wb-track-border: rgb(138 138 150 / 0.78);
+  --wb-track-bg: rgb(138 138 150 / 0.24);
+}
+
+.wb-analysis-gutter {
+  padding-inline: var(--wb-gutter-x);
+}
+
+.wb-analysis-panel .reading-panel-content {
+  padding: 1.5rem var(--wb-gutter-x) 5rem;
+}
+
+@container analysis-panel (width < 36rem) {
+  .wb-analysis-gutter {
+    --wb-gutter-x: 1rem;
+    padding-inline: var(--wb-gutter-x);
+  }
+
+  .wb-analysis-panel .reading-panel-content {
+    padding: 1.25rem 1rem 4.5rem;
+  }
+}
+
+/* Top status horizon band — aligned tightly with left PDF toolbar (~44-48px slim target) */
+.wb-status-band {
+  min-height: 46px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 7px 6px;
+  border-bottom: 1px solid rgb(var(--border) / 0.55);
+}
+
+.wb-status-band--compact {
+  min-height: 46px;
+  padding-block: 6px;
+}
+
+/* Uniform 32px control height for status toggles (AL-02, P2-2) */
+.wb-analysis-panel .analysis-status-toggle {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+/* ── 1-Line 5+3 Mini Stepper Progress Bar (Axis 13:B) ── */
+.mini-stepper-row {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mini-stepper {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+}
+
+.mini-stepper-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+}
+
+.mini-stepper-group--core {
+  flex: 5 1 0%;
+}
+
+.mini-stepper-group--deliverables {
+  flex: 3 1 0%;
+}
+
+.mini-stepper-sep {
+  flex: none;
+  width: 1px;
+  height: 12px;
+  margin-inline: 3px;
+  background: rgb(var(--fg-muted) / 0.45);
+  border-radius: 9999px;
+}
+
+.mini-stepper-seg {
+  position: relative;
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  align-items: center;
+  height: 20px; /* expanded hit target without adding chrome height */
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.mini-stepper-seg:disabled {
+  cursor: default;
+}
+
+.mini-stepper-seg:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 1px;
+  border-radius: var(--radius-control);
+}
+
+.mini-stepper-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--wb-track-bg);
+  box-shadow: inset 0 0 0 1px var(--wb-track-border);
+}
+
+.mini-stepper-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  transform-origin: left center;
+  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: transform;
+}
+
+.mini-stepper-seg[data-seg-status='completed'] .mini-stepper-track {
+  box-shadow: none;
+}
+
+.mini-stepper-seg[data-seg-status='completed'] .mini-stepper-fill {
+  background: rgb(var(--success));
+}
+
+.mini-stepper-seg[data-seg-status='running'] .mini-stepper-track {
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.6);
+}
+
+.mini-stepper-seg[data-seg-status='running'] .mini-stepper-fill {
+  background: rgb(var(--accent));
+}
+
+.mini-stepper-seg[data-seg-status='partial'] .mini-stepper-track {
+  box-shadow: inset 0 0 0 1px rgb(var(--warning) / 0.7);
+}
+
+.mini-stepper-seg[data-seg-status='partial'] .mini-stepper-fill {
+  background: rgb(var(--warning));
+}
+
+.mini-stepper-seg[data-seg-status='error'] .mini-stepper-track,
+.mini-stepper-seg[data-seg-status='missing'] .mini-stepper-track {
+  box-shadow: none;
+}
+
+.mini-stepper-seg[data-seg-status='error'] .mini-stepper-fill,
+.mini-stepper-seg[data-seg-status='missing'] .mini-stepper-fill {
+  background: rgb(var(--danger));
+}
+
+.mini-stepper-seg[data-seg-status='skipped'] .mini-stepper-track,
+.mini-stepper-seg[data-seg-status='unsupported'] .mini-stepper-track {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(var(--fg-muted) / 0.24),
+    rgb(var(--fg-muted) / 0.24) 3px,
+    transparent 3px,
+    transparent 6px
+  );
+  box-shadow: inset 0 0 0 1px rgb(var(--fg-muted) / 0.55);
+}
+
+.mini-stepper-seg[data-seg-status='skipped'] .mini-stepper-fill,
+.mini-stepper-seg[data-seg-status='unsupported'] .mini-stepper-fill {
+  background: transparent;
+}
+
+.mini-stepper-seg[data-seg-status='pending'] .mini-stepper-fill {
+  background: transparent;
+}
+
+.mini-stepper-seg:not(:disabled):hover .mini-stepper-track {
+  filter: brightness(0.95);
+}
+
+.dark .mini-stepper-seg:not(:disabled):hover .mini-stepper-track {
+  filter: brightness(1.12);
+}
+
+.mini-stepper-legend {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+/* ── ProgressTracker 5+3 expanded timeline enhancements (Axis 13:B, P1-6, P2-1) ── */
+.phase-step-state[data-phase-state='partial'] {
+  color: rgb(var(--warning-fg));
+}
+
+.phase-step-state[data-phase-state='missing'] {
+  color: rgb(var(--danger-fg));
+}
+
+.phase-step-state[data-phase-state='unsupported'] {
+  color: rgb(var(--fg-muted));
+}
+
+.phase-step-detail--warning {
+  color: rgb(var(--warning-fg));
+}
+
+.phase-deliverables-group {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed rgb(var(--border) / 0.8);
+}
+
+.phase-deliverables-heading {
+  margin: 0 0 6px 6px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  color: rgb(var(--fg-muted));
+  letter-spacing: 0.01em;
+}
+
+.phase-steps--deliverables .phase-step::before {
+  display: none;
+}
+
+/* Reduced motion: replace spinning half-arc with static active double-ring dot (P1-6) */
+@media (prefers-reduced-motion: reduce) {
+  .mini-stepper-fill {
+    transition: none;
+  }
+
+  .phase-step-spinner {
+    animation: none;
+    border: 2px solid rgb(var(--accent));
+    background: rgb(var(--accent));
+    box-shadow: inset 0 0 0 3px rgb(var(--surface));
+  }
+}
+
+[data-reduced-motion='true'] .mini-stepper-fill {
+  transition: none;
+}
+
+[data-reduced-motion='true'] .phase-step-spinner {
+  animation: none;
+  border: 2px solid rgb(var(--accent));
+  background: rgb(var(--accent));
+  box-shadow: inset 0 0 0 3px rgb(var(--surface));
+}
+
+/* ── 1st-Tier Editorial Underline Tabs (Axes 09:B + 10:C, Lucian #048, ZERO outer capsule) ── */
+.editorial-tabs-shell.analysis-tabs-shell {
+  --analysis-tab-strip-bg: rgb(var(--bg));
+  position: relative;
+  min-width: 0;
+  padding-block: 0;
+  background: rgb(var(--bg));
+}
+
+.editorial-tabs-shell .analysis-tabs {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.dark .editorial-tabs-shell .analysis-tabs {
+  background: transparent;
+}
+
+.editorial-tabs-shell .analysis-tabs > button {
+  flex: none;
+  white-space: nowrap;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 8px 11px 9px;
+  border: 0;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: transparent;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: rgb(var(--fg-muted));
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms ease;
+}
+
+.editorial-tabs-shell .analysis-tabs > button:hover:not(:disabled):not([aria-selected='true']) {
+  color: rgb(var(--fg));
+  background: rgb(var(--fg) / 0.04);
+}
+
+.editorial-tabs-shell .analysis-tabs > button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.editorial-tabs-shell .analysis-tabs > button[aria-selected='true'] {
+  color: rgb(var(--fg));
+  font-weight: 600;
+  background: transparent;
+  box-shadow: none;
+}
+
+.dark .editorial-tabs-shell .analysis-tabs > button[aria-selected='true'] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.editorial-tabs-shell .analysis-tabs > button:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: -2px;
+  border-radius: var(--radius-control);
+}
+
+.editorial-tab-count {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fg-muted));
+}
+
+.editorial-tabs-shell .analysis-tabs > button[aria-selected='true'] .editorial-tab-count {
+  color: rgb(var(--fg-secondary));
+}
+
+.editorial-tab-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgb(var(--accent));
+  flex: none;
+}
+
+.editorial-tab-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  width: 1px;
+  height: 2px;
+  border-radius: 9999px;
+  background: rgb(var(--accent));
+  pointer-events: none;
+  transform-origin: 0 50%;
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  will-change: transform;
+}
+
+.editorial-tab-indicator--instant {
+  transition: none;
+}
+
+/* Overflow edges for narrow 375px split panels */
+.editorial-tabs-shell .analysis-tabs-edge {
+  top: 0;
+  bottom: 0;
+  width: 40px;
+}
+
+.editorial-tabs-shell .analysis-tabs-edge--left {
+  background: linear-gradient(90deg, var(--analysis-tab-strip-bg) 62%, rgb(var(--bg) / 0));
+}
+
+.editorial-tabs-shell .analysis-tabs-edge--right {
+  background: linear-gradient(-90deg, var(--analysis-tab-strip-bg) 62%, rgb(var(--bg) / 0));
+}
+
+.editorial-tabs-shell .analysis-tabs-scroll {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .editorial-tabs-shell .analysis-tabs-edge--left,
+  .editorial-tabs-shell .analysis-tabs-edge--right {
+    background: var(--analysis-tab-strip-bg);
+  }
+}
+
+[data-reduced-transparency='true'] .editorial-tabs-shell .analysis-tabs-edge--left,
+[data-reduced-transparency='true'] .editorial-tabs-shell .analysis-tabs-edge--right {
+  background: var(--analysis-tab-strip-bg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .editorial-tab-indicator,
+  .editorial-tabs-shell .analysis-tabs > button {
+    transition: none;
+  }
+
+  .editorial-tabs-shell .analysis-tabs > button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+[data-reduced-motion='true'] .editorial-tab-indicator,
+[data-reduced-motion='true'] .editorial-tabs-shell .analysis-tabs > button {
+  transition: none;
+}
+
+/* ── 2nd-Tier Quiet Pill Sub-Tabs (inside 시각자료 & 읽기 도구 — ZERO outer capsule) ── */
+.editorial-subtabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgb(var(--border) / 0.55);
+}
+
+.editorial-subtabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.editorial-subtab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: rgb(var(--fg-muted));
+  cursor: pointer;
+  transition:
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    color 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.editorial-subtab:hover:not([aria-selected='true']) {
+  background: rgb(var(--fg) / 0.045);
+  color: rgb(var(--fg));
+}
+
+.editorial-subtab[aria-selected='true'] {
+  background: rgb(var(--fg) / 0.08);
+  color: rgb(var(--fg));
+  font-weight: 600;
+}
+
+.dark .editorial-subtab[aria-selected='true'] {
+  background: rgb(var(--fg) / 0.13);
+  color: rgb(var(--fg));
+}
+
+.editorial-subtab:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+.editorial-subtab-cue {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fg-muted));
+}
+
+.editorial-subtab[aria-selected='true'] .editorial-subtab-cue {
+  color: rgb(var(--fg-secondary));
+}
+
+/* ── Screening 5-item Meta Grid — prevents lonely orphan at 1024px (LAY-04, AL-03) ── */
+.screening-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px 12px;
+  width: 100%;
+}
+
+@container reading-panel (width < 27rem) {
+  .screening-meta-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container reading-panel (width < 18rem) {
+  .screening-meta-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

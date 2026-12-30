@@ -2,13 +2,6 @@
 
 import { useState, useCallback, useEffect, useId, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  ChevronDown,
-  AlertCircle,
-} from 'lucide-react';
 import { usePapers } from '@/hooks/usePapers';
 import { usePendingDelete } from '@/hooks/usePendingDelete';
 import { getSettings, type Paper, type PaperStatus } from '@/lib/api';
@@ -23,6 +16,7 @@ import { hasActiveTextSelection, shouldIgnoreCardClick } from '@/lib/clipboard';
 import { formatPaperCitation } from '@/lib/copyFormatters';
 import { AppIcon } from '@/components/icons';
 import SelectionIndicator from '@/components/ui/SelectionIndicator';
+import '@/styles/pages-editorial.css';
 
 type ViewMode = 'grid' | 'list';
 
@@ -88,9 +82,9 @@ function statusTone(status: PaperStatus): {
       };
     case 'partial':
       return {
-        line: 'bg-accent',
-        panel: 'bg-accent/5',
-        dot: 'bg-accent',
+        line: 'bg-warning',
+        panel: 'bg-warning/5',
+        dot: 'bg-warning',
       };
     case 'pending':
     default:
@@ -120,28 +114,29 @@ interface SortableThProps {
   colKey: TableSortKey;
   activeKey?: string;
   order?: 'asc' | 'desc';
+  align?: 'left' | 'right';
   onSort: (key: TableSortKey) => void;
 }
 
-function SortableTh({ label, colKey, activeKey, order, onSort }: SortableThProps) {
+function SortableTh({ label, colKey, activeKey, order, align = 'left', onSort }: SortableThProps) {
   const active = activeKey === colKey;
   return (
     <th
       scope="col"
       aria-sort={active ? (order === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className="library-th-sortable"
+      className={`library-th-sortable ${align === 'right' ? 'text-right' : 'text-left'}`}
     >
       <button
         type="button"
         onClick={() => onSort(colKey)}
-        className="inline-flex items-center gap-1 uppercase tracking-[inherit]"
+        className={`inline-flex items-center gap-1 tracking-[inherit] ${align === 'right' ? 'justify-end' : ''}`}
       >
         {label}
         {active &&
           (order === 'asc' ? (
-            <ChevronUp className="h-3 w-3" />
+            <AppIcon name="chevron-up" className="h-3.5 w-3.5" />
           ) : (
-            <ChevronDown className="h-3 w-3" />
+            <AppIcon name="chevron-down" className="h-3.5 w-3.5" />
           ))}
       </button>
     </th>
@@ -198,8 +193,8 @@ function PaperTableRow({ paper, onOpen, onDelete, canDelete }: PaperTableRowProp
       </td>
       <td className="whitespace-nowrap">{paperFieldLabel(paper)}</td>
       <td className="whitespace-nowrap">{explanationLevelLabel(paper)}</td>
-      <td className="library-cell-num">{paper.year || '—'}</td>
-      <td className="library-cell-num">{activityLabel(paper)}</td>
+      <td className="library-cell-num text-right tabular-nums">{paper.year || '—'}</td>
+      <td className="library-cell-num text-right tabular-nums">{activityLabel(paper)}</td>
       <td>
         <div className="flex items-center justify-end gap-1">
           <CopyButton
@@ -240,7 +235,7 @@ function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowP
       }}
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="text-2xs text-fg-muted">
+        <div className="text-2xs text-fg-muted tabular-nums">
           {paper.year || '연도 미상'}, {paperFieldLabel(paper)}
         </div>
         <span className="library-soft-pill">
@@ -249,7 +244,7 @@ function PaperArchiveCard({ paper, onOpen, onDelete, canDelete }: PaperTableRowP
         </span>
       </div>
 
-      <h3 className="mt-3 text-[0.95rem] font-semibold leading-snug tracking-apple-body text-fg">
+      <h3 className="mt-3 text-base font-semibold leading-snug tracking-apple-body text-fg">
         <button
           type="button"
           onClick={(event) => {
@@ -307,6 +302,8 @@ export default function Library() {
   const indicatorId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const chipRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const [tableScrollFade, setTableScrollFade] = useState({ left: false, right: false });
   const [instantView, setInstantView] = useState(false);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -534,14 +531,39 @@ export default function Library() {
     [filters.sort_by, filters.sort_order, setFilters]
   );
 
+  const updateTableScrollFade = useCallback(() => {
+    const node = tableScrollRef.current;
+    if (!node) {
+      setTableScrollFade((prev) => (prev.left || prev.right ? { left: false, right: false } : prev));
+      return;
+    }
+    const left = node.scrollLeft > 1;
+    const right = node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
+    setTableScrollFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    if (viewMode !== 'list') return;
+    updateTableScrollFade();
+    const node = tableScrollRef.current;
+    if (!node) return;
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateTableScrollFade) : null;
+    observer?.observe(node);
+    window.addEventListener('resize', updateTableScrollFade);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateTableScrollFade);
+    };
+  }, [viewMode, visiblePapers.length, updateTableScrollFade]);
+
   return (
-    <div className="page-container-wide">
-      <section className="library-archive-header archive-panel panel-compact mb-4">
+    <div className="editorial-library-container">
+      <section className="editorial-library-header">
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight text-fg">
             {S.library.title}
           </h1>
-          <div className="page-status-strip">
+          <div className="page-status-strip tabular-nums">
             <span>{loading ? S.library.loading : error ? '논문 수를 확인할 수 없어요' : S.library.paperCount(total)}</span>
             {completedTotal !== null && (
               <>
@@ -564,7 +586,7 @@ export default function Library() {
                 setSearchValue(e.target.value);
                 setSearch(e.target.value);
               }}
-              className={`w-full rounded-full border border-border bg-surface py-2.5 pl-10 text-[14px] text-fg outline-hidden transition-colors placeholder:text-fg-muted focus:border-accent focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`h-10 w-full rounded-full border border-border bg-surface py-0 pl-10 text-sm text-fg outline-hidden transition-colors placeholder:text-fg-muted focus:border-accent focus-visible:ring-2 focus-visible:ring-accent ${
                 searchValue ? 'pr-10' : 'pr-4'
               }`}
               aria-label="논문 검색"
@@ -578,7 +600,7 @@ export default function Library() {
                   searchInputRef.current?.focus({ preventScroll: true });
                 }}
                 aria-label="검색어 지우기"
-                className="absolute right-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
+                className="absolute right-1.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent"
               >
                 <AppIcon name="close" className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -589,7 +611,7 @@ export default function Library() {
             <button
               type="button"
               onClick={() => setShowFilters(!showFilters)}
-              className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+              className={`inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border px-4 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
                 showFilters || hasActiveFilters
                   ? 'border-accent/35 bg-accent/10 text-accent'
                   : 'border-border bg-surface text-fg-secondary hover:border-fg-muted hover:text-fg'
@@ -606,37 +628,35 @@ export default function Library() {
               />
             </button>
 
-            {viewMode === 'grid' && (
-              <div className="w-[10.5rem] shrink-0">
-                <Select
-                  value={`${filters.sort_by}:${filters.sort_order}`}
-                  onValueChange={(value) => {
-                    const [sort_by, sort_order] = value.split(':') as [
-                      'created_at' | 'title' | 'year' | 'analyzed_at',
-                      'asc' | 'desc',
-                    ];
-                    setFilters({ sort_by, sort_order });
-                  }}
-                  aria-label="정렬 기준"
-                  className="h-10 rounded-full px-3.5 py-0 text-[13px] whitespace-nowrap"
-                  options={[
-                    { value: 'created_at:desc', label: S.library.newestFirst },
-                    { value: 'created_at:asc', label: S.library.oldestFirst },
-                    { value: 'title:asc', label: S.library.titleAZ },
-                    { value: 'title:desc', label: S.library.titleZA },
-                    { value: 'year:desc', label: S.library.yearNewest },
-                    { value: 'year:asc', label: S.library.yearOldest },
-                    { value: 'analyzed_at:desc', label: S.library.recentlyAnalyzed },
-                  ]}
-                />
-              </div>
-            )}
+            <div className="w-[10.5rem] shrink-0">
+              <Select
+                value={`${filters.sort_by}:${filters.sort_order}`}
+                onValueChange={(value) => {
+                  const [sort_by, sort_order] = value.split(':') as [
+                    'created_at' | 'title' | 'year' | 'analyzed_at',
+                    'asc' | 'desc',
+                  ];
+                  setFilters({ sort_by, sort_order });
+                }}
+                aria-label="정렬 기준"
+                className="h-10 rounded-full px-3.5 py-0 text-sm whitespace-nowrap"
+                options={[
+                  { value: 'created_at:desc', label: S.library.newestFirst },
+                  { value: 'created_at:asc', label: S.library.oldestFirst },
+                  { value: 'title:asc', label: S.library.titleAZ },
+                  { value: 'title:desc', label: S.library.titleZA },
+                  { value: 'year:desc', label: S.library.yearNewest },
+                  { value: 'year:asc', label: S.library.yearOldest },
+                  { value: 'analyzed_at:desc', label: S.library.recentlyAnalyzed },
+                ]}
+              />
+            </div>
 
             <div className="inline-flex h-10 shrink-0 items-center rounded-full border border-border bg-surface p-1">
               <button
                 type="button"
                 onClick={(event) => { setInstantView(event.detail === 0); setViewMode('list'); }}
-                className={`relative h-8 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors ${
+                className={`relative h-8 rounded-full px-3 text-sm whitespace-nowrap transition-colors ${
                   viewMode === 'list'
                     ? 'font-medium text-accent'
                     : 'text-fg-muted hover:text-fg-secondary'
@@ -650,7 +670,7 @@ export default function Library() {
               <button
                 type="button"
                 onClick={(event) => { setInstantView(event.detail === 0); setViewMode('grid'); }}
-                className={`relative h-8 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors ${
+                className={`relative h-8 rounded-full px-3 text-sm whitespace-nowrap transition-colors ${
                   viewMode === 'grid'
                     ? 'font-medium text-accent'
                     : 'text-fg-muted hover:text-fg-secondary'
@@ -707,7 +727,7 @@ export default function Library() {
       </section>
 
       {showFilters && (
-        <section className="library-filter-panel mb-4">
+        <section className="library-filter-panel editorial-filter-drawer mb-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-xs font-semibold text-fg-secondary">필터</h2>
           </div>
@@ -816,7 +836,7 @@ export default function Library() {
 
       {error && (
         <ContentState
-          icon={AlertCircle}
+          icon={(props) => <AppIcon name="error" {...props} />}
           title={error}
           description="연결 상태를 확인하고 목록을 다시 불러오세요."
           actionLabel="다시 시도"
@@ -879,51 +899,64 @@ export default function Library() {
       )}
 
       {!loading && !error && visiblePapers.length > 0 && viewMode === 'list' && (
-        <section className="overflow-x-auto rounded-surface border border-border/60 bg-surface/90">
-          <table className="library-table min-w-[720px]">
-            <thead>
-              <tr>
-                <SortableTh
-                  label="제목"
-                  colKey="title"
-                  activeKey={filters.sort_by}
-                  order={filters.sort_order}
-                  onSort={toggleSort}
-                />
-                <th scope="col">{S.library.status}</th>
-                <th scope="col">학술 분야</th>
-                <th scope="col">설명 수준</th>
-                <SortableTh
-                  label={S.library.year}
-                  colKey="year"
-                  activeKey={filters.sort_by}
-                  order={filters.sort_order}
-                  onSort={toggleSort}
-                />
-                <SortableTh
-                  label={S.library.recentActivity}
-                  colKey="analyzed_at"
-                  activeKey={filters.sort_by}
-                  order={filters.sort_order}
-                  onSort={toggleSort}
-                />
-                <th scope="col" className="w-20">
-                  <span className="sr-only">{S.library.more}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {visiblePapers.map((paper) => (
-                <PaperTableRow
-                  key={paper.id}
-                  paper={paper}
-                  onOpen={handleOpenPaper}
-                  onDelete={handleDeletePaper}
-                  canDelete={canMutate && paper.mutation_supported !== false}
-                />
-              ))}
-            </tbody>
-          </table>
+        <section
+          className="editorial-table-scroll"
+          data-table-scroll="library"
+          data-scroll-left={tableScrollFade.left ? 'true' : 'false'}
+          data-scroll-right={tableScrollFade.right ? 'true' : 'false'}
+        >
+          <div
+            ref={tableScrollRef}
+            onScroll={updateTableScrollFade}
+            className="editorial-table-scroll-inner"
+          >
+            <table className="library-table editorial-library-table min-w-[720px]">
+              <thead>
+                <tr>
+                  <SortableTh
+                    label="제목"
+                    colKey="title"
+                    activeKey={filters.sort_by}
+                    order={filters.sort_order}
+                    onSort={toggleSort}
+                  />
+                  <th scope="col">{S.library.status}</th>
+                  <th scope="col">학술 분야</th>
+                  <th scope="col">설명 수준</th>
+                  <SortableTh
+                    label={S.library.year}
+                    colKey="year"
+                    activeKey={filters.sort_by}
+                    order={filters.sort_order}
+                    align="right"
+                    onSort={toggleSort}
+                  />
+                  <SortableTh
+                    label={S.library.recentActivity}
+                    colKey="analyzed_at"
+                    activeKey={filters.sort_by}
+                    order={filters.sort_order}
+                    align="right"
+                    onSort={toggleSort}
+                  />
+                  <th scope="col" className="w-24">
+                    <span className="sr-only">{S.library.more}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {visiblePapers.map((paper) => (
+                  <PaperTableRow
+                    key={paper.id}
+                    paper={paper}
+                    onOpen={handleOpenPaper}
+                    onDelete={handleDeletePaper}
+                    canDelete={canMutate && paper.mutation_supported !== false}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 
@@ -943,18 +976,18 @@ export default function Library() {
 
       {!loading && !error && totalPages > 1 && (
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-5">
-          <span className="text-xs text-fg-muted">
+          <span className="text-xs text-fg-muted tabular-nums">
             {S.library.showing(from, to, total)}
           </span>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 tabular-nums">
             <button
               onClick={() => goToPage(page - 1)}
               disabled={page <= 1}
               className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg disabled:opacity-40"
               aria-label={S.library.prevPage}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <AppIcon name="chevron-left" className="h-4 w-4" />
             </button>
 
             {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
@@ -990,7 +1023,7 @@ export default function Library() {
               className="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg disabled:opacity-40"
               aria-label={S.library.nextPage}
             >
-              <ChevronRight className="w-4 h-4" />
+              <AppIcon name="chevron-right" className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -1002,7 +1035,7 @@ export default function Library() {
             className="border border-danger/20 bg-danger/10 p-2"
             style={{ borderRadius: 'var(--radius-control)' }}
           >
-            <AlertCircle className="w-5 h-5 text-danger" />
+            <AppIcon name="error" className="h-5 w-5 text-danger" />
           </div>
           <div className="flex-1">
             <h3 className="mb-1 text-base font-semibold text-fg">

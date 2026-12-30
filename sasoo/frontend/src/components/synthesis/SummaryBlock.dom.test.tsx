@@ -45,6 +45,7 @@ describe('SummaryBlock 핵심 수치 타일(스펙 §3.1, PR #43 칩 계약)', (
     expect(tiles.length).toBe(3);
     expect(Array.from(tiles).map((t) => t.textContent)).toEqual(['1 dB', '2 dB', '3 dB']);
     expect(container.querySelector('.badge, .chip, [class*="badge"]')).toBeNull();
+    expect(container.querySelector('[data-summary-metrics-grid="true"]')?.className).toContain('grid-cols-3');
     expect(container.textContent).toContain('문제 한 문장');
   });
 });

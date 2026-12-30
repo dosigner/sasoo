@@ -45,30 +45,33 @@ static JOBS: LazyLock<Mutex<HashMap<Key, Job>>> = LazyLock::new(Default::default
 fn failure(error: SasooError) -> Reply {
     let needs_reconciliation = matches!(error, SasooError::OutcomeUnknown(_));
     let (status, message) = match error {
-        SasooError::NotFound(_) => (StatusCode::NOT_FOUND, "그림을 찾지 못했어."),
+        SasooError::NotFound(_) => (
+            StatusCode::NOT_FOUND,
+            "그림을 찾지 못했어요. 목록을 새로고침해 주세요.",
+        ),
         SasooError::BudgetBlocked(_) => (
             StatusCode::PAYMENT_REQUIRED,
-            "그림 설명 호출 승인이 필요하거나 한도를 초과했어.",
+            "그림 설명을 요청할 수 없어요. 호출 승인과 비용 한도를 확인해 주세요.",
         ),
         SasooError::CredentialUnavailable(_) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            "공급사 인증 정보를 사용할 수 없어.",
+            "AI 공급사 인증 정보를 확인하지 못했어요. 설정에서 API 키를 확인해 주세요.",
         ),
         SasooError::OutcomeUnknown(_) => (
             StatusCode::BAD_GATEWAY,
-            "그림 설명의 응답 또는 사용량을 확인할 수 없어. 자동으로 다시 요청하지 않아.",
+            "응답 또는 사용량을 확인하지 못했어요. 중복 과금을 막기 위해 자동으로 다시 요청하지 않아요.",
         ),
         SasooError::ProviderTransport(_) | SasooError::Incomplete(_) => (
             StatusCode::BAD_GATEWAY,
-            "그림 설명이 비어 있거나 완료되지 않았어.",
+            "그림 설명이 완료되지 않았어요. 잠시 후 다시 시도해 주세요.",
         ),
         SasooError::Conflict(_) | SasooError::FenceLost(_) => (
             StatusCode::CONFLICT,
-            "그림 설명을 취소했거나 원본이 변경됐어.",
+            "요청이 취소됐거나 원본 파일이 바뀌었어요. 새로고침 후 다시 시도해 주세요.",
         ),
         _ => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            "그림 설명을 저장하지 못했어.",
+            "그림 설명을 저장하지 못했어요. 다시 시도해 주세요.",
         ),
     };
     (

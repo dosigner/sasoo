@@ -75,6 +75,7 @@ it('shows execution status without claiming a check against the paper', () => {
 it('stops a frame that never answers and offers a rerun', () => {
   vi.useFakeTimers();
   const { container, onCheck } = render();
+  expect(container.querySelector('.sasoo-html-viz-frame')).not.toBeNull();
   act(() => vi.advanceTimersByTime(HTML_CHECK_TIMEOUT_MS + 1));
   expect(container.querySelector('iframe')).toBeNull();
   expect(container.textContent).toContain('응답이 없어 실행을 멈췄어요');
