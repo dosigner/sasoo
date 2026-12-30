@@ -247,6 +247,10 @@ async fn article_pdf_fixture_runs_all_analysis_core_stages_in_child() {
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         document.pages[0].media_box = [0., 0., 400., 400.];
         document.pages[0].crop_box = [0., 0., 400., 400.];
+        // Not in `synthetic::TEXT`: the citation stage and the final input check must both read it.
+        document.references = (1..=3)
+            .map(|n| format!("{n}. A. Author, Extracted entry number {n}, Optica {n}, 1 (2020)."))
+            .collect();
         let document = serde_json::to_vec(&document).unwrap();
         std::fs::write(path, &document).unwrap();
         let bytes = serde_json::to_vec(&json!({
@@ -313,6 +317,17 @@ async fn article_pdf_fixture_runs_all_analysis_core_stages_in_child() {
         *content = json!(payload.to_string());
         response[index] = wire.to_string();
     }
+    let citation: Value =
+        serde_json::from_slice(include_bytes!("fixtures/stage/citation-v1.json")).unwrap();
+    response.insert(
+        1,
+        fixture_response(
+            &citation,
+            "citation",
+            "citation_openai_numbered_ok",
+            "citation-1",
+        ),
+    );
     let capture = Arc::new(Capture {
         scope: prep.scope.clone(),
         entries: Mutex::new(vec![]),
@@ -352,6 +367,9 @@ async fn article_pdf_fixture_runs_all_analysis_core_stages_in_child() {
     .unwrap();
     let result = run_pipeline(&driver, &cancel, true, true).await.unwrap();
     assert_eq!(result.stages.len(), 6);
+    let citation: Value =
+        serde_json::from_str(result.stages[1].payload["result"].as_str().unwrap()).unwrap();
+    assert_eq!(citation["total_references"], 3);
     assert_eq!(capture.pdfs.lock().unwrap().as_slice(), &[source.to_vec()]);
     let verdicts: Vec<(String,String)> = prep_db.blocking_call(|c| {
         let mut q = c.prepare("SELECT resource_key,json_extract(metadata_json,'$.verdict') FROM runtime_artifact_versions ORDER BY rowid").unwrap();
@@ -367,6 +385,7 @@ async fn article_pdf_fixture_runs_all_analysis_core_stages_in_child() {
     assert_eq!(
         *capture.previous.lock().unwrap(),
         vec![
+            None,
             None,
             None,
             Some("visual-1".into()),

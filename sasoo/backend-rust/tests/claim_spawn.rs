@@ -289,6 +289,7 @@ async fn synthetic_replay_requires_current_identity_and_exact_source_and_config(
         blocks: vec![],
         assets: vec![],
         warnings: vec![],
+        references: vec![],
     };
     let replay = dir
         .path()

@@ -146,6 +146,7 @@ fn context() -> RunContext {
             blocks: vec![],
             assets: vec![],
             warnings: vec![],
+            references: vec![],
         }),
         cancel: CancellationToken::new(),
     }

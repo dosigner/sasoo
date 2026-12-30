@@ -37,6 +37,8 @@ pub struct CitationExecutor {
     pub sections: Vec<(String, String)>,
     pub citation_body: String,
     pub citation_references: String,
+    /// The PDF worker split the list, so that each paragraph is one entry.
+    pub references_extracted: bool,
     pub paper_authors: String,
 }
 
@@ -513,6 +515,7 @@ impl PhaseExecutor for CitationExecutor {
             let choice = choice(ctx, "citation")?;
             let mut local = analyze_citations(
                 &self.citation_references,
+                self.references_extracted,
                 &self.citation_body,
                 &self.sections,
                 &self.paper_authors,

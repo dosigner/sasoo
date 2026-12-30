@@ -1,8 +1,11 @@
 //! Reconstruct the inputs of a sequential replay or validated PDF analysis.
 use crate::{
     analysis::{
-        config::ConfigSnapshot, document_context::build_document_context_from_text,
-        graph::AnalysisPhase, pipeline_driver::phase_name, visual::VisualSnapshot,
+        config::ConfigSnapshot,
+        document_context::{build_document_context_from_text, use_extracted_references},
+        graph::AnalysisPhase,
+        pipeline_driver::phase_name,
+        visual::VisualSnapshot,
     },
     error::{Result, SasooError},
     types::{Hash256, Json, ProviderId, VersionId},
@@ -29,6 +32,7 @@ pub fn verify_core_inputs(
         source_hash,
         stages,
         "",
+        &[],
     )
 }
 
@@ -39,6 +43,7 @@ pub(super) fn bind_authors(input: &mut Json, phase: AnalysisPhase, authors: &str
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn verify_core_inputs_with_authors(
     full_text: &str,
     config: &ConfigSnapshot,
@@ -47,6 +52,7 @@ pub(crate) fn verify_core_inputs_with_authors(
     source_hash: &str,
     stages: &HashMap<AnalysisPhase, (VersionId, Json, String)>,
     authors: &str,
+    references: &[String],
 ) -> Result<()> {
     use AnalysisPhase::*;
     let invalid = || SasooError::Incomplete("Stage input identity differs".into());
@@ -122,7 +128,7 @@ pub(crate) fn verify_core_inputs_with_authors(
     if stages.len() != phases.len() {
         return Err(invalid());
     }
-    let doc = if visual_sha256.is_some() {
+    let mut doc = if visual_sha256.is_some() {
         build_document_context_from_text(full_text, None, "synthetic-text")
     } else {
         let pdf = &frozen.pdf_identity;
@@ -139,6 +145,7 @@ pub(crate) fn verify_core_inputs_with_authors(
             &format!("{}@{}", pdf.engine, pdf.engine_revision),
         )
     };
+    use_extracted_references(&mut doc, references);
     let mut prior: Vec<Json> = Vec::new();
     for phase in phases {
         let (version_id, payload, recorded_hash) = stages.get(&phase).ok_or_else(invalid)?;

@@ -24,6 +24,7 @@ pub const NATIVE_SETTINGS: &str = r#"{
   "conversion": {"extract_tables": false, "assembly": "glyph-walk with stacked single-span line guard and row-aware topological block order", "other_options": "pinned 1.3.10 defaults"},
   "figures": "one per caption number, rendered by hayro 0.10.0 at up to 200 dpi; embedded images when no caption is found",
   "tables": "one per caption number, rendered like the figures; cells split by ruled lines and word positions",
+  "references": "one per printed entry; split by numbers or hanging indents from word positions",
   "ocr": false,
   "max_input_bytes": 104857600,
   "header": "%PDF- within first 1024 bytes; source bytes unchanged",
@@ -110,6 +111,7 @@ pub(super) fn extract(
         pages: Vec::with_capacity(count),
         blocks: Vec::new(),
         assets: Vec::new(),
+        references: Vec::new(),
         warnings: vec![
             warning(
                 "unverified_reading_order",
@@ -242,6 +244,7 @@ pub(super) fn extract(
     let pages = super::figures::analyse_pages(layouts);
     let figures = super::figures::locate(&pages);
     let found = super::tables::locate(&pages);
+    artifact.references = super::references::locate(&pages);
     // Tables first: they are small, so the figures get the rest of the size limit.
     let views: Vec<_> = found
         .iter()

@@ -138,6 +138,7 @@ pub async fn prepare_with_source(
         blocks: vec![],
         assets: vec![],
         warnings: vec![],
+        references: vec![],
     };
     let payload = json!({"domain":"general","agent_recommended":"neural","relevance_score":0.1,"recipe_applicable":false,"deep_dive_applicable":false,"applicability_reason":"synthetic skip","key_topics":["fixture"],"methodology_type":"other","paper_type":"article","summary":"Synthetic test.","is_experimental":false,"has_figures":false,"estimated_complexity":"low","confidence":0.8});
     let response = json!({"id":"synthetic-screening","object":"response","status":"completed","model":snapshot.snapshot().models["screening"],"output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":payload.to_string(),"annotations":[]}]}],"usage":{"input_tokens":10,"output_tokens":10,"total_tokens":20}}).to_string().into_bytes();

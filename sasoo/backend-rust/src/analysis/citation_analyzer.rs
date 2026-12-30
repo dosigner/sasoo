@@ -32,6 +32,17 @@ static RANGE: LazyLock<Regex> = LazyLock::new(|| re(r"^(\d+)[\-\x{2013}](\d+)"))
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| re(r"^\d+$"));
 static SPACES: LazyLock<Regex> = LazyLock::new(|| re(r"[\s\x1c-\x1f]+"));
 static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b((?:19|20)\d{2})\b"));
+static AUTHORS_YEAR: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^(.{2,}?)[\s.,;(\[]+((?:19|20)\d{2})[a-z]?[)\].,:;]*\s+(.+)$"));
+static NAME_SPLIT: LazyLock<Regex> = LazyLock::new(|| re(r",?\s+(?:and|&)\s+|[,;]\s*"));
+const PARTICLES: &[&str] = &[
+    "al", "al.", "bin", "da", "de", "del", "den", "der", "des", "di", "do", "dos", "du", "et",
+    "ibn", "la", "le", "ten", "ter", "van", "von", "zu",
+];
+/// "MNRAS, 484, 3968": astronomy lists print no title.
+static JOURNAL_VOLUME: LazyLock<Regex> =
+    LazyLock::new(|| re(r"^([A-Z][^,]{1,60}),\s*[A-Z]?\d[\w.]*(?:,|$)"));
+static TITLE_END: LazyLock<Regex> = LazyLock::new(|| re(r"[.?!](?:\s|$)"));
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| re("[\"\u{201c}](.+?)[\"\u{201d}]"));
 static INITIAL_DOT: LazyLock<Regex> = LazyLock::new(|| re(r"\b[A-Z]\."));
 static ET_AL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bet[\s\x1c-\x1f]+al\b"));
@@ -278,7 +289,7 @@ fn duplicate_ratio(matches: &[(String, String)]) -> f64 {
     1.0 - unique.len() as f64 / nums.len() as f64
 }
 
-fn parse_references(text: &str) -> Vec<ParsedRef> {
+fn parse_references(text: &str, extracted: bool) -> Vec<ParsedRef> {
     if py_strip(text).is_empty() {
         return Vec::new();
     }
@@ -315,6 +326,9 @@ fn parse_references(text: &str) -> Vec<ParsedRef> {
         }
         let mut r = parse_single_reference(line, i as u64 + 1);
         r.ref_id = format!("[{}]", i + 1);
+        if extracted {
+            authors_before_year(&mut r);
+        }
         refs.push(r);
     }
     refs
@@ -351,6 +365,37 @@ fn parse_single_reference(raw: &str, num: u64) -> ParsedRef {
             .to_owned();
     }
     r
+}
+
+/// "Authors. 2018. Title. Venue", "Authors (2018) Title. Venue" and "Authors, 2018, Journal, 1, 2".
+/// The Python rules read some of the authors as the title.
+fn authors_before_year(r: &mut ParsedRef) {
+    let Some(entry) = AUTHORS_YEAR.captures(&r.raw_text) else {
+        return;
+    };
+    let (authors, rest) = (&entry[1], &entry[3]);
+    let is_name = |name: &str| {
+        let mut words = name.split_whitespace();
+        words.clone().count() <= 5
+            && words.all(|w| {
+                w.starts_with(|c: char| c.is_uppercase())
+                    || PARTICLES.contains(&w.to_lowercase().as_str())
+            })
+    };
+    if !NAME_SPLIT.split(authors).all(is_name) {
+        return;
+    }
+    let year = py_int(&entry[2]);
+    let (title, journal) = if let Some(journal) = JOURNAL_VOLUME.captures(rest) {
+        (String::new(), journal[1].to_owned())
+    } else {
+        let end = TITLE_END.find(rest).map_or(rest.len(), |m| m.start());
+        (
+            rest[..end].trim().to_owned(),
+            std::mem::take(&mut r.journal),
+        )
+    };
+    (r.authors, r.year, r.title, r.journal) = (authors.to_owned(), year, title, journal);
 }
 
 /// `re.finditer(r'\.\s+(?=[A-Z][a-z]{2,})', prefix)` as (start, end) byte spans.
@@ -726,9 +771,10 @@ fn contexts_json(contexts: &[Context]) -> (Json, Json) {
     (Value::Array(first), Value::Object(counts))
 }
 
-/// `analyze_citations(...).to_dict()`.
+/// `analyze_citations(...).to_dict()`. `extracted` lists come from the PDF worker, not from Python.
 pub fn analyze_citations(
     references: &str,
+    extracted: bool,
     body: &str,
     sections: &[(String, String)],
     paper_authors: &str,
@@ -736,7 +782,7 @@ pub fn analyze_citations(
     let refs = if references.is_empty() {
         Vec::new()
     } else {
-        parse_references(references)
+        parse_references(references, extracted)
     };
     let (style, entries) = if refs.is_empty() {
         ("numbered", Vec::new())
@@ -786,6 +832,54 @@ pub fn analyze_citations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracted_entries_have_their_authors_before_the_year() {
+        let list = [
+            "Jacob Devlin, Ming-Wei Chang, and Kristina Toutanova. 2019. BERT: Pre-training. In NAACL.",
+            "Chen T and Li L (2023) On noise schedules. arXiv preprint.",
+            "Baron D., et al., 2018, MNRAS, 480, 3993",
+            "Edward Hu and Yelong Shen. Low-rank adaptation of models. In ICLR, 2022.",
+        ]
+        .join("\n\n");
+        let body = "One study differs (Devlin et al., 2019). Others follow (Chen and Li, 2023). \
+            The last one agrees (Baron et al., 2018).";
+        let out = analyze_citations(&list, true, body, &[], "");
+        let mut got: Vec<_> = out["top_cited"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let text = |key: &str| r[key].as_str().unwrap().to_owned();
+                (
+                    r["ref_num"].as_u64(),
+                    text("authors"),
+                    text("title"),
+                    r["cite_count"].as_u64(),
+                )
+            })
+            .collect();
+        got.sort();
+        let want = [
+            (
+                "Jacob Devlin, Ming-Wei Chang, and Kristina Toutanova",
+                "BERT: Pre-training",
+                1,
+            ),
+            ("Chen T and Li L", "On noise schedules", 1),
+            ("Baron D., et al", "", 1),
+            (
+                "Edward Hu and Yelong Shen",
+                "Low-rank adaptation of models. In ICLR",
+                0,
+            ),
+        ];
+        let want: Vec<_> = (1..)
+            .zip(want)
+            .map(|(n, (a, t, c))| (Some(n), a.to_owned(), t.to_owned(), Some(c)))
+            .collect();
+        assert_eq!(got, want);
+    }
 
     #[test]
     fn python_round_ties_to_even() {

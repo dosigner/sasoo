@@ -13,6 +13,8 @@ pub mod native;
 #[cfg(feature = "pdf-xberg-native")]
 pub mod process;
 #[cfg(feature = "pdf-xberg-native")]
+mod references;
+#[cfg(feature = "pdf-xberg-native")]
 mod tables;
 pub mod types;
 

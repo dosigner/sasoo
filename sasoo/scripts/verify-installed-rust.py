@@ -25,7 +25,7 @@ OPTIONS = {
         "resource_manifest_sha256": None,
     },
     "profile": "text-layer-v4",
-    "options_hash": list(bytes.fromhex("7630a3322d428d2eff29564d96fb6658f1c678c042aa64e434c602b692a457eb")),
+    "options_hash": list(bytes.fromhex("c6a102c12612b3a125dfd938d0d559f7e39ef50a09948d2adbcde2b6352d61f5")),
 }
 
 

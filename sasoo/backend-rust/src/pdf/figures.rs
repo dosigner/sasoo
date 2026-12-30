@@ -20,6 +20,7 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
+use unicode_normalization::char::compose;
 use xberg_native_pdf::{
     PdfDocument,
     layout::{TextChar, Word},
@@ -50,6 +51,7 @@ pub(super) struct Layout {
     lines: Vec<Line>,
     /// Vector paths and image placements.
     shapes: Vec<Bounds>,
+    drawn: Vec<(String, Bounds)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -79,7 +81,9 @@ pub(super) fn layout(pdf: &PdfDocument, index: usize, page: Bounds) -> Layout {
             .map(|p| bounds(p.bbox)),
     );
     shapes.retain(|b| b.iter().all(|v| v.is_finite()));
-    let drawn = Drawn::new(pdf.extract_chars(index).unwrap_or_default());
+    let chars = pdf.extract_chars(index).unwrap_or_default();
+    let drawn_words = drawn_words(&chars);
+    let drawn = Drawn::new(chars);
     let lines = pdf
         .extract_text_lines(index)
         .unwrap_or_default()
@@ -99,7 +103,101 @@ pub(super) fn layout(pdf: &PdfDocument, index: usize, page: Bounds) -> Layout {
         page,
         lines,
         shapes,
+        drawn: drawn_words,
     }
+}
+
+/// Words from the position of each character. In `extract_text_lines`, words of a run with an
+/// accent can have wrong positions, so that sorting them mixes their letters.
+fn drawn_words(chars: &[TextChar]) -> Vec<(String, Bounds)> {
+    let chars =
+        with_accents(chars.iter().filter(|c| {
+            c.rotation_degrees == 0. && c.origin_y.is_finite() && c.bbox.x.is_finite()
+        }));
+    let mut chars: Vec<&TextChar> = chars.iter().collect();
+    chars.sort_by(|a, b| b.origin_y.total_cmp(&a.origin_y));
+    let mut out: Vec<(String, Bounds)> = Vec::new();
+    for line in chars.chunk_by_mut(|a, b| a.origin_y - b.origin_y < 0.5) {
+        line.sort_by(|a, b| a.bbox.x.total_cmp(&b.bbox.x));
+        let mut last: Option<&TextChar> = None;
+        for c in line {
+            if c.char.is_whitespace() {
+                last = None;
+                continue;
+            }
+            let b = [
+                c.bbox.x,
+                c.bbox.y,
+                c.bbox.x + c.bbox.width,
+                c.bbox.y + c.bbox.height,
+            ]
+            .map(f64::from);
+            // Some producers draw bold text twice.
+            if last.is_some_and(|l| l.char == c.char && c.bbox.x - l.bbox.x < 0.1 * c.font_size) {
+                continue;
+            }
+            let joins = last.is_some_and(|l| {
+                c.bbox.x - (l.bbox.x + l.bbox.width) < 0.15 * c.font_size.max(l.font_size)
+            });
+            match out.last_mut() {
+                Some((text, bounds)) if joins => {
+                    text.push(c.char);
+                    *bounds = union(*bounds, b);
+                }
+                _ => out.push((c.char.to_string(), b)),
+            }
+            last = Some(c);
+        }
+    }
+    out
+}
+
+/// Older TeX fonts draw "ü" as "u" and a separate accent. Put the accent on the letter below it.
+fn with_accents<'a>(chars: impl Iterator<Item = &'a TextChar>) -> Vec<TextChar> {
+    let mark = |c: char| {
+        Some(match c {
+            '`' => '\u{300}',
+            '´' => '\u{301}',
+            'ˆ' => '\u{302}',
+            '˜' => '\u{303}',
+            '¯' => '\u{304}',
+            '˘' => '\u{306}',
+            '˙' => '\u{307}',
+            '¨' => '\u{308}',
+            '˚' => '\u{30a}',
+            '˝' => '\u{30b}',
+            'ˇ' => '\u{30c}',
+            '¸' => '\u{327}',
+            '˛' => '\u{328}',
+            _ => return None,
+        })
+    };
+    let middle = |c: &TextChar| c.bbox.x + c.bbox.width / 2.;
+    let (accents, mut letters): (Vec<TextChar>, Vec<TextChar>) =
+        chars.cloned().partition(|c| mark(c.char).is_some());
+    for accent in accents {
+        let away = |c: &TextChar| (middle(c) - middle(&accent)).abs();
+        let composed = letters
+            .iter_mut()
+            .filter(|c| {
+                away(c) < 0.25 * c.font_size
+                    && (-0.1..0.5).contains(&((accent.origin_y - c.origin_y) / c.font_size))
+            })
+            .filter_map(|c| {
+                let base = match c.char {
+                    'ı' => 'i',
+                    'ȷ' => 'j',
+                    other => other,
+                };
+                Some((compose(base, mark(accent.char)?)?, c))
+            })
+            .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)));
+        match composed {
+            Some((new, letter)) => letter.char = new,
+            None => letters.push(accent),
+        }
+    }
+    letters
 }
 
 /// Characters where the page draws them, by character and horizontal position. The words of a text
@@ -337,6 +435,8 @@ pub(super) struct Caption {
 pub(super) struct Analysis {
     pub page: Bounds,
     pub words: Vec<(String, Bounds)>,
+    /// The same words with exact positions, but without superscript marks.
+    pub drawn: Vec<(String, Bounds)>,
     segments: Vec<Segment>,
     shapes: Vec<Bounds>,
     /// Horizontal lines, also those near the page edge that cannot belong to a figure.
@@ -585,6 +685,7 @@ fn analyse(page: &Layout) -> Analysis {
     Analysis {
         page: frame,
         words: page.lines.iter().flat_map(|l| l.words.clone()).collect(),
+        drawn: page.drawn.clone(),
         segments,
         shapes,
         rules,

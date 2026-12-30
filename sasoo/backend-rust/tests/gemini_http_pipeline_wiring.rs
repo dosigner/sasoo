@@ -843,6 +843,7 @@ async fn pipeline_driver_wires_screening_decisions_and_nano_banana_3_visualizati
             blocks: vec![],
             assets: vec![],
             warnings: vec![],
+            references: vec![],
         }),
         cancel: CancellationToken::new(),
     };

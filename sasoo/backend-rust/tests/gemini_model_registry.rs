@@ -439,6 +439,7 @@ async fn persisted_settings_flow_into_frozen_snapshot_rerun_consistency_and_stag
             blocks: vec![],
             assets: vec![],
             warnings: vec![],
+            references: vec![],
         }),
         cancel: CancellationToken::new(),
     };

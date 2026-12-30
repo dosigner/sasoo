@@ -858,6 +858,14 @@ fn build_phase_inputs(splitter: &SectionSplitter, sections: &Sections, full_text
     })
 }
 
+/// The PDF worker reads the reference list by position. Prefer it to the list from the plain text.
+pub fn use_extracted_references(document: &mut Value, references: &[String]) {
+    if !references.is_empty() {
+        document["phase_inputs"]["citation_references"] = references.join("\n\n").into();
+        document["phase_inputs"]["citation_references_extracted"] = true.into();
+    }
+}
+
 const QUANT_UNITS: &str = concat!(
     r"ppm|ppb|nm|um|μm|mm|cm|m|km|mg|ug|μg|g|kg|ng|mL|uL|μL|L|",
     r"M|mM|uM|μM|nM|pM|V|mV|A|mA|uA|μA|W|mW|kW|Hz|kHz|MHz|GHz|THz|",
