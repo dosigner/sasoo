@@ -24,8 +24,8 @@ OPTIONS = {
         "revision": "2b2d4186e7b0db959c15150008564ee41aa73d62",
         "resource_manifest_sha256": None,
     },
-    "profile": "text-layer-v3",
-    "options_hash": list(bytes.fromhex("07bca66c4dea604f0d18414d992bbb32bb529da2f3704b65fd6ebd2b5db03b5b")),
+    "profile": "text-layer-v4",
+    "options_hash": list(bytes.fromhex("f56934ac11f8635446518611df94286e05b88ccfbe82f950cced64ca30fdfc77")),
 }
 
 
@@ -74,7 +74,10 @@ def check(binary, work):
         or "y = 2 * x + 1" not in text
     ):
         raise RuntimeError("Unexpected PDF identity, page count or extracted text")
-    return {
+    # The importer moves figure bytes into PNG files and keeps the rest of the document.
+    for image in document.get("images", []):
+        del image["encoded"]
+    return document, {
         "scope": "installed_pdf_child_only",
         "binary_sha256": sha(binary.read_bytes()),
         "pdf_sha256": sha(source),
@@ -85,7 +88,22 @@ def check(binary, work):
     }
 
 
-def check_http(binary, root, report):
+def check_stored(db, root, paper_id, document):
+    rows = db.execute(
+        "SELECT v.version,v.source_sha256,v.document_sha256,p.folder_name FROM pdf_candidate_versions v"
+        " JOIN papers p ON p.id=v.paper_id WHERE v.paper_id=?",
+        (paper_id,),
+    ).fetchall()
+    if len(rows) != 1 or rows[0][1] != sha(PDF.read_bytes()):
+        raise RuntimeError("The import did not store exactly one version of the uploaded PDF")
+    version, _, stored_sha, folder = rows[0]
+    stored = (root / "library" / folder / ".sasoo-runtime/pdf" / version / "document.json").read_bytes()
+    if sha(stored) != stored_sha or json.loads(stored) != document:
+        raise RuntimeError("Stored extraction differs from the installed PDF child output")
+    return stored_sha
+
+
+def check_http(binary, root, report, document):
     root.mkdir()
     (root / ".sasoo-rust-isolated-fixture").write_bytes(b"synthetic-only\n")
     (root / ".sasoo-rust-development").write_bytes(b"isolated-replay-v1\n")
@@ -140,12 +158,7 @@ def check_http(binary, root, report):
                 server.kill()
                 server.wait()
     with closing(sqlite3.connect((root / "sasoo.db").as_uri() + "?mode=ro", uri=True)) as db:
-        rows = db.execute(
-            "SELECT source_sha256,document_sha256 FROM pdf_candidate_versions WHERE paper_id=?",
-            (paper["id"],),
-        ).fetchall()
-        if rows != [(report["pdf_sha256"], report["document_sha256"])]:
-            raise RuntimeError("HTTP extraction differs from direct native PDF extraction")
+        check_stored(db, root, paper["id"], document)
     report.update(scope="installed_pdf_child_and_http", upload=201, download=200, graceful_exit=True)
 
 
@@ -158,9 +171,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="sasoo-installed-") as tmp:
         binary = args.binary.resolve(strict=True)
         root = Path(tmp).resolve()
-        report = check(binary, root)
+        document, report = check(binary, root)
         if args.http:
-            check_http(binary, root / "http", report)
+            check_http(binary, root / "http", report, document)
     args.out.mkdir(parents=True, exist_ok=False)
     data = json.dumps(report, indent=2) + "\n"
     (args.out / "native-pdf.json").write_text(data, encoding="utf-8")

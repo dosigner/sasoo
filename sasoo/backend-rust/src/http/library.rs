@@ -755,7 +755,7 @@ impl LibraryReader {
             if let Some(candidate) = &self.native_pdf
                 && super::pdf_candidate::is_native(candidate, id)?
             {
-                // The native reader exposes embedded raster images only.
+                // The native reader exposes figures only. It does not produce tables.
                 response["visual_state"] = json!("ready");
                 response["visual_error"] = Value::Null;
                 response["artifacts_error"] = Value::Null;

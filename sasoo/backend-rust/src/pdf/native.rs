@@ -13,10 +13,12 @@ const MAX_INPUT_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_PAGES: usize = 10_000;
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 pub const NATIVE_SETTINGS: &str = r#"{
-  "adapter": "sasoo-xberg-native-text-v3",
+  "adapter": "sasoo-xberg-native-text-v4",
   "local_patch_sha256": "017ea2a562f53831916a97f377891ab682bab365ce29f4fc2a4388526f5cc12c",
+  "sequential_stream_patch_sha256": "ebbc171951478312312a94a1b05b14301903a020b1313b12d27ffa341decf988",
   "parser": "PdfDocument::from_bytes, pinned 1.3.10 defaults",
   "conversion": {"extract_tables": false, "assembly": "glyph-walk with stacked single-span line guard and row-aware topological block order", "other_options": "pinned 1.3.10 defaults"},
+  "figures": "one per caption number, rendered by hayro 0.10.0 at up to 200 dpi; embedded images when no caption is found",
   "ocr": false,
   "max_input_bytes": 104857600,
   "header": "%PDF- within first 1024 bytes; source bytes unchanged",
@@ -35,7 +37,7 @@ pub fn native_options() -> PdfOptions {
             revision: Some("2b2d4186e7b0db959c15150008564ee41aa73d62".into()),
             resource_manifest_sha256: None,
         },
-        profile: "text-layer-v3".into(),
+        profile: "text-layer-v4".into(),
         options_hash: Sha256::digest(NATIVE_SETTINGS.as_bytes()).into(),
     }
 }
@@ -52,7 +54,7 @@ pub(super) fn extract(
     }
     if std::env::var_os("XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB").is_some() {
         return Err(SasooError::Unsupported(
-            "Unset XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB for the fixed text-layer-v3 profile".into(),
+            "Unset XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB for the fixed text-layer-v4 profile".into(),
         ));
     }
     // Keep the slot until the synchronous producer returns, including after cancellation.
@@ -80,12 +82,14 @@ pub(super) fn extract(
         ));
     }
     check_cancel(cancel)?;
+    let started = std::time::Instant::now();
+    let source = bytes.clone();
     // Parse exactly the bytes that were hashed; do not reopen the mutable source path.
     let pdf = PdfDocument::from_bytes(bytes).map_err(engine_error)?;
     check_cancel(cancel)?;
     if pdf.is_encrypted() {
         return Err(SasooError::Unsupported(
-            "Encrypted PDFs are not supported by text-layer-v3".into(),
+            "Encrypted PDFs are not supported by text-layer-v4".into(),
         ));
     }
     let count = pdf.page_count().map_err(engine_error)?;
@@ -109,7 +113,7 @@ pub(super) fn extract(
             ),
             warning(
                 "text_only_profile",
-                "No verified block boxes, structured tables, equation LaTeX, figure assets or OCR are produced by this profile.",
+                "This profile produces no verified block boxes, structured tables, equation LaTeX or OCR. Figure regions are heuristic.",
                 None,
             ),
         ],
@@ -121,8 +125,7 @@ pub(super) fn extract(
     };
     let mut total_text_bytes = 0;
     let mut words = Vec::new();
-    let mut images = Vec::new();
-    let mut image_budget = 16 * 1024 * 1024;
+    let mut layouts = Vec::with_capacity(count);
     let mut metadata = None;
     let mut check_second_page = false;
     let mut word_budget = 200_000usize;
@@ -199,7 +202,7 @@ pub(super) fn extract(
         }
         word_budget -= boxes.len();
         words.push(boxes);
-        super::enrichment::extract_images(&pdf, index, &text, &mut images, &mut image_budget);
+        layouts.push(super::figures::layout(&pdf, index, page.crop_box));
         total_text_bytes += text.len();
         if total_text_bytes > MAX_TEXT_BYTES {
             return Err(invalid("Native PDF text exceeds the 64 MiB profile limit"));
@@ -228,6 +231,28 @@ pub(super) fn extract(
             artifact
                 .warnings
                 .push(warning("engine_warning", &message, None));
+        }
+    }
+    check_cancel(cancel)?;
+    let figures = super::figures::locate(layouts);
+    let (mut images, problem) = super::figures::render(source, &figures, started);
+    if let Some(message) = problem {
+        artifact
+            .warnings
+            .push(warning("figure_render_incomplete", &message, None));
+    }
+    if images.is_empty() {
+        let mut image_budget = 16 * 1024 * 1024;
+        for block in &artifact.blocks {
+            if let BlockContent::Text { text } = &block.content {
+                super::enrichment::extract_images(
+                    &pdf,
+                    block.page_index0 as usize,
+                    text,
+                    &mut images,
+                    &mut image_budget,
+                );
+            }
         }
     }
     check_cancel(cancel)?;

@@ -39,7 +39,7 @@ def verify(app, export, out):
         root = Path(tmp).resolve()
         child = root / "child"
         child.mkdir()
-        report["native"] = native["check"](binary, child)
+        document, report["native"] = native["check"](binary, child)
         (root / ".sasoo-rust-isolated-fixture").write_text("synthetic-only\n")
         (root / ".sasoo-rust-development").write_text("isolated-replay-v1\n")
         cassette = Path("synthetic/uploads") / PDF_HASH
@@ -85,13 +85,8 @@ def verify(app, export, out):
 
         report["electron"] = run(contents / "MacOS/Sasoo Internal", root, "rust", check_page)
         with closing(sqlite3.connect((root / "sasoo.db").as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute(
-                "SELECT source_sha256,document_sha256 FROM pdf_candidate_versions WHERE paper_id=?",
-                (report["replay"]["paper_id"],),
-            ).fetchall()
-            if rows != [(PDF_HASH, report["native"]["document_sha256"])]:
-                raise RuntimeError("Stored extraction differs from the installed PDF child output")
-            report["saved_document_sha256"] = rows[0][1]
+            report["saved_document_sha256"] = native["check_stored"](
+                db, root, report["replay"]["paper_id"], document)
             if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise RuntimeError("Library integrity check failed")
     return report

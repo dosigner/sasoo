@@ -1,13 +1,16 @@
-# Sasoo text-layer-v3 patch
+# Sasoo text-layer-v4 patch
 
 This is the published MIT xberg-native-pdf 1.3.10 source, not a new engine.
 SASOO-PROVENANCE.json records the crates.io archive checksum, base Git revision,
 and every copied original file hash. LICENSE and ATTRIBUTIONS.md are retained.
-Only src/document/spans_text.rs, src/document/columns.rs, src/document/images.rs, and
-src/extractors/images.rs differ from those original files.
+Only src/document/spans_text.rs, src/document/columns.rs, src/document/images.rs,
+src/extractors/images.rs, and src/content/parser.rs differ from those original files.
 SASOO-reading-order.patch is the exact text-layer change. SASOO-mask-flag.patch adds
 PdfImageHandle::is_referenced_mask, so figure extraction can skip /Mask and /SMask images
-without guessing from their placement. The Cargo patch uses this directory;
+without guessing from their placement. SASOO-sequential-stream.patch reads every content stream
+in order. Upstream jumps between text regions in streams over 256 KB and rebuilds the graphics
+state around each one. In 18 papers (307 pages) this lost 11,262 characters on 5 pages. A synthetic
+page in src/pdf/figures.rs reproduces the loss. The Cargo patch uses this directory;
 the Cargo registry source/cache has not been modified.
 
 The glyph-walk assembly groups spans with up to 1.2 em baseline distance and then
@@ -25,8 +28,8 @@ all three original PDFs and old extraction versions. No filename, hash, page
 number, expected passage, alternate API, or alternate engine selects this patch.
 
 EngineIdentity.revision identifies the upstream base. NATIVE_SETTINGS separately
-includes this patch's SHA-256 and the Sasoo v3 adapter identity; PdfOptions hashes
-those exact settings bytes. Old stored artifacts are historical data, not new v3
+includes the text patches' SHA-256 and the Sasoo v4 adapter identity; PdfOptions hashes
+those exact settings bytes. Old stored artifacts are historical data, not new v4
 extractions. The v3 patch also uses row-aware order within a topological text block.
 Tiny baseline differences in a superscript no longer move the first symbol of a
 visual line behind later words. A synthetic two-column PDF in tests/pdf_native.rs

@@ -1188,6 +1188,7 @@ fn skip_dict_or_hex_string_scan(data: &[u8], start: usize) -> (usize, bool) {
 }
 
 /// Result of pre-scanning a content stream for text regions.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug)]
 enum PrescanResult {
     /// No text operators in the stream.
@@ -1234,6 +1235,7 @@ impl PrescanResult {
 ///
 /// Returns `None` if the forward scan fails, signaling the caller to fall back
 /// to full stream parsing.
+#[cfg_attr(not(test), allow(dead_code))]
 fn prescan_text_regions(data: &[u8]) -> Option<PrescanResult> {
     let len = data.len();
     let mut text_positions: Vec<usize> = Vec::new();
@@ -1572,6 +1574,7 @@ fn find_matching_et(data: &[u8], start: usize) -> Option<usize> {
 /// next, and injects the graphics state the forward scan captured before
 /// parsing the region itself. Pure code motion out of
 /// `parse_and_execute_text_only`'s `RegionsWithCtm` match arm. ~keep
+#[cfg_attr(not(test), allow(dead_code))]
 fn run_regions_with_ctm<F>(
     data: &[u8],
     regions: &[(usize, usize)],
@@ -1647,37 +1650,14 @@ where
 /// Each operator is passed to `handler` as soon as it's parsed, eliminating the
 /// intermediate operator vector (which can be 16MB+ for graphics-heavy pages).
 ///
-/// Not equivalent to [`parse_content_stream_text_only`]: for streams over 256KB
-/// this parser prescans for text regions and reconstructs the graphics state
-/// around each one by injecting synthetic `q`/`cm`/`Tf`/`Q` operators, while the
-/// vec-building parser walks the whole stream sequentially. The two can emit the
-/// same text operators and still leave the handler with a different CTM, and
-/// they truncate differently on hostile bytes between text regions. Extraction
-/// must route every mode through this parser (see
+/// Extraction must route every mode through this parser (see
 /// `TextExtractor::run_content_stream`).
 pub fn parse_and_execute_text_only<F>(data: &[u8], mut handler: F) -> Result<()>
 where
     F: FnMut(Operator) -> Result<()>,
 {
-    // For large streams (>256KB), use SIMD pre-scan to identify text regions. ~keep
-    // This avoids byte-by-byte scanning of megabytes of path/color operators.
-    if data.len() > 256 * 1024
-        && let Some(result) = prescan_text_regions(data)
-    {
-        match result {
-            PrescanResult::Empty => return Ok(()),
-            PrescanResult::Regions(regions) => {
-                for (start, end) in &regions {
-                    parse_region_text_only(&data[*start..*end], &mut handler)?;
-                }
-                return Ok(());
-            }
-            PrescanResult::RegionsWithCtm { regions, region_states } => {
-                return run_regions_with_ctm(data, &regions, &region_states, &mut handler);
-            }
-        }
-    }
-
+    // SASOO: upstream jumps between text regions in streams over 256KB and rebuilds the graphics
+    // state around each one. On real papers that loses body text, so every stream is read in order.
     let mut input = data;
     let mut consecutive_errors: usize = 0;
     let mut inside_text = false;

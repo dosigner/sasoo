@@ -3,6 +3,8 @@ pub mod coordinates;
 #[cfg(feature = "pdf-xberg-native")]
 mod enrichment;
 #[cfg(feature = "pdf-xberg-native")]
+mod figures;
+#[cfg(feature = "pdf-xberg-native")]
 pub mod import;
 pub mod legacy_context;
 pub mod legacy_helper;
