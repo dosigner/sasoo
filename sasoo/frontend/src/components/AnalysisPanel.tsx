@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { Markdown, type MarkdownCitationOptions } from '@/components/Markdown';
-import { type CitationTarget } from '@/lib/citations';
+import { officialFigureNumber, type CitationTarget } from '@/lib/citations';
 import {
   type ArtifactStatus,
   type AnalysisResults,
@@ -947,7 +947,7 @@ export default function AnalysisPanel({
       return match ? parseInt(match, 10) : null;
     };
     const figureNumbers = new Set(
-      (figures?.figures ?? []).map((f) => extractCitationNum(f.figure_num)).filter((n): n is number => n !== null),
+      (figures?.figures ?? []).map((f) => officialFigureNumber(f.figure_num)).filter((n): n is number => n !== null),
     );
     const tableNumbers = new Set(
       (tables?.tables ?? []).map((t) => extractCitationNum(t.table_num)).filter((n): n is number => n !== null),

@@ -159,6 +159,85 @@ it('makes monthly sparkbar tooltips keyboard-focusable and toggleable with Escap
   expect(barBtn.getAttribute('aria-expanded')).toBe('false');
 });
 
+it('rebinds the model-table ResizeObserver after a refresh with the same model count', async () => {
+  const originalResizeObserver = globalThis.ResizeObserver;
+  const instances: Array<{
+    callback: () => void;
+    observed: Element[];
+    disconnect: ReturnType<typeof vi.fn>;
+  }> = [];
+
+  class MockResizeObserver {
+    callback: () => void;
+    observed: Element[] = [];
+    disconnect = vi.fn();
+
+    constructor(callback: ResizeObserverCallback) {
+      this.callback = () => callback([], this as unknown as ResizeObserver);
+      instances.push(this);
+    }
+
+    observe(target: Element) {
+      this.observed.push(target);
+    }
+
+    unobserve() {}
+  }
+
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    value: MockResizeObserver,
+    configurable: true,
+    writable: true,
+  });
+
+  try {
+    const firstData = summary(0);
+    firstData.totals.total_cost_usd = 1.0;
+    firstData.by_model[0].cost_usd = 1.0;
+    api.getCostSummary.mockResolvedValueOnce(firstData);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(<CostDashboard refreshKey={0} />));
+
+    const firstNode = container.querySelector<HTMLDivElement>('.editorial-table-scroll-inner')!;
+    expect(firstNode).not.toBeNull();
+    const firstObserver = instances.find((inst) => inst.observed.includes(firstNode))!;
+    expect(firstObserver).toBeDefined();
+
+    // Refresh with the exact same by_model.length (1) unmounts via loading skeleton and remounts a new node.
+    const secondData = summary(0);
+    secondData.totals.total_cost_usd = 2.0;
+    secondData.by_model[0].cost_usd = 2.0;
+    api.getCostSummary.mockResolvedValueOnce(secondData);
+    await act(async () => root!.render(<CostDashboard refreshKey={1} />));
+
+    const secondNode = container.querySelector<HTMLDivElement>('.editorial-table-scroll-inner')!;
+    expect(secondNode).not.toBeNull();
+    expect(secondNode).not.toBe(firstNode);
+    expect(firstObserver.disconnect).toHaveBeenCalled();
+
+    const secondObserver = instances[instances.length - 1]!;
+    expect(secondObserver.observed).toContain(secondNode);
+
+    Object.defineProperty(secondNode, 'scrollLeft', { value: 0, configurable: true });
+    Object.defineProperty(secondNode, 'clientWidth', { value: 200, configurable: true });
+    Object.defineProperty(secondNode, 'scrollWidth', { value: 420, configurable: true });
+    act(() => secondObserver.callback());
+
+    expect(
+      container.querySelector('[data-table-scroll="cost-models"]')?.getAttribute('data-scroll-right'),
+    ).toBe('true');
+  } finally {
+    Object.defineProperty(globalThis, 'ResizeObserver', {
+      value: originalResizeObserver,
+      configurable: true,
+      writable: true,
+    });
+  }
+});
+
 it('branches honestly on Rust P1-8 when table extraction is disabled instead of unconditionally showing 표 검증 대기', async () => {
   const rustData: CostSummary = {
     ...summary(0),

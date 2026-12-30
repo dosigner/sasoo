@@ -676,4 +676,35 @@ describe('AnalysisPanel summary reading', () => {
     expect(reasonId).toBeTruthy();
     expect(document.getElementById(reasonId!)?.textContent).toContain('현재 실행 환경에서는 생성 기능을 지원하지 않아');
   });
+
+  it('does not enable Fig. 1 citation chip for raw Image 1 alone, and enables it when official Fig. 1 exists', async () => {
+    const payload = { ...data, section_answers: [{ ...answer, source_refs: ['Fig. 1'] }] };
+    const onCitationClick = vi.fn();
+    const rawOnly: FigureListResponse = {
+      figures: [{
+        id: 1, paper_id: 1, figure_num: 'Image 1', page_number: 2,
+        caption: null, file_path: null, ai_analysis: null, quality: null, detailed_explanation: null,
+      }],
+      total: 1, visual_state: 'ready', artifacts_ready: true,
+    };
+    const container = await render(payload, { figures: rawOnly });
+    await act(async () => root?.render(panel(payload, '1', null, onCitationClick, { figures: rawOnly })));
+    expect(container.querySelectorAll('[data-summary-answer] .citation-chip')).toHaveLength(0);
+
+    const mixed: FigureListResponse = {
+      figures: [
+        ...rawOnly.figures,
+        {
+          id: 2, paper_id: 1, figure_num: 'Fig. 1', page_number: 4,
+          caption: '공식 그림', file_path: null, ai_analysis: null, quality: null, detailed_explanation: null,
+        },
+      ],
+      total: 2, visual_state: 'ready', artifacts_ready: true,
+    };
+    await act(async () => root?.render(panel(payload, '1', null, onCitationClick, { figures: mixed })));
+    const chips = container.querySelectorAll<HTMLButtonElement>('[data-summary-answer] .citation-chip');
+    expect([...chips].map((chip) => chip.textContent)).toEqual(['Fig. 1']);
+    act(() => chips[0]?.click());
+    expect(onCitationClick).toHaveBeenCalledWith({ type: 'figure', n: 1 });
+  });
 });

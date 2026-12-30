@@ -83,3 +83,46 @@ export function detectCitations(text: string): CitationMatch[] {
 
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Figure label classification & citation anchors (SSOT for gallery/strip/jumps)
+// ---------------------------------------------------------------------------
+
+const RAW_IMAGE_LABEL_PATTERN = /^image\s+(\d+)$/i;
+const OFFICIAL_FIGURE_LABEL_PATTERN = /^(?:fig(?:ure)?\.?|그림)\s*(\d+)/i;
+const BARE_FIGURE_LABEL_PATTERN = /^(\d+)(?:[a-z]|-\d+)?(?:\s*\[\d+\])?$/i;
+
+/** Returns true when a figure label is an uncaptioned raw embedded PDF image ("Image N"). */
+export function isRawEmbeddedImageLabel(figureNum: string | null | undefined): boolean {
+  const label = figureNum?.trim() ?? '';
+  return RAW_IMAGE_LABEL_PATTERN.test(label);
+}
+
+/**
+ * Extracts the official figure integer from labels such as "Fig. 1", "Figure 3a",
+ * "Fig. 1 [2]", "그림 2", or bare "1". Returns null for raw "Image N" assets and
+ * page-fallback identifiers such as "p3_fig1".
+ */
+export function officialFigureNumber(figureNum: string | null | undefined): number | null {
+  const label = figureNum?.trim() ?? '';
+  if (!label || RAW_IMAGE_LABEL_PATTERN.test(label)) return null;
+  const officialMatch = label.match(OFFICIAL_FIGURE_LABEL_PATTERN);
+  if (officialMatch?.[1]) return parseInt(officialMatch[1], 10);
+  const bareMatch = label.match(BARE_FIGURE_LABEL_PATTERN);
+  if (bareMatch?.[1]) return parseInt(bareMatch[1], 10);
+  return null;
+}
+
+/**
+ * Generates a collision-free citation anchor:
+ * - Official figure labels ("Fig. 3a", "Figure 1", "그림 2", "1") -> "figure-3", "figure-1", "figure-2"
+ * - Raw embedded images ("Image 1") -> "image-1" (never collides with Fig. 1)
+ */
+export function figureCitationAnchor(figureNum: string | null | undefined): string | undefined {
+  const official = officialFigureNumber(figureNum);
+  if (official !== null) return `figure-${official}`;
+  const label = figureNum?.trim() ?? '';
+  const rawMatch = label.match(RAW_IMAGE_LABEL_PATTERN);
+  if (rawMatch?.[1]) return `image-${rawMatch[1]}`;
+  return undefined;
+}

@@ -1,5 +1,5 @@
 import { monthChangePercent } from '@/lib/costSummary';
-import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
+import { useState, useEffect, useMemo, useCallback, useId } from 'react';
 import { AppIcon } from '@/components/icons';
 import { CopyButton } from '@/components/ui';
 import { getCostSummary, type CostPeriod, type CostSummary } from '@/lib/api';
@@ -280,7 +280,7 @@ function CostResults({
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const modelTableScrollRef = useRef<HTMLDivElement>(null);
+  const [modelTableScrollNode, setModelTableScrollNode] = useState<HTMLDivElement | null>(null);
   const [tableScrollFade, setTableScrollFade] = useState({ left: false, right: false });
 
   useEffect(() => {
@@ -314,7 +314,7 @@ function CostResults({
   }, [refreshKey, period]);
 
   const updateModelTableScroll = useCallback(() => {
-    const node = modelTableScrollRef.current;
+    const node = modelTableScrollNode;
     if (!node) {
       setTableScrollFade((prev) => (prev.left || prev.right ? { left: false, right: false } : prev));
       return;
@@ -322,20 +322,19 @@ function CostResults({
     const left = node.scrollLeft > 1;
     const right = node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
     setTableScrollFade((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
-  }, []);
+  }, [modelTableScrollNode]);
 
   useEffect(() => {
     updateModelTableScroll();
-    const node = modelTableScrollRef.current;
-    if (!node) return;
+    if (!modelTableScrollNode) return;
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateModelTableScroll) : null;
-    observer?.observe(node);
+    observer?.observe(modelTableScrollNode);
     window.addEventListener('resize', updateModelTableScroll);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', updateModelTableScroll);
     };
-  }, [costData?.by_model.length, updateModelTableScroll]);
+  }, [modelTableScrollNode, costData, updateModelTableScroll]);
 
   const monthlyChartData = useMemo(() => {
     if (!costData?.monthly_costs || costData.monthly_costs.length === 0)
@@ -622,7 +621,7 @@ function CostResults({
             data-scroll-right={tableScrollFade.right ? 'true' : 'false'}
           >
             <div
-              ref={modelTableScrollRef}
+              ref={setModelTableScrollNode}
               onScroll={updateModelTableScroll}
               className="editorial-table-scroll-inner"
             >

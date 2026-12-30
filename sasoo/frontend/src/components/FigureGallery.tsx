@@ -12,6 +12,7 @@ import {
 import { S } from '@/lib/strings';
 import { assetExtension, downloadBlob, safeAssetFilename } from '@/lib/download';
 import { resolveArtifactPlaceholder } from '@/lib/artifactState';
+import { figureCitationAnchor, isRawEmbeddedImageLabel } from '@/lib/citations';
 import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { AppIcon } from '@/components/icons';
@@ -62,12 +63,8 @@ interface OrderedFigureCard {
 // Helpers — Honest Figure vs Raw Image Classification & Anchors (Axis 17:B)
 // ---------------------------------------------------------------------------
 
-const RAW_IMAGE_PATTERN = /^image\s+(\d+)$/i;
-const OFFICIAL_FIGURE_PATTERN = /^(?:fig(?:ure)?\.?)\s*(\d+)/i;
-
 export function isRawEmbeddedImage(figure: Figure): boolean {
-  const label = figure.figure_num?.trim() ?? '';
-  return RAW_IMAGE_PATTERN.test(label);
+  return isRawEmbeddedImageLabel(figure.figure_num);
 }
 
 /**
@@ -76,12 +73,7 @@ export function isRawEmbeddedImage(figure: Figure): boolean {
  * - Raw embedded images ("Image 1") -> "image-1" (never collides with Fig. 1!)
  */
 export function citationAnchor(figure: Figure): string | undefined {
-  const label = figure.figure_num?.trim() ?? '';
-  const officialMatch = label.match(OFFICIAL_FIGURE_PATTERN);
-  if (officialMatch?.[1]) return `figure-${officialMatch[1]}`;
-  const rawMatch = label.match(RAW_IMAGE_PATTERN);
-  if (rawMatch?.[1]) return `image-${rawMatch[1]}`;
-  return undefined;
+  return figureCitationAnchor(figure.figure_num);
 }
 
 function getFigureCaptionFallback(figure: Figure): string {

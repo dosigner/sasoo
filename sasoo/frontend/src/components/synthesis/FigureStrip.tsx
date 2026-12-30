@@ -1,26 +1,20 @@
 import type { Figure, SynthesisFigureRef } from '@/lib/api';
 import { getLibraryAssetUrl } from '@/lib/api';
+import { officialFigureNumber } from '@/lib/citations';
 import { S } from '@/lib/strings';
 import '@/styles/tables-figures-audit.css';
 
 const T = S.synthesis;
-const OFFICIAL_FIGURE_NUMBER = /^(?:fig(?:ure)?\.?)\s*(\d+)/i;
 
 function refFigureNumber(raw: string | null | undefined): string | null {
   return raw?.match(/\d+/)?.[0] ?? null;
-}
-
-/** Only match official Fig./Figure N labels — never collide with raw "Image N" assets. */
-function officialFigureNumber(raw: string | null | undefined): string | null {
-  const match = raw?.trim().match(OFFICIAL_FIGURE_NUMBER);
-  return match?.[1] ?? null;
 }
 
 export function resolveResultFigures(refs: SynthesisFigureRef[], figures: Figure[]) {
   return refs
     .map((ref) => {
       const num = refFigureNumber(ref.figure_num);
-      const fig = num ? figures.find((f) => officialFigureNumber(f.figure_num) === num) : undefined;
+      const fig = num ? figures.find((f) => officialFigureNumber(f.figure_num) === Number(num)) : undefined;
       return { ref, num, fig };
     })
     .filter((r): r is { ref: SynthesisFigureRef; num: string; fig: Figure } => !!r.num && !!r.fig?.file_path);

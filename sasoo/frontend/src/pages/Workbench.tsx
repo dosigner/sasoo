@@ -16,6 +16,7 @@ import {
   type Settings,
 } from '@/lib/api';
 import { evidenceTarget } from '@/lib/evidence';
+import { figureCitationAnchor, officialFigureNumber } from '@/lib/citations';
 import { useAnalysis } from '@/hooks/useAnalysis';
 import { useToast } from '@/components/Toast';
 import { S } from '@/lib/strings';
@@ -259,9 +260,12 @@ export default function Workbench() {
 
     if (target.type === 'figure') {
       const match = (figures?.figures ?? []).find(
-        (f) => f.figure_num?.match(/\d+/)?.[0] === String(target.n),
+        (f) => officialFigureNumber(f.figure_num) === target.n,
       );
-      setCitationFocus({ tab: 'figures', anchor: `figure-${target.n}`, token: stamp });
+      const anchor = match
+        ? (figureCitationAnchor(match.figure_num) ?? `figure-${target.n}`)
+        : `figure-${target.n}`;
+      setCitationFocus({ tab: 'figures', anchor, token: stamp });
       if (match && typeof match.page_number === 'number') {
         setNavigationRequest({
           page: match.page_number,
