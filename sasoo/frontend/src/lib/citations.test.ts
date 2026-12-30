@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 
-import { detectCitations } from './citations';
+import {
+  detectCitations,
+  figureCitationAnchor,
+  isRawEmbeddedImageLabel,
+  officialFigureNumber,
+} from './citations';
 
 describe('detectCitations — Latin forms', () => {
   it('detects "Fig. 3" as a figure', () => {
@@ -66,5 +71,22 @@ describe('detectCitations — multiple matches', () => {
 
   it('returns an empty array when there is no citation', () => {
     expect(detectCitations('아무 참조도 없는 문장입니다.')).toHaveLength(0);
+  });
+});
+
+describe('figure label classification and citation anchors', () => {
+  it.each([
+    ['Fig. 1', false, 1, 'figure-1'],
+    ['Figure 3a', false, 3, 'figure-3'],
+    ['Fig. 1 [2]', false, 1, 'figure-1'],
+    ['그림 2', false, 2, 'figure-2'],
+    ['1', false, 1, 'figure-1'],
+    ['Image 1', true, null, 'image-1'],
+    ['p3_fig1', false, null, undefined],
+    [null, false, null, undefined],
+  ] as const)('classifies %s accurately', (label, raw, official, anchor) => {
+    expect(isRawEmbeddedImageLabel(label)).toBe(raw);
+    expect(officialFigureNumber(label)).toBe(official);
+    expect(figureCitationAnchor(label)).toBe(anchor);
   });
 });

@@ -1,5 +1,4 @@
-import { useContext, useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { useContext, useId, useMemo, useState } from 'react';
 import { AppIcon } from './icons';
 import { ContentState, CopyButton, Modal } from './ui';
 import {
@@ -12,13 +11,23 @@ import type { TerminologyEntry } from '@/lib/readingGuide';
 
 const scopeLabel = (entry: TerminologyEntry) => entry.scope === 'paper' ? '이 논문' : entry.scope === 'field' ? '분야 기본' : '기존 표기 사전';
 
-export default function TerminologyTab({ paperId, generationSupported = true, onSearchInPdf }: {
+export default function TerminologyTab({
+  paperId,
+  generationSupported = true,
+  generationUnavailableReason,
+  onSearchInPdf,
+}: {
   paperId: string | null;
   generationSupported?: boolean;
+  generationUnavailableReason?: string;
   onSearchInPdf?: (term: string, page: number | null) => void;
 }) {
   const terms = useContext(TerminologyContext);
   const { status, guide, error, errorType, reload, generate, cancel } = useSharedReadingGuide();
+  const unavailableReasonId = useId();
+  const unavailableCopy =
+    generationUnavailableReason
+    ?? '현재 실행 환경에서는 새 용어 사전을 만들 수 없어 버튼이 비활성화되어 있어요. 저장된 사전이 있으면 그대로 검색하고 비교할 수 있어요.';
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<{ terms: typeof terms; selected: string[] }>({ terms, selected: [] });
   const selected = selection.terms === terms ? selection.selected : selection.selected.filter(name => terms.some(term => term.term === name));
@@ -59,8 +68,11 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
 
     <div className="workbench-tab-heading">
       <div className="min-w-0 flex-1">
-        <h3 className="flex items-center gap-2 text-lg font-semibold text-fg"><AppIcon name="library" className="h-4 w-4 text-accent" />용어 사전</h3>
+        <h3 className="flex items-center gap-2 text-lg font-semibold text-fg"><AppIcon name="terminology" className="h-4 w-4 text-accent" />용어 사전</h3>
         <p className="mt-1 text-sm text-fg-secondary">영어 용어의 한국어 뜻을 확인하고, 최대 3개를 나란히 비교해요.</p>
+        {!generationSupported && terms.length > 0 && (
+          <p id={unavailableReasonId} className="mt-1 text-xs text-fg-muted">{unavailableCopy}</p>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {visible.length > 0 && (
@@ -71,14 +83,16 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
           />
         )}
         {!busy && status !== 'error' && <button type="button" disabled={!paperId || !generationSupported} onClick={() => setConfirmOpen(true)}
-          className={`${terms.length ? 'btn-ghost' : 'btn-primary'} shrink-0 px-3 py-1.5 text-xs`}>
+          aria-describedby={!generationSupported ? unavailableReasonId : undefined}
+          title={!generationSupported ? unavailableCopy : undefined}
+          className={`${terms.length ? 'btn-ghost' : 'btn-primary'} h-8 shrink-0 px-3 text-xs`}>
           {isRegenerate ? '다시 만들기' : '사전 만들기'}
         </button>}
       </div>
     </div>
 
     {busy && <div role="status" className="flex items-center justify-between gap-3 text-sm text-fg-secondary">
-      <span className="flex items-center gap-2"><AppIcon name="spinner" className="h-4 w-4 animate-spin" />읽기 안내와 용어 사전을 만들고 있어요.</span>
+      <span className="flex items-center gap-2"><AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />읽기 안내와 용어 사전을 만들고 있어요.</span>
       <button type="button" className="btn-ghost shrink-0 px-2 py-1 text-xs" onClick={cancel}>생성 취소</button>
     </div>}
 
@@ -88,16 +102,20 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
       onAction={errorType === 'load' ? reload : () => setConfirmOpen(true)} />}
 
     {!terms.length ? !busy && status !== 'error' && <div className="workbench-empty-state gap-2">
-      <AppIcon name="library" className="h-7 w-7 text-accent" />
+      <AppIcon name="terminology" className="h-6 w-6 text-accent" />
       <p className="text-sm font-medium text-fg">영어 용어를 읽다가 뜻이 궁금할 때</p>
-      <p className="max-w-sm text-sm text-fg-secondary">{generationSupported ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.' : '현재 실행 환경에서는 새 용어 사전을 만들 수 없어요.'}</p>
+      <p id={!generationSupported ? unavailableReasonId : undefined} className="max-w-sm text-sm leading-relaxed text-fg-secondary">
+        {generationSupported
+          ? '사전을 만들면 분석 본문과 토의의 영어 용어에 마우스를 올려 한국어 설명을 볼 수 있어요. 기존 한국어 문장은 그대로 유지해요.'
+          : unavailableCopy}
+      </p>
     </div> : <>
       {terms.every(term => term.scope === 'legacy') && <p className="text-sm text-fg-secondary">
         기존 표기 사전의 영어 항목을 보여주고 있어요. 다시 만들면 분야 기본 용어와 논문의 핵심 용어도 정리해요.
       </p>}
       <div className="flex flex-wrap items-center gap-3">
         <label className="relative min-w-0 flex-1">
-          <span className="sr-only">용어 검색</span><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
+          <span className="sr-only">용어 검색</span><AppIcon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
           <input className="input w-full pl-9 pr-9 text-sm" type="search" value={query} placeholder="영어 용어 또는 한국어 뜻 검색"
             onChange={event => setQuery(event.target.value)} />
         </label>
@@ -125,7 +143,7 @@ export default function TerminologyTab({ paperId, generationSupported = true, on
             <thead><tr><th scope="col" className="min-w-24 border-b border-border bg-bg p-3 font-medium text-fg-secondary">항목</th>
               {compared.map(entry => <th key={entry.term} scope="col" className="min-w-48 border-b border-border bg-bg p-3 align-top">
                 <div className="flex items-start gap-2"><span className="flex-1 break-words font-semibold text-fg">{entry.term}</span>
-                  <button type="button" aria-label={`${entry.term} 비교에서 제외`} onClick={() => toggle(entry.term)} className="btn-icon shrink-0 p-1"><X className="h-3.5 w-3.5" /></button>
+                  <button type="button" aria-label={`${entry.term} 비교에서 제외`} onClick={() => toggle(entry.term)} className="btn-icon shrink-0 p-1"><AppIcon name="close" className="h-3.5 w-3.5" /></button>
                 </div>
               </th>)}</tr></thead>
             <tbody>

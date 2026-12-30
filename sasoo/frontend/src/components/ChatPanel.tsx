@@ -1,22 +1,9 @@
 // Lucian UX/UI Prompt #452 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#452
 
-import SiriOrb from './smoothui/siri-orb';
 import { BorderBeam } from 'border-beam';
 import { Children, useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from 'react';
-import {
-  ArrowDown,
-  ChevronDown,
-  ChevronRight,
-  MessageSquare,
-  MoreHorizontal,
-  RotateCcw,
-  Send,
-  Sparkles,
-  Square,
-  Trash2,
-  X,
-} from 'lucide-react';
 import { type Components } from 'react-markdown';
+import { AppIcon } from '@/components/icons';
 import { Markdown } from '@/components/Markdown';
 import { CopyButton } from '@/components/ui';
 import { copyTextToClipboard } from '@/lib/clipboard';
@@ -102,9 +89,29 @@ function processCitationChildren(children: ReactNode, onCitation: CitationHandle
 type OrbState = 'pending' | 'ready' | 'busy';
 
 function DiscussionOrb({ state, size }: { state: OrbState; size: string }) {
+  const isCompact = Number.parseFloat(size) <= 20;
+  const isPending = state === 'pending';
+
   return (
-    <div aria-hidden="true" data-state={state} className="discussion-orb shrink-0">
-      <SiriOrb size={size} state={state === 'busy' ? 'thinking' : 'idle'} colors={{ bg: '#ede9fe', c1: '#f472d0', c2: '#38bdf8', c3: '#6d5cff', c4: '#5eead4' }} />
+    <div
+      aria-hidden="true"
+      data-state={state}
+      style={{ width: size, height: size }}
+      className={`discussion-orb flex shrink-0 items-center justify-center rounded-full border transition-colors duration-150 motion-reduce:transition-none ${
+        isPending
+          ? 'border-border bg-surface-hover text-fg-muted'
+          : 'border-accent/25 bg-accent/12 text-accent'
+      }`}
+    >
+      {isCompact ? (
+        <span
+          className={`h-2 w-2 rounded-full ${
+            isPending ? 'bg-fg-muted/60' : 'bg-accent'
+          }`}
+        />
+      ) : (
+        <AppIcon name="chat" className="h-4 w-4" />
+      )}
     </div>
   );
 }
@@ -328,7 +335,10 @@ export default function ChatPanel({
     if (!el) return;
     stickToBottomRef.current = true;
     setAtBottom(true);
-    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    const reduced = typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
   }, []);
 
   // Escape는 포커스가 카드 안에 있을 때만 닫는다. window 전역 리스너는 PDF 검색창이나
@@ -454,7 +464,7 @@ export default function ChatPanel({
                       aria-haspopup="menu"
                       aria-expanded={menuOpen}
                     >
-                      <MoreHorizontal className="h-4 w-4" />
+                      <AppIcon name="more" className="h-4 w-4" />
                     </button>
                     {menuOpen && (
                       <div role="menu" className="absolute right-0 top-9 z-10 w-40 rounded-surface border border-border bg-surface p-1.5 shadow-lg">
@@ -480,7 +490,7 @@ export default function ChatPanel({
                           }}
                           className="flex w-full items-center gap-2 rounded-control px-2.5 py-2 text-xs text-danger hover:bg-surface-hover disabled:opacity-50"
                         >
-                          <Trash2 className="h-3.5 w-3.5" /> 토의 삭제
+                          <AppIcon name="delete" className="h-3.5 w-3.5" /> 토의 삭제
                         </button>
                       </div>
                     )}
@@ -492,7 +502,7 @@ export default function ChatPanel({
                   className="btn-icon-subtle"
                   aria-label="토의 닫기"
                 >
-                  <X className="h-4 w-4" />
+                  <AppIcon name="close" className="h-4 w-4" />
                 </button>
               </div>
             </div>
@@ -500,7 +510,7 @@ export default function ChatPanel({
             {!ready && generationSupported ? (
               <div className="flex flex-1 flex-col items-center justify-center px-5 py-8 text-center">
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-border/60 bg-bg/70">
-                  <MessageSquare className="h-5 w-5 text-fg-muted" />
+                  <AppIcon name="chat" className="h-5 w-5 text-fg-muted" />
                 </div>
                 <p className="text-sm font-medium text-fg">
                   사수가 논문을 읽고 있어요
@@ -533,7 +543,7 @@ export default function ChatPanel({
                                 onClick={() => handleStarter(prompt)}
                                 className="chat-starter-chip"
                               >
-                                <Sparkles className="h-3 w-3 shrink-0 text-fg-muted" />
+                                <AppIcon name="sparkles" className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
                                 {prompt}
                               </button>
                             ))}
@@ -549,7 +559,7 @@ export default function ChatPanel({
                             aria-expanded={showOld}
                             className="flex w-full items-center gap-1.5 rounded-control border border-dashed border-border/70 px-3 py-2 text-left text-2xs text-fg-muted hover:bg-surface-hover"
                           >
-                            {showOld ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                            {showOld ? <AppIcon name="chevron-down" className="h-3.5 w-3.5" /> : <AppIcon name="chevron-right" className="h-3.5 w-3.5" />}
                             이전 맥락의 대화 {hiddenCount}개 {showOld ? '접기' : '보기'}
                           </button>
                         )}
@@ -655,7 +665,7 @@ export default function ChatPanel({
                   </div>
                   {!atBottom && hasMessages && (
                     <button type="button" onClick={scrollToBottom} className="chat-jump-bottom">
-                      <ArrowDown className="h-3 w-3" />
+                      <AppIcon name="arrow-down" className="h-3.5 w-3.5" />
                       {busy ? '새 답변 보기' : '맨 아래로'}
                     </button>
                   )}
@@ -726,7 +736,7 @@ export default function ChatPanel({
                         className="inline-flex shrink-0 items-center gap-1 hover:text-fg disabled:opacity-50 disabled:hover:text-fg-muted"
                         title="기록은 남기고, 이후 대화만 사수에게 보내요"
                       >
-                        <RotateCcw className="h-3 w-3" /> 새 맥락
+                        <AppIcon name="rotate-ccw" className="h-3.5 w-3.5" /> 새 맥락
                       </button>
                     </div>
                   )}
@@ -765,7 +775,7 @@ export default function ChatPanel({
                               aria-label="답변 중지"
                               title="답변 중지"
                             >
-                              <Square className="h-3 w-3 fill-current" />
+                              <AppIcon name="stop" className="h-3.5 w-3.5" fill="currentColor" />
                             </button>
                           )}
                           <button
@@ -775,7 +785,7 @@ export default function ChatPanel({
                             className="chat-send-button"
                             aria-label="질문 보내기"
                           >
-                            <Send className="h-4 w-4" />
+                            <AppIcon name="send" className="h-4 w-4" />
                           </button>
                         </div>
                       </div>

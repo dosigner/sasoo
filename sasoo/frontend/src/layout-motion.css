@@ -1,11 +1,20 @@
-/* Adjacent panels must reflow together during these transitions. */
+/* Adjacent panels must reflow together during these transitions (Axis 14 B: <= 180ms single deceleration). */
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar[data-animate-collapse] {
     overflow-x: clip;
-    transition: width 180ms var(--ease-in-out-strong);
+    will-change: width;
+    transition: width var(--motion-move, 180ms) var(--ease-standard, cubic-bezier(0.23, 1, 0.32, 1));
   }
 
   .workbench-pane-transition {
-    transition: width 180ms var(--ease-in-out-strong);
+    will-change: width;
+    transition: width var(--motion-move, 180ms) var(--ease-standard, cubic-bezier(0.23, 1, 0.32, 1));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar[data-animate-collapse],
+  .workbench-pane-transition {
+    transition: none;
   }
 }

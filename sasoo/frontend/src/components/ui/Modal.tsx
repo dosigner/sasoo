@@ -19,9 +19,9 @@ export default function Modal({ open, onClose, children, title, maxWidth = 'max-
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm animate-fade-in" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm animate-fade-in motion-reduce:animate-none" />
         <Dialog.Content
-          className={`fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] ${maxWidth} overflow-y-auto wrap-anywhere border border-border bg-surface p-6 shadow-lg rounded-surface animate-modal-slide-up focus:outline-hidden`}
+          className={`fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] ${maxWidth} overflow-y-auto wrap-anywhere border border-border bg-surface p-6 shadow-lg rounded-surface animate-modal-slide-up focus:outline-hidden`}
           onOpenAutoFocus={() => {
             openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           }}

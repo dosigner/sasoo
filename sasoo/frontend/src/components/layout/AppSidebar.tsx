@@ -1,6 +1,5 @@
 import { useState, useCallback, type MouseEvent } from 'react';
 import { NavLink } from 'react-router';
-import { Sun, Moon } from 'lucide-react';
 import { S } from '@/lib/strings';
 import { getSettings, updateSettings } from '@/lib/api';
 import { applyTheme, readStoredTheme, type Theme } from '@/lib/theme';
@@ -20,7 +19,7 @@ const NAV_SECTIONS: { title: string; items: NavItem[] }[] = [
   {
     title: '작업',
     items: [
-      { to: '/', icon: 'upload', label: S.app.home, exact: true },
+      { to: '/', icon: 'home', label: S.app.home, exact: true },
       { to: '/library', icon: 'library', label: S.app.library, exact: false },
     ],
   },
@@ -87,8 +86,12 @@ export default function AppSidebar() {
                 title={item.label}
                 aria-label={item.label}
               >
-                <AppIcon name={item.icon} className="h-4 w-4 shrink-0" />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                {({ isActive }) => (
+                  <>
+                    <AppIcon name={item.icon} active={isActive} className="h-4 w-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </>
+                )}
               </NavLink>
             ))}
           </div>
@@ -110,9 +113,9 @@ export default function AppSidebar() {
           aria-label={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
         >
           {theme === 'dark' ? (
-            <Sun className="h-4 w-4 shrink-0" />
+            <AppIcon name="sun" className="h-4 w-4 shrink-0" />
           ) : (
-            <Moon className="h-4 w-4 shrink-0" />
+            <AppIcon name="moon" className="h-4 w-4 shrink-0" />
           )}
           {!collapsed && (
             <span className="truncate">{theme === 'dark' ? '라이트 모드' : '다크 모드'}</span>

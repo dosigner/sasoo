@@ -1,9 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, Link } from 'react-router';
 import {
-  Loader2,
-} from 'lucide-react';
-import {
   ApiError,
   type AgentOverrides,
   getSettings,
@@ -17,10 +14,11 @@ import { useToast } from '@/components/Toast';
 import { ProviderCards, type Provider } from '@/components/settings/ProviderCards';
 import { SaveBar } from '@/components/settings/SaveBar';
 import { SettingSection, SettingRow, SegmentGroup } from '@/components/settings/SettingPrimitives';
-import { ContentState, Select, Toggle } from '@/components/ui';
+import { ContentState, Toggle } from '@/components/ui';
 import { S } from '@/lib/strings';
 import { applyTheme, readStoredTheme, type Theme } from '@/lib/theme';
 import { AppIcon } from '@/components/icons';
+import '@/styles/forms-controls.css';
 
 // ---------------------------------------------------------------------------
 // Component
@@ -343,64 +341,70 @@ export default function Settings() {
 
   return (
     <div className="page-container-settings">
-      <section className="archive-panel panel-compact mb-4">
-        <div className="page-header-dense gap-4 lg:flex lg:items-start lg:justify-between">
+      <header className="mb-6 space-y-3 border-b border-border/60 pb-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-3">
           <div>
-            <div className="archive-kicker">{S.settings.heroKicker}</div>
-            <h1 className="settings-hero-title mt-1 text-[1.8rem] font-semibold tracking-tighter">
+            <h1 className="settings-hero-title text-2xl font-semibold tracking-tight text-fg">
               {S.settings.title}
             </h1>
-            <p className="settings-hero-body mt-1 text-sm leading-6">
+            <p className="settings-hero-body mt-1 text-sm leading-6 text-fg-secondary">
               {S.settings.heroBody}
             </p>
-            <div className="page-status-strip mt-3">
-              <span className={`archive-inline-status ${activeKeyReady ? 'archive-inline-status-success' : 'archive-inline-status-warning'}`}>
-                <AppIcon name={activeKeyReady ? 'success' : 'warning'} className="h-3.5 w-3.5" />
-                {S.settings.apiKeys} {activeKeyReady ? S.settings.keyConfigured : S.settings.statusMissing}
-              </span>
-              <span className={`archive-inline-status ${savedLibraryPath ? 'archive-inline-status-success' : 'archive-inline-status-warning'}`}>
-                <AppIcon name={savedLibraryPath ? 'success' : 'warning'} className="h-3.5 w-3.5" />
-                {S.settings.librarySection} {savedLibraryPath ? S.settings.keyConfigured : S.settings.keyNotConfigured}
-              </span>
-              <span className="archive-inline-status archive-inline-status-muted">
-                {S.settings.appearance} {theme === 'light' ? S.settings.light : S.settings.dark}
-              </span>
-            </div>
           </div>
-          {/* 저장·되돌리기 버튼은 하단 저장바(SaveBar)로 옮겼다. 페이지가 길어
-              헤더에 두면 아래쪽을 편집하는 동안 화면 밖으로 사라진다. */}
-          {saved && (
-            <div className="archive-inline-status archive-inline-status-success shrink-0">
-              <AppIcon name="success" className="w-4 h-4" />
-              {S.settings.saved}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {saved && (
+              <div className="archive-inline-status archive-inline-status-success shrink-0">
+                <AppIcon name="success" className="h-4 w-4" />
+                {S.settings.saved}
+              </div>
+            )}
+            <Link
+              to="/profile"
+              className="inline-flex min-h-8 items-center gap-1.5 rounded-control px-2 py-1 text-sm font-medium text-accent transition-colors hover:bg-accent/10 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <AppIcon name="profile" className="h-4 w-4" />
+              {S.settings.openProfileLink}
+              <AppIcon name="arrow-right" className="h-3.5 w-3.5" />
+            </Link>
+          </div>
         </div>
-      </section>
+        <div className="page-status-strip">
+          <span className={`archive-inline-status ${activeKeyReady ? 'archive-inline-status-success' : 'archive-inline-status-warning'}`}>
+            <AppIcon name={activeKeyReady ? 'success' : 'warning'} className="h-3.5 w-3.5" />
+            {S.settings.apiKeys} {activeKeyReady ? S.settings.keyConfigured : S.settings.statusMissing}
+          </span>
+          <span className={`archive-inline-status ${savedLibraryPath ? 'archive-inline-status-success' : 'archive-inline-status-warning'}`}>
+            <AppIcon name={savedLibraryPath ? 'success' : 'warning'} className="h-3.5 w-3.5" />
+            {S.settings.librarySection} {savedLibraryPath ? S.settings.keyConfigured : S.settings.keyNotConfigured}
+          </span>
+          <span className="archive-inline-status archive-inline-status-muted">
+            {S.settings.appearance} {theme === 'light' ? S.settings.light : S.settings.dark}
+          </span>
+        </div>
+      </header>
 
       {error && (
-        <div className="mb-4 archive-inline-status archive-inline-status-error">
-          <AppIcon name="warning" className="w-4 h-4 shrink-0" />
+        <div className="mb-5 archive-inline-status archive-inline-status-error">
+          <AppIcon name="warning" className="h-4 w-4 shrink-0" />
           {error}
-          {conflict && <button type="button" className="btn-ghost" onClick={handleDiscard}>변경 취소 후 다시 불러오기</button>}
+          {conflict && (
+            <button
+              type="button"
+              className="btn-ghost min-h-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              onClick={handleDiscard}
+            >
+              변경 취소 후 다시 불러오기
+            </button>
+          )}
         </div>
       )}
 
-      <Link
-        to="/profile"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm text-accent transition-colors hover:text-accent-hover"
-      >
-        <AppIcon name="profile" className="w-4 h-4" />
-        {S.settings.openProfileLink}
-        <AppIcon name="arrow-right" className="w-3.5 h-3.5" />
-      </Link>
-
-      <div className="space-y-4">
+      <div className="space-y-6">
         <BackendSelector />
         {baselineSettings.mutation_supported === false && (
           <p className="archive-inline-status archive-inline-status-warning" role="status">현재 읽기 전용 실행 환경에서는 공급사, API 키, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
         )}
-        <fieldset disabled={saving || baselineSettings.mutation_supported === false} className="space-y-4">
+        <fieldset disabled={saving || baselineSettings.mutation_supported === false} className="space-y-6">
         {/* 1. AI 공급사 — 이 페이지의 최상위 결정. 공급사 카드 + 두 키를
             한자리에 모은다. 이전에는 OpenAI 키가 "이미지 생성" 섹션에 있어
             Gemini 키와 따로 놀았다. */}
@@ -408,7 +412,7 @@ export default function Settings() {
           title={S.settings.aiProvider}
           description={S.settings.aiProviderDesc}
         >
-          <div className="settings-row-block">
+          <div className="settings-row-block bg-surface">
             <ProviderCards
               value={aiProvider}
               onChange={setAiProvider}
@@ -417,7 +421,7 @@ export default function Settings() {
               geminiModel={baselineSettings.gemini_model}
             />
             {!hasSavedOpenAIKey && !hasSavedGeminiKey && (
-              <p className="mt-2 text-xs text-fg-muted">{S.settings.aiProviderLocked}</p>
+              <p className="mt-2.5 text-xs text-fg-muted">{S.settings.aiProviderLocked}</p>
             )}
           </div>
           <div className="settings-key-group">
@@ -427,22 +431,22 @@ export default function Settings() {
               labelFor="settings-openai-key"
               badge={
                 openaiKeyUnreadable ? (
-                  <span className="text-2xs text-danger-fg bg-danger/10 border border-danger/20 px-1.5 py-0.5 rounded-sm">
+                  <span className="rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 text-2xs font-medium text-danger-fg">
                     {S.settings.keyUnreadable}
                   </span>
                 ) : openaiKeyStatus ? (
-                  <span className="text-2xs text-success-fg bg-success/10 border border-success/20 px-1.5 py-0.5 rounded-sm">
+                  <span className="rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-2xs font-medium text-success-fg">
                     {S.settings.keyConfigured} ({openaiKeyStatus})
                   </span>
                 ) : (
-                  <span className="text-2xs text-warning-fg bg-warning/10 border border-warning/20 px-1.5 py-0.5 rounded-sm">
+                  <span className="rounded-full border border-warning/25 bg-warning/10 px-2 py-0.5 text-2xs font-medium text-warning-fg">
                     {S.settings.keyNotConfigured}
                   </span>
                 )
               }
             >
               {openaiKeyUnreadable && (
-                <p className="text-2xs text-danger mb-1.5">
+                <p className="mb-1.5 text-2xs text-danger-fg">
                   {S.settings.keyUnreadableHelp}
                 </p>
               )}
@@ -461,37 +465,42 @@ export default function Settings() {
                   data-bwignore="true"
                   spellCheck={false}
                   placeholder={S.settings.enterNewKey}
-                  className="input pr-10"
+                  className="input h-9 py-1.5 pr-10"
                 />
                 <button
                   onClick={() => setShowOpenaiKey(!showOpenaiKey)}
-                  className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-control text-fg-muted transition-colors hover:text-fg-secondary"
+                  className="absolute right-0.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-control text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   type="button"
                   aria-label={`${S.settings.openaiKey} ${showOpenaiKey ? '숨기기' : '보기'}`}
                 >
                   {showOpenaiKey ? (
-                    <AppIcon name="eye-off" className="w-4 h-4" />
+                    <AppIcon name="eye-off" className="h-4 w-4" />
                   ) : (
-                    <AppIcon name="eye" className="w-4 h-4" />
+                    <AppIcon name="eye" className="h-4 w-4" />
                   )}
                 </button>
               </div>
               {nativeSettings && (openaiKeyStatus || openaiKeyUnreadable) && (
-                <label className="mt-2 flex items-center gap-2 text-xs text-danger-fg">
-                  <input type="checkbox" checked={deleteOpenai} onChange={(event) => {
-                    setDeleteOpenai(event.target.checked);
-                    setOpenaiKey('');
-                  }} />
+                <label className="mt-2 inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-danger-fg">
+                  <input
+                    type="checkbox"
+                    className="sasoo-danger-checkbox"
+                    checked={deleteOpenai}
+                    onChange={(event) => {
+                      setDeleteOpenai(event.target.checked);
+                      setOpenaiKey('');
+                    }}
+                  />
                   저장할 때 OpenAI 키 삭제
                 </label>
               )}
-              <p className="text-2xs text-fg-muted mt-1">
+              <p className="mt-1.5 text-2xs text-fg-muted">
                 {S.settings.openaiHelp}{' '}
                 <a
                   href="https://platform.openai.com/api-keys"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-accent hover:text-accent-hover underline underline-offset-2"
+                  className="rounded-control text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   OpenAI Platform
                 </a>
@@ -505,22 +514,22 @@ export default function Settings() {
               labelFor="settings-gemini-key"
               badge={
                 geminiKeyUnreadable ? (
-                  <span className="text-2xs text-danger-fg bg-danger/10 border border-danger/20 px-1.5 py-0.5 rounded-sm">
+                  <span className="rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 text-2xs font-medium text-danger-fg">
                     {S.settings.keyUnreadable}
                   </span>
                 ) : geminiKeyStatus ? (
-                  <span className="text-2xs text-success-fg bg-success/10 border border-success/20 px-1.5 py-0.5 rounded-sm">
+                  <span className="rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-2xs font-medium text-success-fg">
                     {S.settings.keyConfigured} ({geminiKeyStatus})
                   </span>
                 ) : (
-                  <span className="text-2xs text-warning-fg bg-warning/10 border border-warning/20 px-1.5 py-0.5 rounded-sm">
+                  <span className="rounded-full border border-warning/25 bg-warning/10 px-2 py-0.5 text-2xs font-medium text-warning-fg">
                     {S.settings.keyNotConfigured}
                   </span>
                 )
               }
             >
               {geminiKeyUnreadable && (
-                <p className="text-2xs text-danger mb-1.5">
+                <p className="mb-1.5 text-2xs text-danger-fg">
                   {S.settings.keyUnreadableHelp}
                 </p>
               )}
@@ -539,37 +548,42 @@ export default function Settings() {
                   data-bwignore="true"
                   spellCheck={false}
                   placeholder={S.settings.enterNewKey}
-                  className="input pr-10"
+                  className="input h-9 py-1.5 pr-10"
                 />
                 <button
                   onClick={() => setShowGeminiKey(!showGeminiKey)}
-                  className="absolute right-1 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-control text-fg-muted transition-colors hover:text-fg-secondary"
+                  className="absolute right-0.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-control text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   type="button"
                   aria-label={`${S.settings.geminiKey} ${showGeminiKey ? '숨기기' : '보기'}`}
                 >
                   {showGeminiKey ? (
-                    <AppIcon name="eye-off" className="w-4 h-4" />
+                    <AppIcon name="eye-off" className="h-4 w-4" />
                   ) : (
-                    <AppIcon name="eye" className="w-4 h-4" />
+                    <AppIcon name="eye" className="h-4 w-4" />
                   )}
                 </button>
               </div>
               {nativeSettings && (geminiKeyStatus || geminiKeyUnreadable) && (
-                <label className="mt-2 flex items-center gap-2 text-xs text-danger-fg">
-                  <input type="checkbox" checked={deleteGemini} onChange={(event) => {
-                    setDeleteGemini(event.target.checked);
-                    setGeminiKey('');
-                  }} />
+                <label className="mt-2 inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-danger-fg">
+                  <input
+                    type="checkbox"
+                    className="sasoo-danger-checkbox"
+                    checked={deleteGemini}
+                    onChange={(event) => {
+                      setDeleteGemini(event.target.checked);
+                      setGeminiKey('');
+                    }}
+                  />
                   저장할 때 Gemini 키 삭제
                 </label>
               )}
-              <p className="text-2xs text-fg-muted mt-1">
+              <p className="mt-1.5 text-2xs text-fg-muted">
                 {S.settings.geminiHelp}{' '}
                 <a
                   href="https://aistudio.google.com/api-keys"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-accent hover:text-accent-hover underline underline-offset-2"
+                  className="rounded-control text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 >
                   Google AI Studio
                 </a>
@@ -588,8 +602,17 @@ export default function Settings() {
           title={S.settings.analysisSection}
           description={S.settings.analysisSectionDesc}
         >
-          <SettingRow label={S.settings.autoAnalyze} description={S.settings.autoAnalyzeHelp}>
-            <Toggle checked={autoAnalyze} onChange={setAutoAnalyze} ariaLabel={S.settings.autoAnalyze} />
+          <SettingRow
+            label={S.settings.autoAnalyze}
+            labelFor="settings-auto-analyze"
+            description={S.settings.autoAnalyzeHelp}
+          >
+            <Toggle
+              id="settings-auto-analyze"
+              checked={autoAnalyze}
+              onChange={setAutoAnalyze}
+              ariaLabel={S.settings.autoAnalyze}
+            />
           </SettingRow>
         </SettingSection>
 
@@ -608,18 +631,16 @@ export default function Settings() {
             label={S.settings.imageQuality}
             description={aiProvider === 'openai' ? S.settings.imageQualityHelp : S.settings.geminiImageHelp}
           >
-            <div className="w-44">
-              <Select
-                value={imageQuality}
-                onValueChange={(value) => setImageQuality(value as 'low' | 'medium' | 'high')}
-                aria-label={S.settings.imageQuality}
-                options={[
-                  { value: 'high', label: S.settings.imageQualityHigh },
-                  { value: 'medium', label: S.settings.imageQualityMedium },
-                  { value: 'low', label: S.settings.imageQualityLow },
-                ]}
-              />
-            </div>
+            <SegmentGroup
+              value={imageQuality}
+              onChange={(value) => setImageQuality(value as 'low' | 'medium' | 'high')}
+              ariaLabel={S.settings.imageQuality}
+              options={[
+                { key: 'high', label: S.settings.imageQualityHigh },
+                { key: 'medium', label: S.settings.imageQualityMedium },
+                { key: 'low', label: S.settings.imageQualityLow },
+              ]}
+            />
           </SettingRow>
         </SettingSection>
 
@@ -629,7 +650,7 @@ export default function Settings() {
           description={S.settings.librarySectionDesc}
         >
           <SettingRow full label={S.settings.libraryPath} labelFor="settings-library-path">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 readOnly={libraryPathLocked}
                 id="settings-library-path"
@@ -637,38 +658,38 @@ export default function Settings() {
                 value={libraryPath}
                 onChange={(e) => setLibraryPath(e.target.value)}
                 placeholder="/path/to/papers"
-                className="input min-w-0 flex-1"
+                className="input h-9 min-w-0 flex-1 py-1.5"
               />
               <button
                 type="button"
                 disabled={libraryPathLocked}
                 onClick={handleBrowseDirectory}
-                className="btn-ghost px-3 shrink-0"
+                className="btn-ghost h-9 w-9 shrink-0 px-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 title={S.settings.browseFolder}
                 aria-label={S.settings.browseFolder}
               >
-                <AppIcon name="folder" className="w-4 h-4" />
+                <AppIcon name="folder" className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={handleSave}
                 disabled={saving || !hasChanges}
-                className="btn-ghost shrink-0 text-sm"
+                className="btn-ghost h-9 shrink-0 px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                 ) : (
-                  <AppIcon name="save" className="w-4 h-4" />
+                  <AppIcon name="save" className="h-4 w-4" />
                 )}
                 {saving ? S.settings.saving : S.settings.save}
               </button>
             </div>
             {baselineSettings.library_restart_required && (
-              <p className="text-xs text-warning-fg bg-warning/10 border border-warning/20 rounded-control px-2.5 py-1.5 mt-2">
+              <p className="mt-2 rounded-control border border-warning/20 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-fg">
                 보관함 경로 변경을 저장했어요. 앱을 다시 시작하면 적용돼요 (현재: {baselineSettings.active_library_path || '기본 경로'} → 저장됨: {baselineSettings.library_path}).
               </p>
             )}
-            <p className="text-2xs text-fg-muted mt-1">
+            <p className="mt-1.5 text-2xs text-fg-muted">
               {libraryPathLocked ? '개발 모드에서는 격리된 보관함 경로를 사용해요.' : S.settings.libraryPathHelp}
             </p>
           </SettingRow>
@@ -679,7 +700,7 @@ export default function Settings() {
         {/* 4. 화면 */}
         <SettingSection title={S.settings.appearance} description={S.settings.appearanceDesc}>
           {/* 프로필의 숙련도·읽기 경험과 같은 세그먼트 컨트롤이다. */}
-          <div className="settings-row-block">
+          <div className="settings-row-block bg-surface py-4">
             <SegmentGroup
               options={[
                 { key: 'dark', label: S.settings.dark, icon: 'moon' },

@@ -1,4 +1,4 @@
-import { Children, memo, useContext, useMemo, type ReactNode } from 'react';
+import { Children, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -6,6 +6,7 @@ import remarkCjkFriendly from 'remark-cjk-friendly';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
 import 'katex/dist/katex.min.css';
+import '@/styles/tables-figures-audit.css';
 
 import { normalizeMathDelimiters } from '@/lib/mathDelimiters';
 import { rehypeHeadingIds } from '@/lib/rehypeHeadingIds';
@@ -25,6 +26,78 @@ const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkCjkFriendly];
 const READING_HIGHLIGHT = [rehypeHighlight, { detect: false }] satisfies [typeof rehypeHighlight, { detect: boolean }];
 const READING_COMPONENTS: Components = {
   pre: ({ node: _node, ...props }) => <ReadingCodeBlock {...props} />,
+};
+
+export interface TableScrollContainerProps {
+  children: ReactNode;
+  className?: string;
+  scrollKey?: string;
+  /** True when already inside a bordered card (omits outer frame border/margin). */
+  embedded?: boolean;
+  /** Caps vertical height so sticky thead remains visible while scrolling long tables. */
+  capped?: boolean;
+  ariaLabel?: string;
+}
+
+export function TableScrollContainer({
+  children,
+  className = '',
+  scrollKey,
+  embedded = false,
+  capped = false,
+  ariaLabel,
+}: TableScrollContainerProps) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [edges, setEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+
+  const updateEdges = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const left = el.scrollLeft > 2;
+    const right = maxScroll > 2 && el.scrollLeft < maxScroll - 2;
+    setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useEffect(() => {
+    updateEdges();
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateEdges);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [updateEdges]);
+
+  const frameClass = embedded ? 'sasoo-table-scroll--embedded' : 'sasoo-table-scroll--framed';
+  const cappedClass = capped ? 'sasoo-table-scroll--capped' : '';
+
+  return (
+    <div
+      className={`sasoo-table-scroll ${frameClass} ${cappedClass} ${className}`.trim()}
+      data-table-scroll={scrollKey}
+      data-scroll-left={edges.left ? 'true' : undefined}
+      data-scroll-right={edges.right ? 'true' : undefined}
+    >
+      <div
+        ref={viewportRef}
+        className="sasoo-table-scroll-viewport"
+        onScroll={updateEdges}
+        tabIndex={edges.left || edges.right ? 0 : undefined}
+        role={ariaLabel ? 'region' : undefined}
+        aria-label={ariaLabel}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+const TABLE_COMPONENTS: Components = {
+  table: ({ node: _node, children: tableChildren, ...props }) => (
+    <TableScrollContainer scrollKey="markdown">
+      <table {...props}>{tableChildren}</table>
+    </TableScrollContainer>
+  ),
 };
 
 export interface MarkdownCitationOptions {
@@ -138,13 +211,14 @@ export const Markdown = memo(function Markdown({
         </Tooltip>;
       },
     } : {};
-    if (!citations && !codeTools) return { ...termComponents, ...components };
+    if (!citations && !codeTools) return { ...TABLE_COMPONENTS, ...termComponents, ...components };
     const wrap =
       (Tag: CitationTag) =>
       ({ node: _node, children: tagChildren, ...props }: { node?: unknown; children?: ReactNode }) => (
         <Tag {...props}>{withInlineText(tagChildren, citations, codeTools)}</Tag>
       );
     return {
+      ...TABLE_COMPONENTS,
       p: wrap('p'),
       li: wrap('li'),
       td: wrap('td'),

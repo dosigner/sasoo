@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useState } from 'react';
-import { BarChart3, ChevronsDownUp, ChevronsUpDown, FileText, FolderDown, GitBranch, Loader2, RefreshCw, Sparkles, Target } from 'lucide-react';
 import type { Figure, MermaidDiagram, Recipe, SynthesisResult, VisualizationItem, VisualizationPlan } from '@/lib/api';
 import { generatePaperBanana, runSynthesis } from '@/lib/api';
 import { assignBlocks, pickReproRows } from '@/lib/synthesisBlocks';
@@ -139,13 +138,13 @@ export function SynthesisView({
         <div className="workbench-tab-heading">
           <div className="min-w-0 flex-1">
             <h2 className="flex items-center gap-2 text-lg font-semibold text-fg">
-              <Sparkles className="h-4 w-4 text-accent" />{T.viewTitle}
+              <AppIcon name="sparkles" className="h-4 w-4 text-accent" />{T.viewTitle}
             </h2>
             <p className="mt-1 break-keep text-xs leading-relaxed text-fg-muted">{analysisRunning ? T.loading : T.createGuide}</p>
           </div>
           {!analysisRunning && (
             <button className="btn-primary px-3 py-1.5 text-xs" disabled={building || !pid || !synthesisSupported || analysisRunning} onClick={() => void build()}>
-              {building ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+              {building ? <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : null}
               {building ? T.loading : T.createTitle}
             </button>
           )}
@@ -174,7 +173,7 @@ export function SynthesisView({
       <div className="workbench-tab-heading">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-fg">{T.viewTitle}</h2>
-          <p className="mt-1 text-xs text-fg-muted">{T.diagramCount(items.length)}</p>
+          <p className="mt-1 text-xs tabular-nums text-fg-muted">{T.diagramCount(items.length)}</p>
         </div>
         <div className="ml-auto flex items-center gap-1">
           <button
@@ -183,15 +182,15 @@ export function SynthesisView({
             onClick={() => pid && void actions.handleExportAll(pid, items)}
             title={T.exportAll}
           >
-            {actions.exporting ? <Loader2 className="h-3 w-3 animate-spin" /> : <FolderDown className="h-3 w-3" />}
+            {actions.exporting ? <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <AppIcon name="folder-down" className="h-3.5 w-3.5" />}
             {T.exportAll}
           </button>
           <button className="btn-ghost text-2xs px-2 py-1" onClick={() => setExpandAll((v) => !v)} aria-pressed={expandAll}>
-            {expandAll ? <ChevronsDownUp className="h-3 w-3" /> : <ChevronsUpDown className="h-3 w-3" />}
+            {expandAll ? <AppIcon name="chevrons-down-up" className="h-3.5 w-3.5" /> : <AppIcon name="chevrons-up-down" className="h-3.5 w-3.5" />}
             {expandAll ? T.collapseAll : T.expandAll}
           </button>
           <button className="btn-ghost text-2xs px-2 py-1" disabled={building || !pid || !synthesisSupported || analysisRunning} onClick={() => setConfirmOpen(true)}>
-            <RefreshCw className={`h-3 w-3 ${building ? 'animate-spin' : ''}`} />
+            <AppIcon name="refresh" className={`h-3.5 w-3.5 ${building ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             {T.regenerateButton}
           </button>
         </div>
@@ -201,7 +200,7 @@ export function SynthesisView({
       {buildError && <p className="text-2xs text-danger">{buildError}</p>}
 
       <BlockSection
-        icon={<FileText className="h-4 w-4 text-accent" />}
+        icon={<AppIcon name="document" className="h-4 w-4 text-accent" />}
         title={T.blockTitleSummary}
         action={<CopyButton text={() => formatSynthesisSummaryText(synthesis)} label="핵심 요약 복사" size="xs" />}
       >
@@ -210,7 +209,7 @@ export function SynthesisView({
 
       {hasProblem && (
         <BlockSection
-          icon={<Target className="h-4 w-4 text-accent" />}
+          icon={<AppIcon name="target" className="h-4 w-4 text-accent" />}
           title={T.blockTitleProblem}
           action={<CopyButton text={() => formatProblemBlockText(deepDive)} label="문제와 기여 복사" size="xs" />}
         >
@@ -219,7 +218,7 @@ export function SynthesisView({
       )}
 
       <BlockSection
-        icon={<GitBranch className="h-4 w-4 text-accent" />}
+        icon={<AppIcon name="git-branch" className="h-4 w-4 text-accent" />}
         title={T.blockTitleMethod}
         meta={methodCount > 0 ? T.diagramCount(methodCount) : undefined}
       >
@@ -235,7 +234,7 @@ export function SynthesisView({
 
       {hasResultSection && (
         <BlockSection
-          icon={<BarChart3 className="h-4 w-4 text-accent" />}
+          icon={<AppIcon name="bar-chart" className="h-4 w-4 text-accent" />}
           title={T.blockTitleResult}
           meta={blocks.result.length > 0 ? T.diagramCount(blocks.result.length) : undefined}
         >
@@ -324,7 +323,7 @@ function GenerateImage({ paperId, runToken, model, refresh }: {
   return (
     <div>
       <button className="btn-ghost px-2 py-1 text-xs" disabled={busy} onClick={() => void generate()}>
-        {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+        {busy ? <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" /> : <AppIcon name="sparkles" className="h-3.5 w-3.5" />}
         {busy ? '이미지 생성 중' : 'PaperBanana 이미지 만들기'}
       </button>
       {error && <p role="alert" className="text-xs text-danger">이미지 생성 결과를 확인할 수 없어요. 다시 요청하기 전에 분석 결과를 새로고침해 주세요.</p>}

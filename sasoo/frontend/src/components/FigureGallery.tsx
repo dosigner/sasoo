@@ -1,21 +1,29 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Markdown } from '@/components/Markdown';
-import { Loader2, Download } from 'lucide-react';
-import { getLibraryAssetUrl, type Figure, type VisualState } from '@/lib/api';
+import {
+  cancelFigureExplanation,
+  generateFigureExplanation,
+  getLibraryAssetUrl,
+  reconcileFigureExplanation,
+  type Figure,
+  type VisualState,
+} from '@/lib/api';
 import { S } from '@/lib/strings';
 import { assetExtension, downloadBlob, safeAssetFilename } from '@/lib/download';
 import { resolveArtifactPlaceholder } from '@/lib/artifactState';
+import { figureCitationAnchor, isRawEmbeddedImageLabel } from '@/lib/citations';
 import { CONFIDENCE_REVIEW_THRESHOLD } from '@/lib/confidence';
-import { cancelFigureExplanation, generateFigureExplanation, reconcileFigureExplanation } from '@/lib/api';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { AppIcon } from '@/components/icons';
 import { Badge, CopyButton, Tooltip } from '@/components/ui';
-import { shouldIgnoreCardClick } from '@/lib/clipboard';
 import { formatFigureText } from '@/lib/copyFormatters';
 import type { BadgeProps } from '@/components/ui/Badge';
-import CoverFlow from '@/components/amicro/CoverFlow';
+import '@/styles/tables-figures-audit.css';
 
 type BadgeVariant = BadgeProps['variant'];
+type FigureViewMode = 'inspector' | 'grid';
+type FigureFilterMode = 'all' | 'official' | 'embedded';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -44,9 +52,44 @@ interface FigureGroup {
   children: Figure[];
 }
 
+interface OrderedFigureCard {
+  key: string | number;
+  figure: Figure;
+  orderedIndex: number;
+  childCount: number;
+}
+
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers — Honest Figure vs Raw Image Classification & Anchors (Axis 17:B)
 // ---------------------------------------------------------------------------
+
+export function isRawEmbeddedImage(figure: Figure): boolean {
+  return isRawEmbeddedImageLabel(figure.figure_num);
+}
+
+/**
+ * Generates a collision-free citation anchor:
+ * - Official figure labels ("Fig. 3a", "Figure 1") -> "figure-3", "figure-1"
+ * - Raw embedded images ("Image 1") -> "image-1" (never collides with Fig. 1!)
+ */
+export function citationAnchor(figure: Figure): string | undefined {
+  return figureCitationAnchor(figure.figure_num);
+}
+
+function getFigureCaptionFallback(figure: Figure): string {
+  if (isRawEmbeddedImage(figure)) {
+    return typeof figure.page_number === 'number'
+      ? `자동 캡션 없음 · p.${figure.page_number} 추출 이미지`
+      : '자동 캡션 없음 · 추출 이미지';
+  }
+  return '캡션이 추출되지 않았어요.';
+}
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+}
 
 // 3-color coding (scite-style): pass = success, minor concern = warning,
 // Red Flag (statistical risk signal) = danger, unknown = neutral.
@@ -67,24 +110,40 @@ function qualityBadge(quality: string | null): {
   }
 }
 
-// The card corner status dot is only shown for attention states (warning /
-// danger) so a risky figure is spottable while scanning the gallery.
-function statusDotClass(variant: BadgeVariant): string | null {
-  switch (variant) {
-    case 'danger':
-      return 'bg-danger';
-    case 'warning':
-      return 'bg-warning';
-    default:
-      return null;
-  }
-}
+function buildConsolidatedStatus(figure: Figure): {
+  tone: 'danger' | 'warning' | 'success' | null;
+  label: string;
+  tooltip: string;
+} {
+  const quality = qualityBadge(figure.quality);
+  const hasConfidence = typeof figure.confidence === 'number' && !Number.isNaN(figure.confidence);
+  const isUncertain = figure.extraction_status === 'uncertain';
+  const confidenceIsLow = hasConfidence && figure.confidence! < CONFIDENCE_REVIEW_THRESHOLD;
 
-// Numeric anchor derived from the figure label (e.g. "Figure 3a" → "3"), used
-// by citation click-back to scroll this card into view.
-function citationAnchor(figure: Figure): string | undefined {
-  const num = figure.figure_num?.match(/\d+/)?.[0];
-  return num ? `figure-${num}` : undefined;
+  if (quality.isRedFlag) {
+    return {
+      tone: 'danger',
+      label: quality.label,
+      tooltip: figure.ai_analysis || quality.label,
+    };
+  }
+  if (isUncertain || confidenceIsLow) {
+    const pct = hasConfidence ? ` ${Math.round(figure.confidence! * 100)}%` : '';
+    const reason = isUncertain ? '추출이 불확실해요, 검토를 권해요' : '검토를 권해요';
+    return {
+      tone: 'warning',
+      label: `검토 권장${pct}`,
+      tooltip: hasConfidence ? `신뢰도 ${Math.round(figure.confidence! * 100)}%, ${reason}` : reason,
+    };
+  }
+  if (quality.variant === 'warning') {
+    return { tone: 'warning', label: quality.label, tooltip: quality.label };
+  }
+  if (hasConfidence) {
+    const pct = Math.round(figure.confidence! * 100);
+    return { tone: 'success', label: `신뢰도 ${pct}%`, tooltip: `신뢰도 ${pct}%` };
+  }
+  return { tone: null, label: quality.label, tooltip: quality.label };
 }
 
 function getFigureImageUrl(figure: Figure): string {
@@ -141,7 +200,7 @@ function buildFigureGroups(figures: Figure[]): FigureGroup[] {
 }
 
 // ---------------------------------------------------------------------------
-// Skeleton
+// Skeletons
 // ---------------------------------------------------------------------------
 
 function FigureSkeleton() {
@@ -158,33 +217,18 @@ function FigureSkeleton() {
 
 function ExplanationSkeleton() {
   return (
-    <div className="space-y-4 animate-pulse p-6">
-      <div className="flex items-center gap-2 mb-6">
-        <div className="w-5 h-5 bg-accent/20 rounded-sm" />
-        <div className="h-5 bg-border rounded-sm w-48" />
+    <div className="space-y-3 animate-pulse p-4">
+      <div className="flex items-center gap-2">
+        <div className="w-4 h-4 bg-accent/20 rounded-sm" />
+        <div className="h-4 bg-border rounded-sm w-36" />
       </div>
-      <div className="space-y-3">
-        <div className="h-4 bg-border rounded-sm w-full" />
-        <div className="h-4 bg-border rounded-sm w-5/6" />
-        <div className="h-4 bg-border rounded-sm w-4/5" />
+      <div className="space-y-2">
+        <div className="h-3.5 bg-border rounded-sm w-full" />
+        <div className="h-3.5 bg-border rounded-sm w-5/6" />
+        <div className="h-3.5 bg-border rounded-sm w-4/5" />
       </div>
-      <div className="h-5 bg-border rounded-sm w-36 mt-6" />
-      <div className="space-y-3">
-        <div className="h-4 bg-border rounded-sm w-full" />
-        <div className="h-4 bg-border rounded-sm w-11/12" />
-        <div className="h-4 bg-border rounded-sm w-4/5" />
-        <div className="h-4 bg-border rounded-sm w-full" />
-        <div className="h-4 bg-border rounded-sm w-3/4" />
-      </div>
-      <div className="h-5 bg-border rounded-sm w-44 mt-6" />
-      <div className="space-y-3">
-        <div className="h-4 bg-border rounded-sm w-full" />
-        <div className="h-4 bg-border rounded-sm w-5/6" />
-        <div className="h-4 bg-border rounded-sm w-full" />
-        <div className="h-4 bg-border rounded-sm w-2/3" />
-      </div>
-      <div className="flex items-center gap-2 mt-8 text-fg-muted">
-        <Loader2 className="w-4 h-4 animate-spin" />
+      <div className="flex items-center gap-2 pt-2 text-fg-muted">
+        <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
         <span className="text-xs">{S.figures.explanationLoading}</span>
       </div>
     </div>
@@ -192,20 +236,8 @@ function ExplanationSkeleton() {
 }
 
 // ---------------------------------------------------------------------------
-// Lightbox (Split Panel)
+// Shared Figure Explanation State & Panel
 // ---------------------------------------------------------------------------
-
-interface LightboxProps {
-  figures: Figure[];
-  paperId: string;
-  generationSupported: boolean;
-  cancelSupported: boolean;
-  currentIndex: number;
-  isClosing: boolean;
-  onClose: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-}
 
 function CancelExplanation({ paperId, figureId }: { paperId: string; figureId: number }) {
   const [pending, setPending] = useState(false);
@@ -223,13 +255,291 @@ function CancelExplanation({ paperId, figureId }: { paperId: string; figureId: n
     setPending(false);
   };
   return (
-    <div className="flex items-center gap-2 px-6 pt-4">
+    <div className="flex flex-wrap items-center gap-2 pb-3">
       <button type="button" className="btn-secondary text-xs" disabled={pending} onClick={cancel}>
         {pending ? '취소 요청 중' : '그림 설명 취소'}
       </button>
       {message && <span role="status" className="text-xs text-fg-muted">{message}</span>}
     </div>
   );
+}
+
+interface ExplanationController {
+  explanations: Record<number, CachedExplanation>;
+  loadingId: number | null;
+  errorById: Record<number, string>;
+  unconfirmedById: Record<number, boolean>;
+  reconcilingId: number | null;
+  partial: { figureId: number; text: string } | null;
+  requestedIds: Record<number, boolean>;
+  requestExplanation: (figure: Figure) => void;
+  retryExplanation: (figure: Figure) => Promise<void>;
+}
+
+function useFigureExplanations(paperId: string, generationSupported: boolean): ExplanationController {
+  const [explanations, setExplanations] = useState<Record<number, CachedExplanation>>({});
+  const [requestedIds, setRequestedIds] = useState<Record<number, boolean>>({});
+  const [loadingId, setLoadingId] = useState<number | null>(null);
+  const [errorById, setErrorById] = useState<Record<number, string>>({});
+  const [unconfirmedById, setUnconfirmedById] = useState<Record<number, boolean>>({});
+  const [reconcilingId, setReconcilingId] = useState<number | null>(null);
+  const [partial, setPartial] = useState<{ figureId: number; text: string } | null>(null);
+  const [activeFigure, setActiveFigure] = useState<Figure | null>(null);
+  const [retrySeq, setRetrySeq] = useState(0);
+
+  const explanationsRef = useRef(explanations);
+  explanationsRef.current = explanations;
+
+  const requestExplanation = useCallback((figure: Figure) => {
+    if (!figure.id) return;
+    const figureId = figure.id;
+    setRequestedIds((prev) => (prev[figureId] ? prev : { ...prev, [figureId]: true }));
+    setActiveFigure(figure);
+  }, []);
+
+  useEffect(() => {
+    if (!activeFigure?.id) return;
+    const figureId = activeFigure.id;
+    if (!requestedIds[figureId]) return;
+
+    if (explanationsRef.current[figureId]) {
+      setErrorById((prev) => {
+        if (!(figureId in prev)) return prev;
+        const next = { ...prev };
+        delete next[figureId];
+        return next;
+      });
+      return;
+    }
+
+    if (activeFigure.detailed_explanation) {
+      setExplanations((prev) => ({
+        ...prev,
+        [figureId]: { explanation: activeFigure.detailed_explanation!, modelUsed: 'cached' },
+      }));
+      return;
+    }
+
+    if (!generationSupported) return;
+
+    let cancelled = false;
+    setLoadingId(figureId);
+    setErrorById((prev) => {
+      if (!(figureId in prev)) return prev;
+      const next = { ...prev };
+      delete next[figureId];
+      return next;
+    });
+
+    generateFigureExplanation(paperId, figureId, (text) => {
+      if (!cancelled) setPartial({ figureId, text });
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setExplanations((prev) => ({
+          ...prev,
+          [figureId]: { explanation: res.explanation, modelUsed: res.model_used },
+        }));
+        setPartial((prev) => (prev?.figureId === figureId ? null : prev));
+        setLoadingId((cur) => (cur === figureId ? null : cur));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setErrorById((prev) => ({ ...prev, [figureId]: err.message || S.figures.explanationFailed }));
+        setUnconfirmedById((prev) => ({ ...prev, [figureId]: Boolean(err.needsReconciliation) }));
+        setLoadingId((cur) => (cur === figureId ? null : cur));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFigure, paperId, generationSupported, requestedIds, retrySeq]);
+
+  const retryExplanation = useCallback(
+    async (figure: Figure) => {
+      if (!figure.id) return;
+      const figureId = figure.id;
+      if (unconfirmedById[figureId]) {
+        setReconcilingId(figureId);
+        try {
+          await reconcileFigureExplanation(paperId, figureId);
+        } catch (err) {
+          setErrorById((prev) => ({
+            ...prev,
+            [figureId]: err instanceof Error ? err.message : S.figures.explanationFailed,
+          }));
+          return;
+        } finally {
+          setReconcilingId((cur) => (cur === figureId ? null : cur));
+        }
+        setUnconfirmedById((prev) => ({ ...prev, [figureId]: false }));
+      }
+      setPartial((prev) => (prev?.figureId === figureId ? null : prev));
+      setActiveFigure(figure);
+      setRequestedIds((prev) => ({ ...prev, [figureId]: true }));
+      setRetrySeq((n) => n + 1);
+    },
+    [paperId, unconfirmedById],
+  );
+
+  return {
+    explanations,
+    loadingId,
+    errorById,
+    unconfirmedById,
+    reconcilingId,
+    partial,
+    requestedIds,
+    requestExplanation,
+    retryExplanation,
+  };
+}
+
+function FigureExplanationBody({
+  figure,
+  paperId,
+  generationSupported,
+  cancelSupported,
+  controller,
+  compact = false,
+}: {
+  figure: Figure;
+  paperId: string;
+  generationSupported: boolean;
+  cancelSupported: boolean;
+  controller: ExplanationController;
+  compact?: boolean;
+}) {
+  const figureId = figure.id ?? 0;
+  const cached =
+    controller.explanations[figureId] ??
+    (figure.detailed_explanation
+      ? { explanation: figure.detailed_explanation, modelUsed: 'cached' }
+      : undefined);
+  const isLoading = controller.loadingId === figureId;
+  const streamedText = controller.partial?.figureId === figureId ? controller.partial.text : '';
+  const error = controller.errorById[figureId] ?? null;
+  const unconfirmed = Boolean(controller.unconfirmedById[figureId]);
+  const reconciling = controller.reconcilingId === figureId;
+  const paddingClass = compact ? 'p-4' : 'p-6';
+
+  if (isLoading && !streamedText) {
+    return (
+      <div className={paddingClass}>
+        {cancelSupported && generationSupported && (
+          <CancelExplanation key={figureId} paperId={paperId} figureId={figureId} />
+        )}
+        <ExplanationSkeleton />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className={`flex flex-col items-center justify-center text-center ${paddingClass}`}>
+        <div className="w-10 h-10 rounded-full bg-danger/10 flex items-center justify-center mb-3">
+          <AppIcon name="error" className="w-5 h-5 text-danger" />
+        </div>
+        <p role="alert" className="text-sm font-medium text-fg-secondary mb-1.5">
+          {S.figures.explanationFailed}
+        </p>
+        <p className="text-xs text-fg-muted mb-3">{error}</p>
+        {streamedText && (
+          <div className="text-left w-full mb-4 rounded-control border border-border/60 bg-bg/50 p-3">
+            <p className="text-xs text-danger mb-2">생성이 중단된 설명입니다. 완료된 결과로 저장되지 않았습니다.</p>
+            <Markdown>{streamedText}</Markdown>
+          </div>
+        )}
+        {unconfirmed && <p className="text-xs text-fg-secondary mb-3">{S.figures.unconfirmedCharge}</p>}
+        <button
+          type="button"
+          onClick={() => void controller.retryExplanation(figure)}
+          disabled={reconciling}
+          className="btn-secondary text-xs"
+        >
+          {unconfirmed ? S.figures.settleAndRetry : S.figures.retry}
+        </button>
+      </div>
+    );
+  }
+
+  if (cached || streamedText) {
+    return (
+      <div className={paddingClass}>
+        {cancelSupported && generationSupported && isLoading && (
+          <CancelExplanation key={figureId} paperId={paperId} figureId={figureId} />
+        )}
+        <div className="flex items-center gap-2 mb-4 pb-2.5 border-b border-border/50">
+          <AppIcon name="sparkles" className="w-4 h-4 text-accent" />
+          <h4 className="text-sm font-semibold text-fg">{S.figures.expertExplanation}</h4>
+          {cached?.modelUsed && cached.modelUsed !== 'cached' && (
+            <Badge variant="accent" className="ml-auto">
+              {cached.modelUsed}
+            </Badge>
+          )}
+          <CopyButton
+            text={cached?.explanation ?? streamedText}
+            label="그림 설명 복사"
+            textLabel="설명 복사"
+            size="xs"
+            className={cached?.modelUsed && cached.modelUsed !== 'cached' ? '' : 'ml-auto'}
+          />
+        </div>
+        {isLoading && (
+          <p role="status" className="flex items-center gap-2 text-xs text-fg-muted mb-3">
+            <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+            {S.figures.explanationLoading}
+          </p>
+        )}
+        <div className="analysis-content figure-explanation-content">
+          <Markdown>{cached?.explanation ?? streamedText}</Markdown>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`flex flex-col items-center justify-center text-center ${paddingClass} py-6`}>
+      <AppIcon name="sparkles" className="w-6 h-6 text-fg-muted mb-2.5" />
+      <p className="text-xs leading-relaxed text-fg-muted max-w-xs break-keep">
+        {generationSupported
+          ? S.figures.clickForExplanation
+          : cancelSupported
+            ? '그림 설명을 생성하려면 이 논문의 그림 모델을 승인해 주세요.'
+            : '현재 실행 환경에서는 새 그림 설명을 만들 수 없어요.'}
+      </p>
+      {generationSupported && (
+        <button
+          type="button"
+          onClick={() => controller.requestExplanation(figure)}
+          className="btn-secondary mt-3 gap-1.5 text-xs"
+        >
+          <AppIcon name="sparkles" className="w-3.5 h-3.5 text-accent" />
+          AI 전문가 설명 보기
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lightbox (Full-screen Portal over orderedFigures SSOT)
+// ---------------------------------------------------------------------------
+
+interface LightboxProps {
+  figures: Figure[];
+  paperId: string;
+  generationSupported: boolean;
+  cancelSupported: boolean;
+  currentIndex: number;
+  isClosing: boolean;
+  dimGlare: boolean;
+  onToggleDimGlare: () => void;
+  controller: ExplanationController;
+  onClose: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onJumpToFigurePage?: (figure: Figure) => void;
 }
 
 function Lightbox({
@@ -239,28 +549,32 @@ function Lightbox({
   cancelSupported,
   currentIndex,
   isClosing,
+  dimGlare,
+  onToggleDimGlare,
+  controller,
   onClose,
   onPrev,
   onNext,
+  onJumpToFigurePage,
 }: LightboxProps) {
   const figure = figures[currentIndex];
-  const [explanations, setExplanations] = useState<Record<number, CachedExplanation>>({});
-  const [loadingId, setLoadingId] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  // The server refuses to explain this figure again until the user accepts a possible second charge.
-  const [unconfirmedId, setUnconfirmedId] = useState<number | null>(null);
-  const [reconciling, setReconciling] = useState(false);
-  const [partial, setPartial] = useState<{ figureId: number; text: string } | null>(null);
-  const [retryCount, setRetryCount] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const rightPanelRef = useRef<HTMLDivElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
-  const [saving, setSaving] = useState(false);
   useFocusTrap(modalRef, true, onClose);
 
-  // Download the figure image. The asset is served same-origin from the
-  // backend (/static/library/...), so fetching it into a blob is enough — no
-  // dependency on the heavy Mermaid export module.
+  const isElectron = typeof window !== 'undefined' && Boolean(window.electronAPI);
+
+  useEffect(() => {
+    setZoom(1);
+    setDownloadError(null);
+    if (rightPanelRef.current) rightPanelRef.current.scrollTop = 0;
+    setScrolled(false);
+  }, [currentIndex]);
+
   const handleDownload = useCallback(async () => {
     if (!figure?.file_path) return;
     setSaving(true);
@@ -271,83 +585,15 @@ function Lightbox({
       const fallback = `figure_${currentIndex + 1}`;
       const base = safeAssetFilename(figure.figure_num, fallback);
       downloadBlob(`${base}.${assetExtension(figure.file_path)}`, blob);
-      setError(null);
+      setDownloadError(null);
     } catch (err) {
       console.error('Figure download failed:', err);
-      setError(S.figures.saveFailed);
+      setDownloadError(S.figures.saveFailed);
     } finally {
       setSaving(false);
     }
   }, [figure, currentIndex]);
 
-  // Fetch explanation when figure changes
-  useEffect(() => {
-    if (!figure || !figure.id) return;
-
-    const figureId = figure.id;
-
-    // Already cached
-    if (explanations[figureId]) {
-      setError(null);
-      return;
-    }
-
-    // Already have a pre-existing detailed_explanation from the DB
-    if (figure.detailed_explanation) {
-      setExplanations((prev) => ({
-        ...prev,
-        [figureId]: {
-          explanation: figure.detailed_explanation!,
-          modelUsed: 'cached',
-        },
-      }));
-      setError(null);
-      return;
-    }
-
-    if (!generationSupported) return;
-
-    // Fetch from API
-    let cancelled = false;
-    setLoadingId(figureId);
-    setError(null);
-
-    generateFigureExplanation(paperId, figureId, (text) => {
-      if (!cancelled) setPartial({ figureId, text });
-    })
-      .then((res) => {
-        if (cancelled) return;
-        setExplanations((prev) => ({
-          ...prev,
-          [figureId]: {
-            explanation: res.explanation,
-            modelUsed: res.model_used,
-          },
-        }));
-        setLoadingId(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(err.message || S.figures.explanationFailed);
-        setUnconfirmedId(err.needsReconciliation ? figureId : null);
-        setLoadingId(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [figure, paperId, generationSupported, explanations, retryCount]);
-
-  // Scroll right panel to top when changing figures
-  useEffect(() => {
-    if (rightPanelRef.current) {
-      rightPanelRef.current.scrollTop = 0;
-    }
-    setScrolled(false);
-  }, [currentIndex]);
-
-  // Scroll edge effect: header border/shadow only appears once explanation
-  // content has actually scrolled behind it, not as a permanent hairline.
   const handleRightPanelScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
     const next = e.currentTarget.scrollTop > 0;
     setScrolled((prev) => (prev === next ? prev : next));
@@ -356,34 +602,21 @@ function Lightbox({
   if (!figure) return null;
 
   const badge = qualityBadge(figure.quality);
+  const rawImage = isRawEmbeddedImage(figure);
   const figureId = figure.id ?? 0;
-  const cached = explanations[figureId];
-  const isLoading = loadingId === figureId;
-  const streamedText = partial?.figureId === figureId ? partial.text : '';
-  const unconfirmed = unconfirmedId === figureId;
+  const cached = controller.explanations[figureId];
+  const streamedText = controller.partial?.figureId === figureId ? controller.partial.text : '';
 
-  const retry = async () => {
-    if (unconfirmed) {
-      setReconciling(true);
-      try {
-        await reconcileFigureExplanation(paperId, figureId);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : S.figures.explanationFailed);
-        return;
-      } finally {
-        setReconciling(false);
-      }
-      setUnconfirmedId(null);
-    }
-    setPartial(null);
-    setRetryCount((count) => count + 1);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-6">
-      {/* Backdrop – click to close */}
+  return createPortal(
+    <div
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 titlebar-no-drag ${
+        isElectron ? 'top-8' : ''
+      }`}
+      style={isElectron ? { top: 'var(--titlebar-height, 2rem)' } : undefined}
+    >
+      {/* Single clean dim backdrop (no double-blur with header) */}
       <div
-        className={`absolute inset-0 bg-black/60 backdrop-blur-md ${
+        className={`absolute inset-0 bg-black/70 ${
           isClosing ? 'animate-backdrop-out' : 'animate-backdrop-in'
         }`}
         onClick={onClose}
@@ -396,100 +629,174 @@ function Lightbox({
         role="dialog"
         aria-modal="true"
         aria-label={`그림 상세 보기: ${figure.figure_num || 'Figure'}`}
-        className={`figure-modal relative z-10 flex w-full max-w-[90vw] h-[85vh] bg-surface border border-border/60 rounded-2xl shadow-2xl overflow-hidden ${
+        className={`figure-modal relative z-10 flex w-full max-w-[92vw] h-[85vh] bg-surface border border-border rounded-surface shadow-xl overflow-hidden ${
           isClosing ? 'animate-modal-out' : 'animate-modal-in'
         }`}
       >
-        {/* Header bar */}
+        {/* Solid opaque header bar */}
         <div
-          className="figure-modal-header absolute top-0 left-0 right-0 h-12 flex items-center justify-between px-4 bg-surface/95 backdrop-blur-sm z-10"
+          className="figure-modal-header absolute top-0 left-0 right-0 h-12 flex items-center justify-between gap-2 px-4 bg-surface border-b border-border/60 z-10"
           data-scrolled={scrolled || undefined}
         >
-          <div className="flex items-center gap-3">
-            <h4 className="text-sm font-semibold text-fg flex items-center gap-2">
-              <AppIcon name="figures" className="w-4 h-4 text-accent" />
-              {figure.figure_num || 'Figure'}
+          <div className="flex min-w-0 items-center gap-2">
+            <h4 className="text-sm font-semibold text-fg flex items-center gap-2 truncate">
+              <AppIcon name="figures" className="w-4 h-4 shrink-0 text-accent" />
+              <span className="truncate">{figure.figure_num || `Figure ${currentIndex + 1}`}</span>
             </h4>
-            <Badge variant={badge.variant}>{badge.label}</Badge>
-            {figure.caption && (
-              <span className="text-2xs text-fg-muted truncate max-w-[300px] hidden lg:inline">
-                {figure.caption}
+            {rawImage ? (
+              <Badge variant="neutral">추출 이미지</Badge>
+            ) : (
+              <Badge variant={badge.variant}>{badge.label}</Badge>
+            )}
+            {typeof figure.page_number === 'number' && (
+              <span className="text-2xs tabular-nums text-fg-muted shrink-0">
+                p.{figure.page_number}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {/* Prev / Next */}
-            <div className="flex items-center gap-1 mr-2">
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Zoom controls */}
+            <div className="hidden sm:flex items-center gap-0.5 mr-1">
               <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                disabled={zoom <= 0.5}
+                className="btn-ghost p-1.5 disabled:opacity-30"
+                aria-label={S.synthesis.zoomOut}
+                title={S.synthesis.zoomOut}
+              >
+                <AppIcon name="minimize" className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                className="btn-ghost px-1.5 py-1 text-2xs tabular-nums"
+                title={S.synthesis.zoomReset}
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                disabled={zoom >= 3}
+                className="btn-ghost p-1.5 disabled:opacity-30"
+                aria-label={S.synthesis.zoomIn}
+                title={S.synthesis.zoomIn}
+              >
+                <AppIcon name="plus" className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Glare dim toggle */}
+            <button
+              type="button"
+              onClick={onToggleDimGlare}
+              aria-pressed={dimGlare}
+              className={`btn-ghost px-2 py-1 text-2xs ${dimGlare ? 'bg-surface-hover text-fg' : ''}`}
+              title="다크 모드 밝은 배경 눈부심 완화"
+            >
+              <AppIcon name="moon" className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">눈부심 완화</span>
+            </button>
+
+            {/* PDF page jump */}
+            {typeof figure.page_number === 'number' && onJumpToFigurePage && (
+              <button
+                type="button"
+                onClick={() => {
+                  onJumpToFigurePage(figure);
+                  onClose();
+                }}
+                className="btn-ghost px-2 py-1 text-2xs"
+                title={S.figures.jumpToPage}
+              >
+                <AppIcon name="document" className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">p.{figure.page_number} 이동</span>
+              </button>
+            )}
+
+            {/* Prev / Next */}
+            <div className="flex items-center gap-0.5 mx-1">
+              <button
+                type="button"
                 onClick={onPrev}
                 disabled={currentIndex <= 0}
-                className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors disabled:opacity-30 disabled:pointer-events-none"
-                aria-label="이전 그림"
+                className="p-1.5 rounded-control text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                aria-label={S.figures.prevFigure}
               >
                 <AppIcon name="chevron-left" className="w-4 h-4" />
               </button>
-              <span className="text-2xs text-fg-muted tabular-nums min-w-[36px] text-center">
+              <span className="text-2xs text-fg-muted tabular-nums min-w-[40px] text-center">
                 {currentIndex + 1} / {figures.length}
               </span>
               <button
+                type="button"
                 onClick={onNext}
                 disabled={currentIndex >= figures.length - 1}
-                className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors disabled:opacity-30 disabled:pointer-events-none"
-                aria-label="다음 그림"
+                className="p-1.5 rounded-control text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                aria-label={S.figures.nextFigure}
               >
                 <AppIcon name="chevron-right" className="w-4 h-4" />
               </button>
             </div>
-            {/* Copy figure info */}
+
+            {/* Copy & Download */}
             <CopyButton
               text={() => formatFigureText(figure, cached?.explanation ?? streamedText)}
               label="그림 정보 복사"
             />
-            {/* Download */}
             <button
+              type="button"
               onClick={handleDownload}
-              disabled={saving || !figure?.file_path}
-              className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors disabled:opacity-30 disabled:pointer-events-none"
+              disabled={saving || !figure.file_path}
+              className="p-1.5 rounded-control text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors disabled:opacity-30 disabled:pointer-events-none"
               aria-label={S.figures.saveImage}
               title={S.figures.saveImage}
             >
               {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <AppIcon name="spinner" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               ) : (
-                <Download className="w-4 h-4" />
+                <AppIcon name="download" className="h-4 w-4" />
               )}
             </button>
-            {/* Close */}
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-md text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
-              aria-label="닫기"
+              className="p-1.5 rounded-control text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
+              aria-label={S.figures.close}
             >
               <AppIcon name="close" className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Body – two panels below header */}
-        <div className="flex w-full h-full pt-12 min-h-0">
-          {/* LEFT: Image */}
-          <div className="figure-modal-image w-[45%] flex-shrink-0 flex flex-col items-center justify-center p-6 bg-bg/50 min-w-0">
-            <div className="flex-1 flex items-center justify-center w-full overflow-hidden">
+        {/* Body — responsive split */}
+        <div className="flex flex-col md:flex-row w-full h-full pt-12 min-h-0">
+          {/* LEFT: Neutral matte image stage */}
+          <div className="figure-modal-image md:w-[50%] flex-shrink-0 flex flex-col items-center justify-center p-4 sm:p-6 bg-bg/50 min-w-0 min-h-[38vh] md:min-h-0">
+            <div
+              className="sasoo-figure-matte flex-1 flex items-center justify-center w-full overflow-auto p-3"
+              data-dim-glare={dimGlare ? 'true' : undefined}
+            >
               <img
                 src={getFigureImageUrl(figure)}
-                alt={figure.caption || `Figure ${figure.figure_num}`}
-                className="max-w-full max-h-full object-contain rounded-lg"
+                alt={figure.caption || figure.figure_num || `Figure ${currentIndex + 1}`}
+                className="max-w-full max-h-full object-contain rounded-control"
+                style={zoom !== 1 ? { transform: `scale(${zoom})`, transformOrigin: 'center' } : undefined}
               />
             </div>
-            {figure.caption && (
-              <p className="mt-3 text-xs text-fg-muted leading-relaxed text-center max-w-md line-clamp-3 lg:line-clamp-none">
-                {figure.caption}
+            <p className="mt-3 text-xs text-fg-muted leading-relaxed text-center max-w-md line-clamp-3 lg:line-clamp-none">
+              {figure.caption || getFigureCaptionFallback(figure)}
+            </p>
+            {downloadError && (
+              <p role="alert" className="mt-1.5 text-2xs text-danger">
+                {downloadError}
               </p>
             )}
           </div>
 
-          {/* Divider */}
-          <div className="figure-modal-divider w-px bg-border/40 flex-shrink-0" />
+          <div className="figure-modal-divider h-px md:h-auto md:w-px bg-border/60 flex-shrink-0" />
 
           {/* RIGHT: Explanation */}
           <div
@@ -497,123 +804,45 @@ function Lightbox({
             className="flex-1 overflow-y-auto min-w-0 min-h-0 figure-explanation-panel"
             onScroll={handleRightPanelScroll}
           >
-            {cancelSupported && generationSupported && isLoading && (
-              <CancelExplanation key={figureId} paperId={paperId} figureId={figureId} />
-            )}
-            {isLoading && !streamedText ? (
-              <ExplanationSkeleton />
-            ) : error ? (
-              <div className="flex flex-col items-center justify-center min-h-full text-center p-8">
-                <div className="w-12 h-12 rounded-full bg-danger/10 flex items-center justify-center mb-4">
-                  <AppIcon name="error" className="w-6 h-6 text-danger" />
-                </div>
-                <p role="alert" className="text-sm text-fg-secondary mb-2">{S.figures.explanationFailed}</p>
-                <p className="text-xs text-fg-muted mb-4">{error}</p>
-                {streamedText && (
-                  <div className="text-left w-full mb-4">
-                    <p className="text-xs text-danger mb-3">생성이 중단된 설명입니다. 완료된 결과로 저장되지 않았습니다.</p>
-                    <Markdown>{streamedText}</Markdown>
-                  </div>
-                )}
-                {unconfirmed && <p className="text-xs text-fg-secondary mb-3">{S.figures.unconfirmedCharge}</p>}
-                <button
-                  onClick={() => void retry()}
-                  disabled={reconciling}
-                  className="btn-secondary text-xs"
-                >
-                  {unconfirmed ? S.figures.settleAndRetry : S.figures.retry}
-                </button>
-              </div>
-            ) : cached || streamedText ? (
-              <div className="p-6">
-                <div className="flex items-center gap-2 mb-5 pb-3 border-b border-border/50">
-                  <AppIcon name="sparkles" className="w-4 h-4 text-accent" />
-                  <h3 className="text-sm font-semibold text-fg">
-                    {S.figures.expertExplanation}
-                  </h3>
-                  {cached?.modelUsed && cached.modelUsed !== 'cached' && (
-                    <Badge variant="accent" className="ml-auto">
-                      {cached.modelUsed}
-                    </Badge>
-                  )}
-                  <CopyButton
-                    text={cached?.explanation ?? streamedText}
-                    label="그림 설명 복사"
-                    textLabel="설명 복사"
-                    size="xs"
-                    className={cached?.modelUsed && cached.modelUsed !== 'cached' ? '' : 'ml-auto'}
-                  />
-                </div>
-                {isLoading && (
-                  <p role="status" className="flex items-center gap-2 text-xs text-fg-muted mb-4">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    {S.figures.explanationLoading}
-                  </p>
-                )}
-                <div className="analysis-content figure-explanation-content">
-                  <Markdown>{cached?.explanation ?? streamedText}</Markdown>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full text-center p-8">
-                <AppIcon name="library" className="w-10 h-10 text-fg-muted mb-3" />
-                <p className="text-sm text-fg-muted">
-                  {generationSupported ? S.figures.clickForExplanation : cancelSupported ? '그림 설명을 생성하려면 이 논문의 그림 모델을 승인해 주세요.' : '현재 실행 환경에서는 새 그림 설명을 만들 수 없어요.'}
-                </p>
-              </div>
-            )}
+            <FigureExplanationBody
+              figure={figure}
+              paperId={paperId}
+              generationSupported={generationSupported}
+              cancelSupported={cancelSupported}
+              controller={controller}
+            />
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 // ---------------------------------------------------------------------------
-// Figure Card
+// Grid Card (Secondary View — zero edge cropping, no nested interactive elements)
 // ---------------------------------------------------------------------------
 
 interface FigureCardProps {
   figure: Figure;
-  index: number;
+  orderedIndex: number;
   childCount?: number;
-  onOpen: (index: number) => void;
+  dimGlare: boolean;
+  onOpen: (orderedIndex: number) => void;
   onJumpToFigurePage?: (figure: Figure) => void;
 }
 
 function FigureCard({
   figure,
-  index,
+  orderedIndex,
   childCount = 0,
+  dimGlare,
   onOpen,
   onJumpToFigurePage,
 }: FigureCardProps) {
-  const badge = qualityBadge(figure.quality);
-  const dotClass = statusDotClass(badge.variant);
-  // Red Flag reason: reuse the existing AI analysis field when present — no new
-  // data field is invented. Absent → dot tooltip falls back to the quality label
-  // so color never carries meaning alone (spec §6).
-  const redFlagReason = badge.isRedFlag && figure.ai_analysis ? figure.ai_analysis : null;
-  const dotTooltip = redFlagReason ?? badge.label;
-
-  // Confidence dot: reuses CONFIDENCE_REVIEW_THRESHOLD (backend document_audit's
-  // 0.72 audit cut) — no threshold invented here. I1 재리뷰: extraction_status
-  // === 'uncertain' 신호도 Table의 buildStatusDot과 동일하게 warning 판정에
-  // 합류시킨다(이관 없이 소실되던 신호).
-  const hasConfidence = typeof figure.confidence === 'number' && !Number.isNaN(figure.confidence);
-  const isUncertain = figure.extraction_status === 'uncertain';
-  const confidenceIsHigh = hasConfidence && !isUncertain && figure.confidence! >= CONFIDENCE_REVIEW_THRESHOLD;
-  const showReviewDot = hasConfidence || isUncertain;
-  const reviewReason = isUncertain ? '추출이 불확실해요, 검토를 권해요' : '검토를 권해요';
-  const confidenceDotTitle = hasConfidence
-    ? confidenceIsHigh
-      ? `신뢰도 ${Math.round(figure.confidence! * 100)}%`
-      : `신뢰도 ${Math.round(figure.confidence! * 100)}%, ${reviewReason}`
-    : isUncertain
-      ? reviewReason
-      : undefined;
-
-  // I2: 서브피겨 개수 + 페이지를 캡션 아래 한 줄로 합친다(가운뎃점 1개).
+  const status = buildConsolidatedStatus(figure);
+  const rawImage = isRawEmbeddedImage(figure);
+  const displayName = figure.figure_num || `Figure ${orderedIndex + 1}`;
   const subfigureMetaLine = [
     childCount > 0 ? S.figures.childGroup(childCount) : null,
     typeof figure.page_number === 'number' ? S.figures.pageLabel(figure.page_number) : null,
@@ -622,119 +851,92 @@ function FigureCard({
     .join(' · ');
 
   return (
-    <div
-      className="group relative workbench-result-card p-0 transition-colors hover:border-accent/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent"
-      data-citation-anchor={citationAnchor(figure)}
-      role="button"
-      tabIndex={0}
-      onClick={(event) => {
-        if (shouldIgnoreCardClick(event)) return;
-        onOpen(index);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onOpen(index);
-        }
-      }}
-      aria-label={S.figures.viewDetail(figure.figure_num || 'Figure')}
+    <article
+      className="group relative workbench-result-card flex flex-col overflow-hidden p-0 transition-colors hover:border-accent/40"
+      data-figure-card="true"
     >
-      <div className="relative aspect-4/3 overflow-hidden bg-surface">
-        <img
-          src={getFigureImageUrl(figure)}
-          alt={figure.caption || `Figure ${figure.figure_num}`}
-          className="h-full w-full object-cover transition-transform duration-200 motion-safe:group-hover:scale-105"
-          loading="lazy"
-        />
-        <div className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/30">
-          <AppIcon name="maximize" className="h-5 w-5 text-white opacity-0 transition-opacity group-hover:opacity-100" />
+      <button
+        type="button"
+        data-citation-anchor={citationAnchor(figure)}
+        onClick={() => onOpen(orderedIndex)}
+        aria-label={S.figures.viewDetail(displayName)}
+        className="w-full text-left focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+      >
+        <div
+          className="sasoo-figure-matte relative aspect-4/3 m-2 mb-0 flex items-center justify-center overflow-hidden p-2"
+          data-dim-glare={dimGlare ? 'true' : undefined}
+        >
+          <img
+            src={getFigureImageUrl(figure)}
+            alt={figure.caption || displayName}
+            className="h-full w-full object-contain"
+            loading="lazy"
+          />
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/20">
+            <AppIcon name="maximize" className="h-5 w-5 text-white opacity-0 transition-opacity group-hover:opacity-100" />
+          </div>
         </div>
-        {dotClass && (
-          <Tooltip content={dotTooltip} className="max-w-xs whitespace-normal leading-snug">
-            <span
-              role="img"
-              aria-label={dotTooltip}
-              className={`absolute bottom-2 left-2 h-2.5 w-2.5 rounded-full ring-2 ring-surface ${dotClass}`}
-            />
-          </Tooltip>
-        )}
-      </div>
 
-      <div className="space-y-2 p-3">
-        <div>
+        <div className="space-y-1.5 px-3 pt-2.5 pb-1">
           <div className="flex items-center gap-2">
-            <h4 className="min-w-0 flex-1 select-text truncate text-xs font-[650] text-fg">
-              {figure.figure_num || `Figure ${index + 1}`}
+            <h4 className="min-w-0 flex-1 truncate text-xs font-semibold text-fg">
+              {displayName}
             </h4>
-            {showReviewDot && (
-              <span
-                role="img"
-                className={`h-[7px] w-[7px] flex-shrink-0 rounded-full ${confidenceIsHigh ? 'bg-success' : 'bg-warning'}`}
-                title={confidenceDotTitle}
-                aria-label={confidenceDotTitle}
-              />
+            {rawImage && (
+              <span className="shrink-0 rounded-control bg-surface-hover px-1.5 py-0.5 text-2xs text-fg-muted">
+                추출
+              </span>
+            )}
+            {status.tone && (
+              <Tooltip content={status.tooltip} className="max-w-xs whitespace-normal leading-snug">
+                <span
+                  role="img"
+                  className={`h-2 w-2 flex-shrink-0 rounded-full ${
+                    status.tone === 'danger'
+                      ? 'bg-danger'
+                      : status.tone === 'warning'
+                        ? 'bg-warning'
+                        : 'bg-success'
+                  }`}
+                  aria-label={status.tooltip}
+                />
+              </Tooltip>
             )}
           </div>
-          {import.meta.env.DEV && figure.is_composite && (
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <span className="status-pill border-accent/20 bg-accent/10 text-accent">
-                {S.figures.composite}
-              </span>
-            </div>
-          )}
-          {figure.caption && (
-            <p className="mt-2 select-text line-clamp-3 text-xs leading-relaxed text-fg-muted">
-              {figure.caption}
-            </p>
-          )}
+          <p className="line-clamp-2 text-xs leading-relaxed text-fg-muted">
+            {figure.caption || getFigureCaptionFallback(figure)}
+          </p>
         </div>
+      </button>
 
-        {import.meta.env.DEV && (figure.classifier_model || figure.resolver_version) && (
-          <div className="flex flex-wrap gap-2">
-            {figure.classifier_model && (
-              <span className="status-pill border-border/50 bg-surface/80 text-fg-secondary">
-                {S.figures.provenanceLabel(figure.classifier_model)}
-              </span>
-            )}
-            {figure.resolver_version && (
-              <span className="status-pill border-border/50 bg-surface/80 text-fg-muted">
-                {figure.resolver_version}
-              </span>
-            )}
-          </div>
-        )}
-
-        <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-fg-muted">
-          <span>{subfigureMetaLine}</span>
-          <div className="flex items-center gap-0.5">
-            <CopyButton
-              text={() => formatFigureText(figure)}
-              label={`${figure.figure_num || `Figure ${index + 1}`} 정보 복사`}
-              size="xs"
-            />
-            {typeof figure.page_number === 'number' && onJumpToFigurePage && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onJumpToFigurePage(figure);
-                }}
-                className="-mr-1.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg"
-                aria-label={S.figures.jumpToPage}
-                title="PDF에서 보기"
-              >
-                <AppIcon name="document" className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
+      <div className="mt-auto flex items-center justify-between gap-2 px-3 pb-2.5 pt-1 text-2xs tabular-nums text-fg-muted">
+        <span className="truncate">{subfigureMetaLine}</span>
+        <div className="flex items-center gap-1 shrink-0">
+          <CopyButton
+            text={() => formatFigureText(figure)}
+            label={`${displayName} 정보 복사`}
+            size="xs"
+          />
+          {typeof figure.page_number === 'number' && onJumpToFigurePage && (
+            <button
+              type="button"
+              onClick={() => onJumpToFigurePage(figure)}
+              className="btn-ghost gap-1 px-1.5 py-1 text-2xs font-medium text-fg-secondary hover:text-fg"
+              aria-label={S.figures.jumpToPage}
+              title={S.figures.jumpToPage}
+            >
+              <AppIcon name="document" className="h-3.5 w-3.5" />
+              p.{figure.page_number}
+            </button>
+          )}
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Main Component
+// Main Component (Default: Master-Detail Figure Inspector, Axis 17:B)
 // ---------------------------------------------------------------------------
 
 export default function FigureGallery({
@@ -743,47 +945,91 @@ export default function FigureGallery({
   generationSupported = true,
   cancelSupported = false,
   loading = false,
-  // 기본값이 'ready'면 "아직 모른다"가 "없다"로 바뀐다.
-  // 부모는 visualState={figures?.visual_state}를 넘기는데, /figures 응답이 도착하기
-  // 전이나 요청이 실패하면 undefined다. 그때 'ready'로 떨어지면 figures.length === 0과
-  // 겹쳐 "이 논문에서 뽑은 그림이 아직 없어요"를 띄운다 — 추출이 멀쩡히 진행 중인데도
-  // 사용자에겐 실패로 보인다(실측: 아티팩트 생성 중이던 논문에서 이 문구가 떴다).
-  // 모를 때는 'running'으로 두어 스피너와 "준비 중"을 보여주는 쪽이 정직하다.
   visualState = 'running',
   visualError = null,
   artifactsError = null,
   onJumpToFigurePage,
 }: FigureGalleryProps) {
+  const [viewMode, setViewMode] = useState<FigureViewMode>('inspector');
+  const [filterMode, setFilterMode] = useState<FigureFilterMode>('all');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [dimGlare, setDimGlare] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [lightboxVisible, setLightboxVisible] = useState(false);
   const [lightboxClosing, setLightboxClosing] = useState(false);
-  const [viewMode, setViewMode] = useState<'grid' | 'coverflow'>('grid');
-  const [coverflowIndex, setCoverflowIndex] = useState(0);
-  const figureGroups = buildFigureGroups(figures);
-  const figureCards = figureGroups.flatMap(({ parent, children }, groupIndex) => {
-    const parentIndex = Math.max(figures.indexOf(parent), 0);
+  const [savingImage, setSavingImage] = useState(false);
+  const filmstripRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-    return [
-      {
+  const explanationController = useFigureExplanations(paperId, generationSupported);
+
+  // SSOT ordered figure list (natural numeric order, shared across filmstrip, grid, lightbox & keyboard)
+  const allFigureCards = useMemo<OrderedFigureCard[]>(() => {
+    const groups = buildFigureGroups(figures);
+    const flat: Array<{ key: string | number; figure: Figure; childCount: number }> = [];
+    groups.forEach(({ parent, children }, groupIndex) => {
+      flat.push({
         key: parent.id ?? `group-${groupIndex}`,
         figure: parent,
-        index: parentIndex,
         childCount: children.length,
-      },
-      ...children.map((child, childIndex) => ({
-        key: child.id ?? `child-${groupIndex}-${childIndex}`,
-        figure: child,
-        index: Math.max(figures.indexOf(child), 0),
-        childCount: 0,
-      })),
-    ];
-  });
+      });
+      children.forEach((child, childIndex) => {
+        flat.push({
+          key: child.id ?? `child-${groupIndex}-${childIndex}`,
+          figure: child,
+          childCount: 0,
+        });
+      });
+    });
+    return flat.map((item, orderedIndex) => ({ ...item, orderedIndex }));
+  }, [figures]);
 
-  const openLightbox = useCallback((index: number) => {
-    setLightboxIndex(index);
-    setLightboxVisible(true);
-    setLightboxClosing(false);
-  }, []);
+  const officialCount = useMemo(
+    () => allFigureCards.filter((c) => !isRawEmbeddedImage(c.figure)).length,
+    [allFigureCards],
+  );
+  const embeddedCount = allFigureCards.length - officialCount;
+  const hasMixedTypes = officialCount > 0 && embeddedCount > 0;
+  const allRawEmbedded = allFigureCards.length > 0 && officialCount === 0;
+
+  const visibleCards = useMemo(() => {
+    if (!hasMixedTypes || filterMode === 'all') return allFigureCards;
+    return allFigureCards
+      .filter((c) => (filterMode === 'embedded' ? isRawEmbeddedImage(c.figure) : !isRawEmbeddedImage(c.figure)))
+      .map((c, idx) => ({ ...c, orderedIndex: idx }));
+  }, [allFigureCards, filterMode, hasMixedTypes]);
+
+  const orderedFigures = useMemo(() => visibleCards.map((c) => c.figure), [visibleCards]);
+
+  const safeSelectedIndex = orderedFigures.length > 0
+    ? Math.min(selectedIndex, orderedFigures.length - 1)
+    : 0;
+  const activeCard = visibleCards[safeSelectedIndex] ?? null;
+  const activeFigure = activeCard?.figure ?? null;
+
+  useEffect(() => {
+    if (selectedIndex >= orderedFigures.length && orderedFigures.length > 0) {
+      setSelectedIndex(0);
+    }
+  }, [orderedFigures.length, selectedIndex]);
+
+  useEffect(() => {
+    const activeEl = filmstripRefs.current[safeSelectedIndex];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [safeSelectedIndex, viewMode]);
+
+  const openLightbox = useCallback(
+    (orderedIdx: number) => {
+      const target = orderedFigures[orderedIdx];
+      setSelectedIndex(orderedIdx);
+      setLightboxIndex(orderedIdx);
+      setLightboxVisible(true);
+      setLightboxClosing(false);
+      if (target) explanationController.requestExplanation(target);
+    },
+    [orderedFigures, explanationController],
+  );
 
   const closeLightbox = useCallback(() => {
     setLightboxClosing(true);
@@ -794,27 +1040,56 @@ export default function FigureGallery({
     }, 170);
   }, []);
 
-  const prevFigure = useCallback(() => {
-    setLightboxIndex((i) => (i !== null && i > 0 ? i - 1 : i));
-  }, []);
+  const prevLightboxFigure = useCallback(() => {
+    setLightboxIndex((i) => {
+      if (i === null || i <= 0) return i;
+      const next = i - 1;
+      setSelectedIndex(next);
+      const fig = orderedFigures[next];
+      if (fig) explanationController.requestExplanation(fig);
+      return next;
+    });
+  }, [orderedFigures, explanationController]);
 
-  const nextFigure = useCallback(() => {
-    setLightboxIndex((i) =>
-      i !== null && i < figures.length - 1 ? i + 1 : i
-    );
-  }, [figures.length]);
+  const nextLightboxFigure = useCallback(() => {
+    setLightboxIndex((i) => {
+      if (i === null || i >= orderedFigures.length - 1) return i;
+      const next = i + 1;
+      setSelectedIndex(next);
+      const fig = orderedFigures[next];
+      if (fig) explanationController.requestExplanation(fig);
+      return next;
+    });
+  }, [orderedFigures, explanationController]);
 
   useEffect(() => {
     if (lightboxIndex === null) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') prevFigure();
-      if (e.key === 'ArrowRight') nextFigure();
+      if (isEditableElement(e.target)) return;
+      if (e.key === 'ArrowLeft') prevLightboxFigure();
+      if (e.key === 'ArrowRight') nextLightboxFigure();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxIndex, prevFigure, nextFigure]);
+  }, [lightboxIndex, prevLightboxFigure, nextLightboxFigure]);
+
+  const handleInspectorDownload = useCallback(async () => {
+    if (!activeFigure?.file_path) return;
+    setSavingImage(true);
+    try {
+      const res = await fetch(getFigureImageUrl(activeFigure));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const base = safeAssetFilename(activeFigure.figure_num, `figure_${safeSelectedIndex + 1}`);
+      downloadBlob(`${base}.${assetExtension(activeFigure.file_path)}`, blob);
+    } catch (err) {
+      console.error('Figure download failed:', err);
+    } finally {
+      setSavingImage(false);
+    }
+  }, [activeFigure, safeSelectedIndex]);
 
   const effectiveError = visualError ?? artifactsError;
   const placeholder = resolveArtifactPlaceholder(visualState, Boolean(effectiveError));
@@ -824,120 +1099,392 @@ export default function FigureGallery({
 
   if (loading) {
     return (
-      <div>
-        <h3 className="text-sm font-semibold text-fg mb-3 flex items-center gap-2">
-          <AppIcon name="figures" className="w-4 h-4 text-accent" />
-          {S.figures.title}
-        </h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          <FigureSkeleton />
-          <FigureSkeleton />
-          <FigureSkeleton />
-        </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FigureSkeleton />
+        <FigureSkeleton />
       </div>
     );
   }
 
   if (figures.length === 0) {
     return (
-      <div>
-        <h3 className="text-sm font-semibold text-fg mb-3 flex items-center gap-2">
-          <AppIcon name="figures" className="w-4 h-4 text-accent" />
-          {S.figures.title}
-        </h3>
-        <div className="card flex flex-col items-center justify-center py-8 text-center">
-          {isPreparingArtifacts ? (
-            <Loader2 className="w-8 h-8 text-accent mb-2 animate-spin" />
-          ) : hasArtifactError ? (
-            <AppIcon name="error" className="w-8 h-8 text-danger mb-2" />
-          ) : isPartialArtifacts ? (
-            <AppIcon name="warning" className="w-8 h-8 text-warning mb-2" />
-          ) : (
-            <AppIcon name="figures" className="w-8 h-8 text-fg-muted mb-2" />
-          )}
-          <p className="text-sm text-fg-muted">
-            {isPreparingArtifacts
-              ? S.figures.preparing
-              : hasArtifactError
-                ? effectiveError
-                : isPartialArtifacts
-                  ? S.figures.partialWarning
+      <div className="workbench-empty-state">
+        {isPreparingArtifacts ? (
+          <AppIcon name="spinner" className="mb-2 h-6 w-6 animate-spin text-accent motion-reduce:animate-none" />
+        ) : hasArtifactError ? (
+          <AppIcon name="error" className="mb-2 h-6 w-6 text-danger" />
+        ) : isPartialArtifacts ? (
+          <AppIcon name="warning" className="mb-2 h-6 w-6 text-warning" />
+        ) : (
+          <AppIcon name="figures" className="mb-2 h-6 w-6 text-fg-muted" />
+        )}
+        <p className="text-sm text-fg-muted">
+          {isPreparingArtifacts
+            ? S.figures.preparing
+            : hasArtifactError
+              ? effectiveError
+              : isPartialArtifacts
+                ? S.figures.partialWarning
                 : S.figures.noFigures}
-          </p>
-        </div>
+        </p>
       </div>
     );
   }
 
+  const activeStatus = activeFigure ? buildConsolidatedStatus(activeFigure) : null;
+  const activeRawImage = activeFigure ? isRawEmbeddedImage(activeFigure) : false;
+  const activeName = activeFigure?.figure_num || `Figure ${safeSelectedIndex + 1}`;
+  const activeFigureId = activeFigure?.id ?? 0;
+  const activeCached = explanationController.explanations[activeFigureId];
+  const activeStreamed =
+    explanationController.partial?.figureId === activeFigureId
+      ? explanationController.partial.text
+      : '';
+
   return (
-    <div>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-fg flex items-center gap-2">
-          <AppIcon name="figures" className="w-4 h-4 text-accent" />
-          {S.figures.title}
-          <span className="text-xs font-normal tabular-nums text-fg-muted">
-            {figures.length}
+    <div className="sasoo-figure-inspector-shell space-y-3">
+      {/* Compact single control bar (avoids duplicate section header below AnalysisPanel) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium tabular-nums text-fg-secondary">
+            총 {orderedFigures.length}장
+            {allRawEmbedded ? ' · 미분류 추출 이미지' : ''}
           </span>
-        </h3>
-        <div className="flex items-center gap-1 rounded-lg border border-border p-0.5">
+          {hasMixedTypes && (
+            <div className="flex items-center gap-1 rounded-control border border-border/80 bg-bg/50 p-0.5">
+              {(
+                [
+                  { id: 'all', label: `전체 ${allFigureCards.length}` },
+                  { id: 'official', label: `공식 그림 ${officialCount}` },
+                  { id: 'embedded', label: `추출 이미지 ${embeddedCount}` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setFilterMode(opt.id);
+                    setSelectedIndex(0);
+                  }}
+                  aria-pressed={filterMode === opt.id}
+                  className={`rounded-control px-2 py-0.5 text-2xs tabular-nums transition-colors ${
+                    filterMode === opt.id
+                      ? 'bg-surface font-medium text-fg shadow-xs'
+                      : 'text-fg-muted hover:text-fg'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setViewMode('grid')}
-            className={`rounded-md px-2 py-1 text-2xs transition-colors ${
-              viewMode === 'grid' ? 'bg-surface-hover text-fg' : 'text-fg-muted hover:text-fg'
+            onClick={() => setDimGlare((v) => !v)}
+            aria-pressed={dimGlare}
+            className={`btn-ghost gap-1 px-2 py-1 text-2xs ${
+              dimGlare ? 'bg-surface-hover text-fg font-medium' : 'text-fg-muted'
             }`}
+            title="밝은 배경 그림의 눈부심을 줄여요"
           >
-            {S.figures.viewGrid}
+            <AppIcon name="moon" className="h-3.5 w-3.5" />
+            눈부심 완화
           </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('coverflow')}
-            className={`rounded-md px-2 py-1 text-2xs transition-colors ${
-              viewMode === 'coverflow' ? 'bg-surface-hover text-fg' : 'text-fg-muted hover:text-fg'
-            }`}
+
+          <div
+            role="group"
+            aria-label="그림 보기 방식"
+            className="flex items-center gap-0.5 rounded-control border border-border bg-bg/50 p-0.5"
           >
-            {S.figures.viewCoverflow}
-          </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('inspector')}
+              aria-pressed={viewMode === 'inspector'}
+              className={`rounded-control px-2 py-1 text-2xs transition-colors ${
+                viewMode === 'inspector'
+                  ? 'bg-surface font-medium text-fg shadow-xs'
+                  : 'text-fg-muted hover:text-fg'
+              }`}
+            >
+              인스펙터
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
+              className={`rounded-control px-2 py-1 text-2xs transition-colors ${
+                viewMode === 'grid'
+                  ? 'bg-surface font-medium text-fg shadow-xs'
+                  : 'text-fg-muted hover:text-fg'
+              }`}
+            >
+              {S.figures.viewGrid}
+            </button>
+          </div>
         </div>
       </div>
 
+      {/* Honest raw-image classification notice when PDF only has uncaptioned Image N assets */}
+      {allRawEmbedded && (
+        <div className="flex items-start gap-2 rounded-control border border-border/70 bg-surface px-3 py-2 text-xs text-fg-secondary">
+          <AppIcon name="info" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted" />
+          <span>
+            자동 캡션 매칭이 없는 원문 추출 이미지예요. 번호(<code className="font-mono text-2xs">Image N</code>)는 본문 <code className="font-mono text-2xs">Fig. N</code>과 다를 수 있어요.
+          </span>
+        </div>
+      )}
+
       {hasArtifactError ? (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-danger/20 bg-danger/8 px-3 py-2 text-xs text-danger-fg">
+        <div className="flex items-center gap-2 rounded-control border border-danger/20 bg-danger/10 px-3 py-2 text-xs text-danger-fg">
           <AppIcon name="error" className="w-3.5 h-3.5 text-danger" />
           <span>{effectiveError}</span>
         </div>
       ) : isPreparingArtifacts && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-accent/20 bg-accent/8 px-3 py-2 text-xs text-accent">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
+        <div className="flex items-center gap-2 rounded-control border border-accent/20 bg-accent/10 px-3 py-2 text-xs text-accent">
+          <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin text-accent motion-reduce:animate-none" />
           <span>{S.figures.syncing}</span>
         </div>
       )}
 
       {!hasArtifactError && !isPreparingArtifacts && isPartialArtifacts && (
-        <div className="mb-3 flex items-center gap-2 rounded-lg border border-warning/20 bg-warning/10 px-3 py-2 text-xs text-warning-fg">
+        <div className="flex items-center gap-2 rounded-control border border-warning/20 bg-warning/10 px-3 py-2 text-xs text-warning-fg">
           <AppIcon name="warning" className="w-3.5 h-3.5 text-warning" />
           <span>{S.figures.partialWarning}</span>
         </div>
       )}
 
-      {viewMode === 'coverflow' ? (
-        <CoverFlow
-          items={figureCards.map(({ figure, index }) => ({
-            src: getFigureImageUrl(figure),
-            title: figure.figure_num || `Figure ${index + 1}`,
-          }))}
-          activeIndex={Math.min(coverflowIndex, Math.max(figureCards.length - 1, 0))}
-          onActiveChange={setCoverflowIndex}
-          onOpen={(i) => openLightbox(figureCards[i].index)}
-        />
+      {viewMode === 'inspector' && activeFigure ? (
+        <div className="space-y-3" data-figure-view="inspector">
+          {/* Compact scrollable top filmstrip */}
+          {visibleCards.length > 1 && (
+            <div className="rounded-surface border border-border/70 bg-surface p-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
+                <span className="text-2xs font-medium tabular-nums text-fg-muted">
+                  {safeSelectedIndex + 1} / {visibleCards.length}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndex((i) => Math.max(0, i - 1))}
+                    disabled={safeSelectedIndex <= 0}
+                    className="btn-ghost p-1 disabled:opacity-30"
+                    aria-label={S.figures.prevFigure}
+                  >
+                    <AppIcon name="chevron-left" className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndex((i) => Math.min(visibleCards.length - 1, i + 1))}
+                    disabled={safeSelectedIndex >= visibleCards.length - 1}
+                    className="btn-ghost p-1 disabled:opacity-30"
+                    aria-label={S.figures.nextFigure}
+                  >
+                    <AppIcon name="chevron-right" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div
+                className="sasoo-figure-filmstrip"
+                role="listbox"
+                aria-label="추출 그림 목록"
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    setSelectedIndex((i) => Math.max(0, i - 1));
+                  } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    setSelectedIndex((i) => Math.min(visibleCards.length - 1, i + 1));
+                  }
+                }}
+              >
+                {visibleCards.map(({ key, figure, orderedIndex }) => {
+                  const isActive = orderedIndex === safeSelectedIndex;
+                  const label = figure.figure_num || `Figure ${orderedIndex + 1}`;
+                  return (
+                    <button
+                      key={key}
+                      ref={(el) => {
+                        filmstripRefs.current[orderedIndex] = el;
+                      }}
+                      type="button"
+                      role="option"
+                      aria-selected={isActive}
+                      data-filmstrip-item={orderedIndex}
+                      data-citation-anchor={isActive ? undefined : citationAnchor(figure)}
+                      onClick={() => setSelectedIndex(orderedIndex)}
+                      className={`group flex w-[84px] shrink-0 flex-col gap-1 rounded-control p-1 text-left transition-colors focus-visible:outline-2 focus-visible:outline-accent ${
+                        isActive
+                          ? 'bg-surface-hover ring-2 ring-accent'
+                          : 'hover:bg-surface-hover/60'
+                      }`}
+                    >
+                      <div
+                        className="sasoo-figure-matte flex h-[52px] w-full items-center justify-center overflow-hidden p-1"
+                        data-dim-glare={dimGlare ? 'true' : undefined}
+                      >
+                        <img
+                          src={getFigureImageUrl(figure)}
+                          alt={figure.caption || label}
+                          className="h-full w-full object-contain"
+                          loading="lazy"
+                        />
+                      </div>
+                      <span className="truncate text-2xs font-medium text-fg">
+                        {label}
+                      </span>
+                      {typeof figure.page_number === 'number' && (
+                        <span className="text-2xs tabular-nums text-fg-muted">
+                          p.{figure.page_number}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Responsive Master-Detail Grid (side-by-side >= 640px, stacked below for 1024px split) */}
+          <div className="sasoo-figure-inspector-grid">
+            {/* Master Preview Stage */}
+            <div className="card p-3 space-y-3 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <h4 className="truncate text-sm font-semibold text-fg">
+                    {activeName}
+                  </h4>
+                  {activeRawImage && (
+                    <Badge variant="neutral">추출 이미지</Badge>
+                  )}
+                  {activeStatus?.tone && (
+                    <Tooltip content={activeStatus.tooltip}>
+                      <span
+                        tabIndex={0}
+                        className="inline-flex items-center gap-1 text-2xs text-fg-muted"
+                        aria-label={activeStatus.tooltip}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            activeStatus.tone === 'danger'
+                              ? 'bg-danger'
+                              : activeStatus.tone === 'warning'
+                                ? 'bg-warning'
+                                : 'bg-success'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {activeStatus.label}
+                      </span>
+                    </Tooltip>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1">
+                  {typeof activeFigure.page_number === 'number' && onJumpToFigurePage && (
+                    <button
+                      type="button"
+                      onClick={() => onJumpToFigurePage(activeFigure)}
+                      className="btn-ghost gap-1 px-2 py-1 text-2xs font-medium text-fg-secondary hover:text-fg"
+                      aria-label={S.figures.jumpToPage}
+                    >
+                      <AppIcon name="document" className="h-3.5 w-3.5" />
+                      PDF p.{activeFigure.page_number}
+                    </button>
+                  )}
+                  <CopyButton
+                    text={() => formatFigureText(activeFigure, activeCached?.explanation ?? activeStreamed)}
+                    label={`${activeName} 정보 복사`}
+                    size="xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleInspectorDownload()}
+                    disabled={savingImage || !activeFigure.file_path}
+                    className="btn-ghost p-1.5 disabled:opacity-30"
+                    aria-label={S.figures.saveImage}
+                    title={S.figures.saveImage}
+                  >
+                    {savingImage ? (
+                      <AppIcon name="spinner" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
+                    ) : (
+                      <AppIcon name="download" className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openLightbox(safeSelectedIndex)}
+                    className="btn-ghost gap-1 px-2 py-1 text-2xs font-medium text-fg-secondary hover:text-fg"
+                    aria-label={S.synthesis.expand}
+                  >
+                    <AppIcon name="maximize" className="h-3.5 w-3.5" />
+                    {S.synthesis.expand}
+                  </button>
+                </div>
+              </div>
+
+              {/* Neutral matte stage — ZERO edge cropping (object-contain) */}
+              <button
+                type="button"
+                data-citation-anchor={citationAnchor(activeFigure)}
+                onClick={() => explanationController.requestExplanation(activeFigure)}
+                aria-label={S.figures.viewDetail(activeName)}
+                className="sasoo-figure-matte group relative flex min-h-[220px] max-h-[420px] w-full items-center justify-center overflow-hidden p-3 focus-visible:outline-2 focus-visible:outline-accent"
+                data-dim-glare={dimGlare ? 'true' : undefined}
+              >
+                <img
+                  src={getFigureImageUrl(activeFigure)}
+                  alt={activeFigure.caption || activeName}
+                  className="max-h-[396px] w-full object-contain"
+                />
+              </button>
+
+              {/* Caption / Honest metadata */}
+              <div className="space-y-1">
+                <p className="text-xs leading-relaxed text-fg-secondary">
+                  {activeFigure.caption || getFigureCaptionFallback(activeFigure)}
+                </p>
+                <div className="flex flex-wrap items-center gap-2 text-2xs tabular-nums text-fg-muted">
+                  {typeof activeFigure.page_number === 'number' && (
+                    <span>{S.figures.pageLabel(activeFigure.page_number)}</span>
+                  )}
+                  {activeCard && activeCard.childCount > 0 && (
+                    <span>· {S.figures.childGroup(activeCard.childCount)}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Detail Inspector: AI Explanation & Status */}
+            <div className="card p-0 overflow-hidden min-w-0">
+              <div className="figure-explanation-panel max-h-[520px] overflow-y-auto">
+                <FigureExplanationBody
+                  figure={activeFigure}
+                  paperId={paperId}
+                  generationSupported={generationSupported}
+                  cancelSupported={cancelSupported}
+                  controller={explanationController}
+                  compact
+                />
+              </div>
+            </div>
+          </div>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {figureCards.map(({ key, figure, index, childCount }) => (
+        /* Secondary Grid View — also uses SSOT orderedFigures and object-contain matte */
+        <div
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+          data-figure-view="grid"
+        >
+          {visibleCards.map(({ key, figure, orderedIndex, childCount }) => (
             <FigureCard
               key={key}
               figure={figure}
-              index={index}
+              orderedIndex={orderedIndex}
               childCount={childCount}
+              dimGlare={dimGlare}
               onOpen={openLightbox}
               onJumpToFigurePage={onJumpToFigurePage}
             />
@@ -947,15 +1494,19 @@ export default function FigureGallery({
 
       {lightboxVisible && lightboxIndex !== null && (
         <Lightbox
-          figures={figures}
+          figures={orderedFigures}
           paperId={paperId}
           generationSupported={generationSupported}
           cancelSupported={cancelSupported}
           currentIndex={lightboxIndex}
           isClosing={lightboxClosing}
+          dimGlare={dimGlare}
+          onToggleDimGlare={() => setDimGlare((v) => !v)}
+          controller={explanationController}
           onClose={closeLightbox}
-          onPrev={prevFigure}
-          onNext={nextFigure}
+          onPrev={prevLightboxFigure}
+          onNext={nextLightboxFigure}
+          onJumpToFigurePage={onJumpToFigurePage}
         />
       )}
     </div>

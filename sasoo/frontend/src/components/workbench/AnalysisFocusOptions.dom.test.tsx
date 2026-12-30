@@ -204,6 +204,11 @@ describe('AnalysisFocusOptions', () => {
     act(() => reproChip.click());
     expect(onChipsChange).toHaveBeenCalledWith([]);
 
+    expect(container.querySelector('input[type="range"]')).toBeNull();
+    const levelGroup = container.querySelector('[role="radiogroup"][aria-label="설명 수준"]');
+    expect(levelGroup).not.toBeNull();
+    expect(levelGroup?.querySelectorAll('[role="radio"]')).toHaveLength(6);
+
     const phdBtn = [...container.querySelectorAll<HTMLButtonElement>('.level-label')].find(
       (b) => b.textContent === '박사생',
     )!;

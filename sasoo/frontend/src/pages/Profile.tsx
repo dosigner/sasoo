@@ -13,6 +13,7 @@ import { formatTopics, parseTopics } from '@/lib/researchMap';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
 import { ContentState, Select } from '@/components/ui';
+import '@/styles/forms-controls.css';
 
 // ---------------------------------------------------------------------------
 // 연구자 프로필 — 연구 배경과 기본 설명 수준을 관리하는 전용 페이지.
@@ -214,7 +215,7 @@ export default function Profile() {
 
   return (
     <div className="page-container-settings">
-      <header className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
+      <header className="mb-6 flex flex-wrap items-baseline justify-between gap-3 border-b border-border/60 pb-5">
         <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-2xl font-semibold tracking-tight text-fg">
             {S.settings.researcherProfile}
@@ -241,8 +242,9 @@ export default function Profile() {
       <div className="space-y-6">
         {/* 1. 연구 배경 */}
         <SettingSection title={S.profile.backgroundTitle}>
-          <SettingRow full label={S.settings.researchContext}>
+          <SettingRow full label={S.settings.researchContext} labelFor="profile-research-context">
             <textarea
+              id="profile-research-context"
               value={researchContext}
               onChange={(e) => setResearchContext(e.target.value)}
               placeholder={S.settings.researchContextPlaceholder}

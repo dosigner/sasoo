@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { AppIcon } from '@/components/icons';
 import LevelSlider from '@/components/LevelSlider';
 import { S } from '@/lib/strings';
+import '@/styles/forms-controls.css';
 
 // 분석 초점 칩 — 다중 선택. key는 Rust backend `prompts::focus_label`과 1:1 매칭된다.
 export const FOCUS_CHIPS = [
@@ -54,13 +55,13 @@ export default function AnalysisFocusOptions({
   };
 
   return (
-    <div className="rounded-surface border border-border bg-surface/60">
+    <div className="rounded-surface border border-border bg-surface">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-label={open ? S.upload.analysisOptionsCloseLabel : S.upload.analysisOptionsOpenLabel}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-accent rounded-surface"
+        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-surface px-4 py-3 text-left transition-colors duration-150 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <div className="min-w-0">
           <div className="text-sm font-medium text-fg">분석 관점 지정 (선택)</div>
@@ -70,7 +71,7 @@ export default function AnalysisFocusOptions({
         </div>
         <AppIcon
           name="chevron-down"
-          className={`h-4 w-4 shrink-0 text-fg-muted transition-transform duration-200 motion-reduce:transition-none ${
+          className={`h-4 w-4 shrink-0 text-fg-muted transition-transform duration-150 motion-reduce:transition-none ${
             open ? 'rotate-180' : ''
           }`}
         />
@@ -82,13 +83,13 @@ export default function AnalysisFocusOptions({
         inert={!open}
       >
         <div>
-          <div className="space-y-4 border-t border-border/70 px-4 pb-4 pt-3.5">
+          <div className="space-y-4 border-t border-border/60 px-4 pb-4 pt-3.5">
             <div>
-              <span className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
+              <span className="text-xs font-medium text-fg-secondary">
                 {S.upload.focusChipsLabel}
               </span>
-              <p className="mt-1 text-xs leading-5 text-fg-muted">{S.upload.focusChipsHelp}</p>
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <p className="mt-0.5 text-xs leading-5 text-fg-muted">{S.upload.focusChipsHelp}</p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
                 {FOCUS_CHIPS.map((chip) => {
                   const selected = chips.includes(chip.key);
                   return (
@@ -98,14 +99,12 @@ export default function AnalysisFocusOptions({
                       disabled={disabled}
                       aria-pressed={selected}
                       onClick={() => toggleChip(chip.key)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 ${
-                        selected
-                          ? 'border-accent bg-accent font-semibold accent-solid-fg'
-                          : 'border-border bg-surface font-normal text-fg-secondary hover:border-accent/50 hover:text-fg'
+                      className={`sasoo-choice-chip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 ${
+                        selected ? 'sasoo-choice-chip-active' : ''
                       }`}
                     >
-                      {selected && <AppIcon name="success" className="h-3 w-3" />}
-                      {chip.label}
+                      {selected && <AppIcon name="success" className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                      <span>{chip.label}</span>
                     </button>
                   );
                 })}
@@ -115,7 +114,7 @@ export default function AnalysisFocusOptions({
             <div>
               <label
                 htmlFor={noteId}
-                className="text-2xs uppercase tracking-[0.22em] text-fg-muted"
+                className="text-xs font-medium text-fg-secondary"
               >
                 {S.upload.focusNoteLabel}
               </label>
@@ -132,14 +131,13 @@ export default function AnalysisFocusOptions({
             </div>
 
             <div>
-              <span className="text-2xs uppercase tracking-[0.22em] text-fg-muted">
+              <span className="text-xs font-medium text-fg-secondary">
                 {S.explanationLevel.title}
               </span>
-              <div className="mt-2.5">
+              <div className="mt-2">
                 <LevelSlider
                   value={level}
                   onChange={onLevelChange}
-                  compact
                   disabled={disabled}
                 />
               </div>

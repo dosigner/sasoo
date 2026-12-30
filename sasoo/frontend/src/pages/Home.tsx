@@ -8,6 +8,7 @@ import ResearchMap from '@/components/home/ResearchMap';
 import RecentPaperRow, { formatPaperDate } from '@/components/home/RecentPaperRow';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
+import '@/styles/pages-editorial.css';
 
 function todayLabel(): string {
   return new Date().toLocaleDateString('ko-KR', {
@@ -105,83 +106,112 @@ export default function Home() {
       : cost.unknownCount > 0 ? `사용량 확인 필요: ${cost.unknownCount}건` : S.home.costEmptyMeta
     : null;
 
+  const hasSummaryRail = cost !== null;
+
   return (
-    <div className="page-container-compact">
-      <div className="home-stagger">
-        <header className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+    <div className="editorial-home-container">
+      <div className="home-stagger space-y-6">
+        <header className="flex flex-wrap items-baseline justify-between gap-2">
           <h1 className="text-2xl font-semibold tracking-tight text-fg">
             {S.home.greeting}
           </h1>
-          <span className="text-xs text-fg-muted">{todayLabel()}</span>
+          <span className="text-xs text-fg-muted tabular-nums">{todayLabel()}</span>
         </header>
 
         <UploadPanel paperCount={papersTotal ?? 0} />
 
-        <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
-          <section className="card lg:col-span-2">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-[18px] font-semibold leading-snug tracking-tight text-fg">
+        <div className="grid items-stretch gap-6 lg:grid-cols-3">
+          <section
+            className={`editorial-surface flex h-full flex-col overflow-hidden ${
+              hasSummaryRail ? 'lg:col-span-2' : 'lg:col-span-3'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 px-5 py-4">
+              <h2 className="text-lg font-semibold leading-snug tracking-tight text-fg">
                 {S.home.recentPapers}
               </h2>
               {recentPapers.length > 0 && (
                 <Link
                   to="/library"
-                  className="text-[13px] font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                  className="inline-flex items-center gap-1 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
-                  {S.home.viewAll(papersTotal ?? recentPapers.length)}
+                  <span>{S.home.viewAll(papersTotal ?? recentPapers.length)}</span>
+                  <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               )}
             </div>
-            <div className="mt-3 grid gap-2.5">
+
+            <div className="flex-1">
               {papersLoading ? (
-                <ContentState icon={(props) => <AppIcon name="spinner" {...props} />} title={S.library.loading} loading compact tone="muted" />
-              ) : papersError ? (
-                <ContentState
-                  icon={(props) => <AppIcon name="error" {...props} />}
-                  title={S.error.loadPapersFailed}
-                  description="연결 상태를 확인하고 다시 시도하세요."
-                  actionLabel="다시 시도"
-                  onAction={() => setPapersAttempt((attempt) => attempt + 1)}
-                  tone="error"
-                  compact
-                />
-              ) : recentPapers.length > 0 ? (
-                recentPapers.map((paper) => (
-                  <RecentPaperRow
-                    key={`recent-${paper.id}`}
-                    paper={paper}
-                    metaLabel={paper.analyzed_at ? S.upload.lastAnalyzed : S.upload.addedLabel}
-                    metaValue={formatPaperDate(paper.analyzed_at ?? paper.created_at)}
-                    onOpen={handleOpenRecent}
+                <div className="p-5">
+                  <ContentState
+                    icon={(props) => <AppIcon name="spinner" {...props} />}
+                    title={S.library.loading}
+                    loading
+                    compact
+                    tone="muted"
                   />
-                ))
+                </div>
+              ) : papersError ? (
+                <div className="p-5">
+                  <ContentState
+                    icon={(props) => <AppIcon name="error" {...props} />}
+                    title={S.error.loadPapersFailed}
+                    description="연결 상태를 확인하고 다시 시도하세요."
+                    actionLabel="다시 시도"
+                    onAction={() => setPapersAttempt((attempt) => attempt + 1)}
+                    tone="error"
+                    compact
+                  />
+                </div>
+              ) : recentPapers.length > 0 ? (
+                <div className="divide-y divide-border/50">
+                  {recentPapers.map((paper) => (
+                    <RecentPaperRow
+                      key={`recent-${paper.id}`}
+                      paper={paper}
+                      metaLabel={paper.analyzed_at ? S.upload.lastAnalyzed : S.upload.addedLabel}
+                      metaValue={formatPaperDate(paper.analyzed_at ?? paper.created_at)}
+                      onOpen={handleOpenRecent}
+                    />
+                  ))}
+                </div>
               ) : (
-                <p className="py-4 text-sm leading-6 text-fg-muted">{S.home.recentEmpty}</p>
+                <p className="px-5 py-6 text-sm leading-6 text-fg-muted">{S.home.recentEmpty}</p>
               )}
             </div>
           </section>
 
-          <div className="grid gap-4">
-            {cost !== null && (
-              <section className="card animate-fade-in">
-                <div className="text-2xs font-semibold uppercase tracking-[0.08em] text-fg-muted">
-                  {S.home.costTitle}
+          {cost !== null && (
+            <aside
+              aria-label="연구 요약"
+              className="editorial-surface flex h-full flex-col divide-y divide-border/60 overflow-hidden"
+            >
+              <section className="flex flex-1 flex-col justify-between p-5 animate-fade-in">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-fg-muted">
+                      {S.home.costTitle}
+                    </span>
+                    <AppIcon name="dollar" className="h-4 w-4 text-fg-muted" aria-hidden="true" />
+                  </div>
+                  <div className="mt-2 font-mono text-2xl font-semibold leading-none tracking-apple-body text-fg tabular-nums">
+                    {cost.unknownCount > 0 || cost.costUsd === null ? '미확인' : `$${cost.costUsd.toFixed(2)}`}
+                  </div>
+                  {costMetaLine && (
+                    <p className="mt-2 text-xs leading-5 text-fg-muted tabular-nums">{costMetaLine}</p>
+                  )}
                 </div>
-                <div className="mt-2 font-mono text-[1.7rem] leading-none tracking-apple-body text-fg tabular-nums">
-                  {cost.unknownCount > 0 || cost.costUsd === null ? 'Unknown' : `$${cost.costUsd.toFixed(2)}`}
-                </div>
-                {costMetaLine && (
-                  <p className="mt-2 text-sm leading-5 text-fg-muted">{costMetaLine}</p>
-                )}
                 <Link
                   to="/settings#cost"
-                  className="mt-3 inline-flex text-sm text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                  className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent transition-colors hover:text-accent-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
-                  {S.home.costOpenSettings}
+                  <span>{S.home.costOpenSettings}</span>
+                  <AppIcon name="arrow-right" className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </section>
-            )}
-          </div>
+            </aside>
+          )}
         </div>
 
         <ResearchMap />

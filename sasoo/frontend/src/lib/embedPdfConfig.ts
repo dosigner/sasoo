@@ -1,13 +1,93 @@
 import type { Locale, Rect, ThemeConfig } from '@embedpdf/react-pdf-viewer';
 
 /**
- * Sasoo 디자인 토큰(#F7F7F8 / #FFFFFF / #683DCC, 다크 #0A0A0B / #17171A / #9E82FA)을
+ * Focused reading mode: disable editing/clutter toolbar categories while keeping
+ * zoom, fit-width, search, sidebar (outline/thumbnails), text selection, pan,
+ * export, and programmatic citation annotations intact.
+ */
+export const SASOO_DISABLED_PDF_CATEGORIES: readonly string[] = [
+  'document-open',
+  'document-close',
+  'document-protect',
+  'document-print',
+  'print',
+  'capture',
+  'document-capture',
+  'redaction',
+  'mode-redact',
+  'form',
+  'mode-form',
+  'mode-annotate',
+  'mode-shapes',
+  'mode-insert',
+  'panel-comment',
+];
+
+export const PDF_DARK_DIMMING_STORAGE_KEY = 'sasoo:pdf-dark-dimming';
+
+/**
+ * Subtle opt-in dark-mode paper dimming filter.
+ * Preserves chart/figure colors without inversion while reducing white-page glare.
+ */
+export const PDF_DARK_DIMMING_FILTER = 'brightness(0.86) contrast(1.04)';
+
+export function readPdfDarkDimmingPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const storage = window.localStorage;
+    if (!storage || typeof storage.getItem !== 'function') return false;
+    return storage.getItem(PDF_DARK_DIMMING_STORAGE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function writePdfDarkDimmingPreference(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const storage = window.localStorage;
+    if (!storage || typeof storage.setItem !== 'function') return;
+    storage.setItem(PDF_DARK_DIMMING_STORAGE_KEY, enabled ? 'on' : 'off');
+  } catch {
+    // Ignore restricted storage environments.
+  }
+}
+
+export interface EvidenceHighlightStyle {
+  color: string;
+  opacity: number;
+  strokeColor: string;
+  strokeWidth: number;
+}
+
+/**
+ * Brand-aligned AI evidence citation highlight colors for EmbedPDF annotations.
+ */
+export function getEvidenceHighlightStyle(theme: 'light' | 'dark'): EvidenceHighlightStyle {
+  if (theme === 'dark') {
+    return {
+      color: '#9E82FA',
+      opacity: 0.22,
+      strokeColor: '#9E82FA',
+      strokeWidth: 1.5,
+    };
+  }
+  return {
+    color: '#683DCC',
+    opacity: 0.14,
+    strokeColor: '#683DCC',
+    strokeWidth: 1.5,
+  };
+}
+
+/**
+ * Sasoo 디자인 토큰(#EFEFF1 / #FFFFFF / #683DCC, 다크 #0A0A0B / #17171A / #9E82FA)을
  * EmbedPDF Shadow DOM 테마에 그대로 매핑한다.
  */
 export const SASOO_EMBEDPDF_THEME: Omit<ThemeConfig, 'preference'> = {
   light: {
     background: {
-      app: '#F7F7F8',
+      app: '#EFEFF1',
       surface: '#FFFFFF',
       surfaceAlt: '#EFEFF1',
       elevated: '#FFFFFF',

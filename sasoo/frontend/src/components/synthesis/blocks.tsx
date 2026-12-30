@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Components } from 'react-markdown';
-import { ArrowRight } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import type { SynthesisResult } from '@/lib/api';
 import { formatMetricValue } from '@/lib/synthesisBlocks';
 import { S } from '@/lib/strings';
 import { CopyButton } from '@/components/ui';
-import { Markdown } from '@/components/Markdown';
+import { Markdown, TableScrollContainer } from '@/components/Markdown';
 import { hasActiveTextSelection } from '@/lib/clipboard';
+import '@/styles/tables-figures-audit.css';
 
 const T = S.synthesis;
 
@@ -91,16 +92,25 @@ function ClampText({
 /** 요약 카드: 문장 2개와 핵심 수치 타일 최대 3개. 타일은 칩이 아니다(PR #43 계약). */
 export function SummaryBlock({ synthesis }: { synthesis: SynthesisResult }) {
   const metrics = synthesis.key_metrics.slice(0, 3);
+  const metricGridCols =
+    metrics.length === 1
+      ? 'grid-cols-1'
+      : metrics.length === 2
+        ? 'grid-cols-1 @[360px]:grid-cols-2'
+        : 'grid-cols-1 @[360px]:grid-cols-3';
   return (
-    <div className="card space-y-3">
-      <ClampText text={synthesis.problem_sentence} lines={2} className="text-[15px] leading-relaxed text-fg" />
-      <ClampText text={synthesis.method_sentence} lines={2} className="text-[15px] leading-relaxed text-fg" />
+    <div className="@container card space-y-3">
+      <ClampText text={synthesis.problem_sentence} lines={2} className="text-base leading-relaxed text-fg" />
+      <ClampText text={synthesis.method_sentence} lines={2} className="text-base leading-relaxed text-fg" />
       {metrics.length > 0 && (
-        <div className="flex flex-wrap gap-x-8 gap-y-3 pt-1">
+        <div
+          className={`grid ${metricGridCols} gap-x-6 gap-y-3 border-t border-border/50 pt-3`}
+          data-summary-metrics-grid="true"
+        >
           {metrics.map((m, i) => (
-            <div key={`${m.label}-${i}`} className="flex flex-col" title={m.evidence}>
+            <div key={`${m.label}-${i}`} className="flex min-w-0 flex-col" title={m.evidence}>
               <span className="text-xl font-semibold leading-none tabular-nums text-fg">{formatMetricValue(m)}</span>
-              <span className="mt-1 text-2xs text-fg-muted">{m.label}</span>
+              <span className="mt-1.5 text-2xs leading-snug text-fg-muted">{m.label}</span>
             </div>
           ))}
         </div>
@@ -133,7 +143,7 @@ export function ProblemBlock({ deepDive }: { deepDive: Record<string, unknown> |
         ].map(({ label, text }) => (
           <div key={label} className="card">
             <div className="mb-1 flex items-center justify-between gap-2">
-              <p className="text-2xs tracking-[0.06em] text-fg-muted">{label}</p>
+              <p className="text-xs font-medium text-fg-muted">{label}</p>
               {text && <CopyButton text={text} label={`${label} 복사`} size="xs" />}
             </div>
             {text ? (
@@ -167,34 +177,34 @@ export function ReproductionBlock({
   return (
     <div className="card overflow-hidden p-0">
       {rows.length > 0 && (
-        <div className="overflow-x-auto">
+        <TableScrollContainer scrollKey="synthesis-repro" embedded ariaLabel={T.blockTitleRepro}>
           <table className="w-full text-xs">
             <thead>
-              <tr className="text-left text-2xs text-fg-muted">
-                <th className="px-4 py-2 font-medium">{T.parameter}</th>
-                <th className="px-4 py-2 font-medium">{T.value}</th>
-                {showNotes && <th className="px-4 py-2 font-medium">{T.notes}</th>}
+              <tr>
+                <th scope="col">{T.parameter}</th>
+                <th scope="col">{T.value}</th>
+                {showNotes && <th scope="col">{T.notes}</th>}
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
-                <tr key={r.name} className="border-t border-border/50">
-                  <td className="px-4 py-2 text-fg">{r.name}</td>
-                  <td className="px-4 py-2 tabular-nums text-fg-secondary">{r.value}</td>
-                  {showNotes && <td className="px-4 py-2 text-fg-muted">{r.notes}</td>}
+                <tr key={r.name}>
+                  <td className="font-medium text-fg">{r.name}</td>
+                  <td className="font-mono tabular-nums text-fg-secondary">{r.value}</td>
+                  {showNotes && <td className="text-fg-muted">{r.notes}</td>}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScrollContainer>
       )}
       <button
         type="button"
-        className="flex w-full items-center gap-1 border-t border-border/50 px-4 py-2 text-left text-2xs text-accent transition hover:bg-surface-hover"
+        className="flex w-full items-center gap-1 border-t border-border/50 px-4 py-2 text-left text-xs font-medium text-accent transition hover:bg-surface-hover"
         onClick={onOpenRecipe}
       >
         {T.viewInRecipe}
-        <ArrowRight className="h-3 w-3" />
+        <AppIcon name="arrow-right" className="h-3.5 w-3.5" />
       </button>
     </div>
   );

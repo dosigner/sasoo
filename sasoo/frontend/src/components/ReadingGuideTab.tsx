@@ -1,5 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 
 import { Markdown } from '@/components/Markdown';
 import { AppIcon } from '@/components/icons';
@@ -26,6 +25,7 @@ const INLINE_MARKDOWN = { p: ({ children }: { children?: ReactNode }) => <>{chil
 interface ReadingGuideTabProps {
   paperId: string | null;
   generationSupported?: boolean;
+  generationUnavailableReason?: string;
   onJumpToPage?: (page: number) => void;
   onSearchInPdf?: (term: string, page: number | null) => void;
   sectionAnswers?: readonly SectionAnswer[];
@@ -49,7 +49,7 @@ function levelLabelOf(level: string | null | undefined): string | null {
 function SectionTitle({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
     <div className="mb-2 flex flex-wrap items-baseline gap-2">
-      <h3 className="font-[650] text-fg">{title}</h3>
+      <h3 className="font-semibold text-fg">{title}</h3>
       {hint && <span className="text-sm font-normal text-fg-muted">{hint}</span>}
       {action && <div className="ml-auto self-center">{action}</div>}
     </div>
@@ -112,7 +112,7 @@ function GlossaryList({
                   className="flex min-h-8 min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-1 px-2 py-1.5 text-left transition-colors duration-150 hover:bg-surface-hover focus:outline-hidden focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:hover:bg-transparent"
                   style={{ borderRadius: 'var(--radius-control)' }}
                 >
-                  <span className="max-w-full font-mono text-sm font-[650] text-fg">
+                  <span className="max-w-full font-mono text-sm font-semibold text-fg">
                     <Markdown terminology={false} components={INLINE_MARKDOWN}>{entry.symbol}</Markdown>
                   </span>
                   <span className="min-w-0 flex-1 font-normal text-fg">
@@ -152,7 +152,7 @@ function PrerequisiteCards({ entries }: { entries: PrerequisiteEntry[] }) {
             style={{ borderRadius: 'var(--radius-surface)' }}
           >
             <div className="flex items-start justify-between gap-2">
-              <h4 className="min-w-0 flex-1 font-[650] text-fg">{entry.name}</h4>
+              <h4 className="min-w-0 flex-1 font-semibold text-fg">{entry.name}</h4>
               <CopyButton text={() => formatPrerequisiteText(entry)} label={`${entry.name} 복사`} size="xs" />
             </div>
             {entry.primer && (
@@ -199,7 +199,7 @@ function SectionAccordion({
               className="group/guide border-b border-border/45 last:border-b-0"
             >
               <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 py-2.5 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
-                <span className="min-w-0 font-[650] text-fg">{section.title}</span>
+                <span className="min-w-0 font-semibold text-fg">{section.title}</span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   <CopyButton
                     text={() => formatGuideSectionText(section)}
@@ -223,7 +223,7 @@ function SectionAccordion({
                       {S.readingGuide.pageLabel(page)}
                     </button>
                   )}
-                  <ChevronDown className="h-3.5 w-3.5 text-fg-muted group-open/guide:rotate-180" />
+                  <AppIcon name="chevron-down" className="h-3.5 w-3.5 text-fg-muted group-open/guide:rotate-180" />
                 </span>
               </summary>
               {section.body && (
@@ -251,6 +251,7 @@ function SectionAccordion({
 export default function ReadingGuideTab({
   paperId,
   generationSupported = true,
+  generationUnavailableReason,
   onJumpToPage,
   onSearchInPdf,
   sectionAnswers,
@@ -259,11 +260,15 @@ export default function ReadingGuideTab({
   const { status, guide, meta, streamText, error, errorType, reload, levelMismatch, generate, cancel } =
     useSharedReadingGuide();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const unavailableReasonId = useId();
+  const unavailableCopy =
+    generationUnavailableReason
+    ?? '현재 실행 환경에서는 새 읽기 안내를 만들 수 없어 버튼이 비활성화되어 있어요. 저장된 안내가 있으면 그대로 볼 수 있어요.';
 
   const isRegenerate = Boolean(guide);
   const confirmModal = (
     <Modal open={confirmOpen} onClose={() => setConfirmOpen(false)} title={isRegenerate ? S.readingGuide.regenerateTitle : S.readingGuide.confirmTitle}>
-      <h3 className="mb-2 text-lg font-[650] text-fg">
+      <h3 className="mb-2 text-lg font-semibold text-fg">
         {isRegenerate ? S.readingGuide.regenerateTitle : S.readingGuide.confirmTitle}
       </h3>
       <div className="mb-4 space-y-1 text-sm text-fg-muted">
@@ -350,13 +355,26 @@ export default function ReadingGuideTab({
             </div>
             <p className="mt-1 text-sm text-fg-secondary">{S.readingGuide.intro}</p>
           </div>
-          <button type="button" onClick={() => setConfirmOpen(true)} disabled={!paperId || !generationSupported}
-            className="btn-primary shrink-0 px-3 py-1.5 text-xs">{S.readingGuide.generate}</button>
+          <button
+            type="button"
+            onClick={() => setConfirmOpen(true)}
+            disabled={!paperId || !generationSupported}
+            aria-describedby={!generationSupported ? unavailableReasonId : undefined}
+            title={!generationSupported ? unavailableCopy : undefined}
+            className="btn-primary h-8 shrink-0 px-3 text-xs"
+          >
+            {S.readingGuide.generate}
+          </button>
         </div>
         <div className="workbench-empty-state mt-4 gap-2">
           <AppIcon name="library" className="h-7 w-7 text-accent" />
           <p className="text-sm font-medium text-fg">{S.readingGuide.emptyTitle}</p>
-          <p className="max-w-sm text-xs text-fg-muted">{generationSupported ? S.readingGuide.costNotice : '현재 실행 환경에서는 새 읽기 안내를 만들 수 없어요.'}</p>
+          <p
+            id={!generationSupported ? unavailableReasonId : undefined}
+            className="max-w-sm text-xs leading-relaxed text-fg-muted"
+          >
+            {generationSupported ? S.readingGuide.costNotice : unavailableCopy}
+          </p>
         </div>
       </>
     );
@@ -392,6 +410,11 @@ export default function ReadingGuideTab({
           {!guide.parsed && (
             <p className="text-2xs text-fg-muted">{S.readingGuide.rawFallback}</p>
           )}
+          {!generationSupported && (
+            <p id={unavailableReasonId} className="mt-1 text-xs text-fg-muted">
+              {unavailableCopy}
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <CopyButton
@@ -403,7 +426,9 @@ export default function ReadingGuideTab({
             type="button"
             onClick={() => setConfirmOpen(true)}
             disabled={!generationSupported}
-            className="btn-ghost shrink-0 px-2.5 py-1 text-2xs"
+            aria-describedby={!generationSupported ? unavailableReasonId : undefined}
+            title={!generationSupported ? unavailableCopy : undefined}
+            className="btn-ghost h-8 shrink-0 px-2.5 text-2xs"
           >
             {S.readingGuide.regenerate}
           </button>

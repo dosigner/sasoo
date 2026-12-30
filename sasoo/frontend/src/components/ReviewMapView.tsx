@@ -1,5 +1,3 @@
-import { ChevronDown } from 'lucide-react';
-
 import { Markdown } from '@/components/Markdown';
 import { AppIcon } from '@/components/icons';
 import { CopyButton } from '@/components/ui';
@@ -11,7 +9,7 @@ const CARD = 'border border-border/45 bg-surface/40 px-3.5';
 const CARD_STYLE = { borderRadius: 'var(--radius-surface)' } as const;
 
 function Title({ children }: { children: string }) {
-  return <h3 className="mt-0 mb-2 border-t-0 pt-0 font-[650] text-fg">{children}</h3>;
+  return <h3 className="mt-0 mb-2 border-t-0 pt-0 font-semibold text-fg">{children}</h3>;
 }
 
 function Field({ label, text }: { label: string; text: string }) {
@@ -57,7 +55,7 @@ export default function ReviewMapView({
         {typeof reviewMap.field_overview === 'string' && reviewMap.field_overview.trim() && (
           <section>
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="mt-0 mb-0 border-t-0 pt-0 font-[650] text-fg">{S.reviewMap.fieldTitle}</h3>
+              <h3 className="mt-0 mb-0 border-t-0 pt-0 font-semibold text-fg">{S.reviewMap.fieldTitle}</h3>
               <CopyButton text={reviewMap.field_overview} label="대분야 개요 복사" size="xs" />
             </div>
           <div className={`${CARD} py-3 [&_p:last-child]:mb-0`} style={CARD_STYLE}>
@@ -77,7 +75,7 @@ export default function ReviewMapView({
                   className="group/part border-b border-border/45 pb-2 last:border-b-0">
                   <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 py-2.5 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
                     <span className="min-w-0">
-                      <span className="block font-[650] text-fg">{part.title}</span>
+                      <span className="block font-semibold text-fg">{part.title}</span>
                       {part.subfield && <span className="block text-sm text-fg-muted">{part.subfield}</span>}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
@@ -103,7 +101,7 @@ export default function ReviewMapView({
                           {S.reviewMap.pageLabel(page)}
                         </button>
                       )}
-                      <ChevronDown className="h-3.5 w-3.5 text-fg-muted group-open/part:rotate-180" />
+                      <AppIcon name="chevron-down" className="h-3.5 w-3.5 text-fg-muted group-open/part:rotate-180" />
                     </span>
                   </summary>
                   <Field label={S.reviewMap.summary} text={part.summary ?? ''} />
@@ -144,7 +142,7 @@ export default function ReviewMapView({
             {paths.map((path, index) => (
               <article key={index} className={`${CARD} py-3`} style={CARD_STYLE}>
                 <div className="flex items-start justify-between gap-2">
-                  <h4 className="min-w-0 flex-1 font-[650] text-fg">{path.goal}</h4>
+                  <h4 className="min-w-0 flex-1 font-semibold text-fg">{path.goal}</h4>
                   <CopyButton
                     text={`#### ${path.goal}\n${(Array.isArray(path.order) ? path.order : []).map((title, step) => `${step + 1}. ${title}`).join('\n')}`}
                     label={`${path.goal} 복사`}

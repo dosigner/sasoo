@@ -1,5 +1,5 @@
 // Adapted from Amicro (MIT) — https://github.com/Subhan-code/Amicro--Micro-transitions-
-// CardCascadeStagger의 스태거 아이디어를 실콘텐츠 entrance 래퍼로 변환.
+// Axis 14 B: crisp <= 180ms deceleration with capped stagger and zero overshoot.
 import { motion, useReducedMotion } from 'motion/react';
 import type { ReactNode } from 'react';
 
@@ -8,15 +8,20 @@ interface CascadeInProps {
   children: ReactNode;
 }
 
+const MAX_STAGGER_INDEX = 2;
+const STAGGER_STEP_S = 0.02;
+
 export default function CascadeIn({ index, children }: CascadeInProps) {
   const reduceMotion = useReducedMotion();
   if (reduceMotion) return <>{children}</>;
 
+  const delay = Math.min(Math.max(index, 0), MAX_STAGGER_INDEX) * STAGGER_STEP_S;
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ type: 'spring', stiffness: 200, damping: 22, mass: 0.9, delay: index * 0.07 }}
+      transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1], delay }}
     >
       {children}
     </motion.div>

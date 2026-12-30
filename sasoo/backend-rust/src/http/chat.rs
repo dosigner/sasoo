@@ -342,7 +342,7 @@ impl ChatService {
                                         save_interrupted(&db, assembled, model_used);
                                         json!({
                                             "type": "error",
-                                            "message": "응답 사용량을 확인하지 못했습니다",
+                                            "message": "응답 사용량을 확인하지 못했어요",
                                             "tokens_in": Value::Null,
                                             "tokens_out": Value::Null,
                                             "cost_usd": Value::Null,
@@ -355,7 +355,7 @@ impl ChatService {
                                 save_interrupted(&db, assembled, model_used);
                                 json!({
                                     "type": "error",
-                                    "message": "응답 사용량을 확인하지 못했습니다",
+                                    "message": "응답 사용량을 확인하지 못했어요",
                                     "tokens_in": Value::Null,
                                     "tokens_out": Value::Null,
                                     "cost_usd": Value::Null,
@@ -367,7 +367,7 @@ impl ChatService {
                         save_interrupted(&db, assembled, model_used);
                         json!({
                             "type": "error",
-                            "message": "응답이 완료되지 않았습니다",
+                            "message": "응답이 완료되지 않았어요",
                             "tokens_in": Value::Null,
                             "tokens_out": Value::Null,
                             "cost_usd": Value::Null,

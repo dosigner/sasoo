@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   PDFViewer,
   PdfAnnotationBorderStyle,
@@ -15,18 +15,25 @@ import {
   type SelectionPlugin,
   type UIPlugin,
   type ViewportPlugin,
+  type ZoomPlugin,
 } from '@embedpdf/react-pdf-viewer';
 import { ContentState } from '@/components/ui';
 import { AppIcon } from '@/components/icons';
-import { useResolvedTheme } from '@/hooks/useLongWaitBeam';
+import { usePrefersReducedMotion, useResolvedTheme } from '@/hooks/useLongWaitBeam';
 import { type PdfNavigationRequest } from '@/lib/api';
 import {
+  PDF_DARK_DIMMING_FILTER,
+  SASOO_DISABLED_PDF_CATEGORIES,
   SASOO_EMBEDPDF_THEME,
   SASOO_KOREAN_LOCALE,
   evidenceBboxToEmbedPdfRect,
+  getEvidenceHighlightStyle,
+  readPdfDarkDimmingPreference,
+  writePdfDarkDimmingPreference,
 } from '@/lib/embedPdfConfig';
 import { normalizeSelectionText } from '@/lib/selectionExplain';
 import { S } from '@/lib/strings';
+import '@/styles/pdf-viewer-audit.css';
 
 /** 외부(읽기 안내 등)에서 본문 검색을 시키는 요청. page가 있으면 그 페이지부터 찾는다. */
 export interface PdfSearchRequest {
@@ -63,18 +70,15 @@ type PdfRequest =
   | { kind: 'navigation'; request: PdfNavigationRequest }
   | { kind: 'search'; request: PdfSearchRequest };
 
-const DISABLED_CATEGORIES = [
-  'document-open',
-  'document-close',
-  'document-protect',
-  'redaction',
-  'mode-redact',
-  'form',
-  'mode-form',
-];
-
 const UI_FONT_FAMILY =
   "'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif";
+
+const SHADOW_DIMMING_STYLE_ATTR = 'data-sasoo-pdf-dimming';
+const SHADOW_DIMMING_CSS = `
+:host([data-sasoo-dimming="on"]) #document-content .bg-bg-app {
+  filter: ${PDF_DARK_DIMMING_FILTER};
+}
+`;
 
 function clampPage(page: number, totalPages: number): number {
   if (!Number.isFinite(page)) return 1;
@@ -89,6 +93,24 @@ function resolveAbsoluteUrl(url: string): string {
   }
 }
 
+function syncShadowDimming(
+  container: EmbedPdfContainer | null,
+  active: boolean,
+): 'shadow' | 'host' {
+  const shadowRoot = container?.shadowRoot ?? null;
+  if (!container || !shadowRoot) return 'host';
+
+  let styleEl = shadowRoot.querySelector<HTMLStyleElement>(`style[${SHADOW_DIMMING_STYLE_ATTR}]`);
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.setAttribute(SHADOW_DIMMING_STYLE_ATTR, 'true');
+    styleEl.textContent = SHADOW_DIMMING_CSS;
+    shadowRoot.appendChild(styleEl);
+  }
+  container.setAttribute('data-sasoo-dimming', active ? 'on' : 'off');
+  return 'shadow';
+}
+
 export default function PdfViewer({
   pdfUrl,
   title,
@@ -98,6 +120,7 @@ export default function PdfViewer({
   onTextSelected,
 }: PdfViewerProps) {
   const resolvedTheme = useResolvedTheme();
+  const prefersReducedMotion = usePrefersReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<PDFViewerRef>(null);
   const containerRef = useRef<EmbedPdfContainer | null>(null);
@@ -111,15 +134,32 @@ export default function PdfViewer({
   const requestSequenceRef = useRef(0);
   const onPageChangeRef = useRef(onPageChange);
   const onTextSelectedRef = useRef(onTextSelected);
+  const resolvedThemeRef = useRef(resolvedTheme);
+  const prefersReducedMotionRef = useRef(prefersReducedMotion);
   const unsubscribersRef = useRef<Array<() => void>>([]);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [viewerReady, setViewerReady] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
+  const [pageInput, setPageInput] = useState('1');
+  const [zoomPercent, setZoomPercent] = useState<number | null>(null);
+  const [darkDimmingEnabled, setDarkDimmingEnabled] = useState<boolean>(() =>
+    readPdfDarkDimmingPreference(),
+  );
+  const [dimmingScope, setDimmingScope] = useState<'shadow' | 'host'>('host');
 
   onPageChangeRef.current = onPageChange;
   onTextSelectedRef.current = onTextSelected;
+  resolvedThemeRef.current = resolvedTheme;
+  prefersReducedMotionRef.current = prefersReducedMotion;
 
+  const isDimmingActive = resolvedTheme === 'dark' && darkDimmingEnabled;
   const initialThemeRef = useRef(resolvedTheme);
+
+  const getScrollBehavior = useCallback((): 'auto' | 'smooth' => {
+    return prefersReducedMotionRef.current ? 'auto' : 'smooth';
+  }, []);
 
   const config = useMemo<PDFViewerConfig>(() => {
     const absPdfUrl = resolveAbsoluteUrl(pdfUrl);
@@ -142,7 +182,7 @@ export default function PdfViewer({
         signature: null,
       },
       tabBar: 'never',
-      disabledCategories: DISABLED_CATEGORIES,
+      disabledCategories: [...SASOO_DISABLED_PDF_CATEGORIES],
       theme: {
         ...SASOO_EMBEDPDF_THEME,
         preference: initialThemeRef.current,
@@ -150,6 +190,12 @@ export default function PdfViewer({
       i18n: {
         defaultLocale: 'ko',
         locales: [SASOO_KOREAN_LOCALE],
+      },
+      viewport: {
+        viewportGap: 16,
+      },
+      scroll: {
+        defaultPageGap: 16,
       },
       zoom: {
         defaultZoomLevel: ZoomMode.FitWidth,
@@ -162,7 +208,9 @@ export default function PdfViewer({
         manifests: [],
       },
       export: {
-        defaultFileName: title ? `${title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.pdf` : 'paper.pdf',
+        defaultFileName: title
+          ? `${title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 80)}.pdf`
+          : 'paper.pdf',
       },
     };
   }, [pdfUrl, title]);
@@ -174,6 +222,20 @@ export default function PdfViewer({
       preference: resolvedTheme,
     });
   }, [resolvedTheme]);
+
+  // Opt-in 다크 모드 눈부심 완화 필터를 PDF 뷰포트에만 한정해 적용한다(툴바·팝오버 제외).
+  useEffect(() => {
+    setDimmingScope(syncShadowDimming(containerRef.current, isDimmingActive));
+  }, [isDimmingActive, viewerReady, resolvedTheme]);
+
+  const disableBuiltInPageControls = useCallback(
+    (registry: PluginRegistry | null, docId: string | null) => {
+      if (!registry || !docId) return;
+      const uiCap = registry.getPlugin<UIPlugin>('ui')?.provides();
+      uiCap?.forDocument(docId)?.disableOverlay?.('page-controls');
+    },
+    [],
+  );
 
   const clearEvidenceAnnotation = useCallback(() => {
     const prev = evidenceAnnoRef.current;
@@ -210,8 +272,16 @@ export default function PdfViewer({
       if (!pos) return fallbackRect;
 
       const metrics = viewportCap.forDocument(docId).getMetrics();
-      const left = fallbackRect.left + (pos.origin.x - metrics.scrollLeft);
-      const top = fallbackRect.top + (pos.origin.y - metrics.scrollTop) + 44;
+      const shadowViewport = containerRef.current?.shadowRoot?.querySelector<HTMLElement>(
+        '#document-content .bg-bg-app',
+      );
+      const vpRect = shadowViewport?.getBoundingClientRect();
+      const hasMeasuredViewport = Boolean(vpRect && vpRect.width > 0 && vpRect.height > 0);
+      const originLeft = hasMeasuredViewport ? vpRect!.left : fallbackRect.left;
+      const originTop = hasMeasuredViewport ? vpRect!.top : fallbackRect.top + 45;
+
+      const left = originLeft + (pos.origin.x - metrics.scrollLeft);
+      const top = originTop + (pos.origin.y - metrics.scrollTop);
       return new DOMRect(left, top, pos.size.width, pos.size.height);
     },
     [],
@@ -276,8 +346,8 @@ export default function PdfViewer({
       if (!scrollCap) return;
 
       const scrollScope = scrollCap.forDocument(docId);
-      const totalPages = scrollScope.getTotalPages();
-      const nextPage = clampPage(req.page, totalPages);
+      const nextTotal = scrollScope.getTotalPages();
+      const nextPage = clampPage(req.page, nextTotal);
       const pageIndex = nextPage - 1;
 
       clearEvidenceAnnotation();
@@ -297,27 +367,28 @@ export default function PdfViewer({
               alignY: 25,
             }
           : {}),
-        behavior: 'smooth',
+        behavior: getScrollBehavior(),
       });
 
       if (highlightRect && annotationCap) {
         const evidenceId = `sasoo-evidence-${req.requestId}`;
+        const highlightStyle = getEvidenceHighlightStyle(resolvedThemeRef.current);
         annotationCap.forDocument(docId).createAnnotation(pageIndex, {
           id: evidenceId,
           type: PdfAnnotationSubtype.SQUARE,
           pageIndex,
           rect: highlightRect,
-          color: '#FACC15',
-          opacity: 0.28,
-          strokeColor: '#EAB308',
-          strokeWidth: 1.5,
+          color: highlightStyle.color,
+          opacity: highlightStyle.opacity,
+          strokeColor: highlightStyle.strokeColor,
+          strokeWidth: highlightStyle.strokeWidth,
           strokeStyle: PdfAnnotationBorderStyle.SOLID,
           flags: ['locked', 'readOnly'],
         });
         evidenceAnnoRef.current = { docId, pageIndex, id: evidenceId };
       }
     },
-    [clearEvidenceAnnotation],
+    [clearEvidenceAnnotation, getScrollBehavior],
   );
 
   const applySearch = useCallback((req: PdfSearchRequest) => {
@@ -382,10 +453,11 @@ export default function PdfViewer({
       containerRef.current = container;
       container.setTheme({
         ...SASOO_EMBEDPDF_THEME,
-        preference: resolvedTheme,
+        preference: resolvedThemeRef.current,
       });
+      setDimmingScope(syncShadowDimming(container, resolvedThemeRef.current === 'dark' && darkDimmingEnabled));
     },
-    [resolvedTheme],
+    [darkDimmingEnabled],
   );
 
   const handleReady = useCallback(
@@ -399,17 +471,22 @@ export default function PdfViewer({
       const docManager = registry.getPlugin<DocumentManagerPlugin>('document-manager')?.provides();
       const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
       const selectionCap = registry.getPlugin<SelectionPlugin>('selection')?.provides();
+      const zoomCap = registry.getPlugin<ZoomPlugin>('zoom')?.provides();
 
-      setActiveDocument(docManager?.getActiveDocumentId() ?? null);
+      const initialDocId = docManager?.getActiveDocumentId() ?? null;
+      setActiveDocument(initialDocId);
+      disableBuiltInPageControls(registry, initialDocId);
 
       if (docManager) {
         unsubscribersRef.current.push(
           docManager.onDocumentOpened((docState) => {
             setActiveDocument(docState.id);
+            disableBuiltInPageControls(registry, docState.id);
             setLoadError(null);
           }),
           docManager.onActiveDocumentChanged((evt) => {
             setActiveDocument(evt.currentDocumentId);
+            disableBuiltInPageControls(registry, evt.currentDocumentId);
           }),
           docManager.onDocumentError((err) => {
             setLoadError(err.message || 'PDF 문서를 불러오지 못했어요.');
@@ -423,8 +500,25 @@ export default function PdfViewer({
             const activeDocument = docManager?.getActiveDocumentId();
             if (activeDocument && activeDocument !== evt.documentId) return;
             setActiveDocument(evt.documentId);
+            disableBuiltInPageControls(registry, evt.documentId);
             layoutReadyRef.current = true;
             setViewerReady(true);
+
+            const scrollScope = scrollCap.forDocument(evt.documentId);
+            const pages = scrollScope.getTotalPages();
+            const activePage =
+              typeof scrollScope.getCurrentPage === 'function'
+                ? clampPage(scrollScope.getCurrentPage(), pages)
+                : 1;
+            setTotalPages(pages);
+            setCurrentPage(activePage);
+            setPageInput(String(activePage));
+
+            const zoomScope = zoomCap?.forDocument(evt.documentId);
+            const zoomState = zoomScope?.getState?.();
+            if (zoomState && Number.isFinite(zoomState.currentZoomLevel)) {
+              setZoomPercent(Math.round(zoomState.currentZoomLevel * 100));
+            }
 
             const pending = pendingRequestRef.current;
             pendingRequestRef.current = null;
@@ -432,10 +526,31 @@ export default function PdfViewer({
             if (pending?.kind === 'search') applySearch(pending.request);
           }),
           scrollCap.onPageChange((evt) => {
+            if (activeDocIdRef.current && evt.documentId && evt.documentId !== activeDocIdRef.current) {
+              return;
+            }
+            if (Number.isFinite(evt.totalPages) && evt.totalPages > 0) {
+              setTotalPages(evt.totalPages);
+            }
+            if (Number.isFinite(evt.pageNumber) && evt.pageNumber > 0) {
+              setCurrentPage(evt.pageNumber);
+              setPageInput(String(evt.pageNumber));
+            }
             onPageChangeRef.current?.(evt.pageNumber);
           }),
           scrollCap.onScroll(() => {
             emitNullSelection();
+          }),
+        );
+      }
+
+      if (zoomCap?.onZoomChange) {
+        unsubscribersRef.current.push(
+          zoomCap.onZoomChange((evt) => {
+            if (activeDocIdRef.current && evt.documentId !== activeDocIdRef.current) return;
+            if (Number.isFinite(evt.newZoom)) {
+              setZoomPercent(Math.round(evt.newZoom * 100));
+            }
           }),
         );
       }
@@ -459,7 +574,14 @@ export default function PdfViewer({
         );
       }
     },
-    [applyNavigation, applySearch, emitCurrentSelection, emitNullSelection, setActiveDocument],
+    [
+      applyNavigation,
+      applySearch,
+      disableBuiltInPageControls,
+      emitCurrentSelection,
+      emitNullSelection,
+      setActiveDocument,
+    ],
   );
 
   useEffect(() => {
@@ -486,6 +608,84 @@ export default function PdfViewer({
     };
   }, [clearEvidenceAnnotation]);
 
+  const navigateToPage = useCallback(
+    (targetPage: number) => {
+      const registry = registryRef.current;
+      const docId = activeDocIdRef.current;
+      if (!registry || !docId || !layoutReadyRef.current) return;
+      const scrollCap = registry.getPlugin<ScrollPlugin>('scroll')?.provides();
+      if (!scrollCap) return;
+      const scope = scrollCap.forDocument(docId);
+      const clamped = clampPage(targetPage, scope.getTotalPages());
+      scope.scrollToPage({ pageNumber: clamped, behavior: getScrollBehavior() });
+      setCurrentPage(clamped);
+      setPageInput(String(clamped));
+    },
+    [getScrollBehavior],
+  );
+
+  const handlePreviousPage = useCallback(() => {
+    if (currentPage <= 1) return;
+    navigateToPage(currentPage - 1);
+  }, [currentPage, navigateToPage]);
+
+  const handleNextPage = useCallback(() => {
+    if (totalPages > 0 && currentPage >= totalPages) return;
+    navigateToPage(currentPage + 1);
+  }, [currentPage, navigateToPage, totalPages]);
+
+  const commitPageInput = useCallback(() => {
+    const parsed = Number.parseInt(pageInput, 10);
+    if (!Number.isFinite(parsed) || totalPages <= 0) {
+      setPageInput(String(currentPage));
+      return;
+    }
+    const clamped = clampPage(parsed, totalPages);
+    setPageInput(String(clamped));
+    if (clamped !== currentPage) {
+      navigateToPage(clamped);
+    }
+  }, [currentPage, navigateToPage, pageInput, totalPages]);
+
+  const handlePageSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      commitPageInput();
+    },
+    [commitPageInput],
+  );
+
+  const handleZoomOut = useCallback(() => {
+    const registry = registryRef.current;
+    const docId = activeDocIdRef.current;
+    if (!registry || !docId || !layoutReadyRef.current) return;
+    registry.getPlugin<ZoomPlugin>('zoom')?.provides()?.forDocument(docId).zoomOut();
+  }, []);
+
+  const handleZoomIn = useCallback(() => {
+    const registry = registryRef.current;
+    const docId = activeDocIdRef.current;
+    if (!registry || !docId || !layoutReadyRef.current) return;
+    registry.getPlugin<ZoomPlugin>('zoom')?.provides()?.forDocument(docId).zoomIn();
+  }, []);
+
+  const handleFitWidth = useCallback(() => {
+    const registry = registryRef.current;
+    const docId = activeDocIdRef.current;
+    if (!registry || !docId || !layoutReadyRef.current) return;
+    registry.getPlugin<ZoomPlugin>('zoom')?.provides()?.forDocument(docId).requestZoom(ZoomMode.FitWidth);
+  }, []);
+
+  const handleToggleDarkDimming = useCallback(() => {
+    setDarkDimmingEnabled((prev) => {
+      const next = !prev;
+      writePdfDarkDimmingPreference(next);
+      return next;
+    });
+  }, []);
+
+  const navDisabled = !viewerReady || totalPages <= 0;
+
   return (
     <div
       ref={rootRef}
@@ -493,16 +693,147 @@ export default function PdfViewer({
       aria-label={title || 'PDF viewer'}
       data-pdf-engine="embedpdf"
       data-pdf-ready={viewerReady ? 'true' : undefined}
+      data-pdf-dimming={isDimmingActive ? 'on' : 'off'}
       tabIndex={-1}
     >
-      <PDFViewer
-        ref={viewerRef}
-        config={config}
-        onInit={handleInit}
-        onReady={handleReady}
-        className="h-full w-full min-h-0 flex-1"
-        style={{ width: '100%', height: '100%' }}
-      />
+      <div
+        className="pdf-viewer-stage"
+        data-pdf-dimming={isDimmingActive ? 'on' : 'off'}
+        data-pdf-dimming-scope={dimmingScope}
+      >
+        <PDFViewer
+          ref={viewerRef}
+          config={config}
+          onInit={handleInit}
+          onReady={handleReady}
+          className="h-full w-full"
+          style={{ width: '100%', height: '100%' }}
+        />
+      </div>
+
+      {!loadError && (
+        <div className="pdf-viewer-capsule-dock" data-pdf-capsule-dock="true">
+          <div
+            className="pdf-viewer-capsule"
+            role="toolbar"
+            aria-label="PDF 페이지 및 배율 도구"
+          >
+            <div className="pdf-capsule-group">
+              <button
+                type="button"
+                className="pdf-capsule-btn"
+                onClick={handlePreviousPage}
+                disabled={navDisabled || currentPage <= 1}
+                aria-label="이전 페이지"
+                title="이전 페이지"
+              >
+                <AppIcon name="chevron-left" tier="sm" />
+              </button>
+
+              <form onSubmit={handlePageSubmit} className="pdf-capsule-page-form">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  value={pageInput}
+                  disabled={navDisabled}
+                  aria-label="현재 페이지"
+                  className="pdf-capsule-page-input"
+                  onChange={(event) => {
+                    setPageInput(event.target.value.replace(/[^0-9]/g, ''));
+                  }}
+                  onBlur={commitPageInput}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setPageInput(String(currentPage));
+                      event.currentTarget.blur();
+                    }
+                  }}
+                />
+                <span className="pdf-capsule-page-total" aria-live="polite">
+                  / {totalPages > 0 ? totalPages : '—'}
+                </span>
+              </form>
+
+              <button
+                type="button"
+                className="pdf-capsule-btn"
+                onClick={handleNextPage}
+                disabled={navDisabled || (totalPages > 0 && currentPage >= totalPages)}
+                aria-label="다음 페이지"
+                title="다음 페이지"
+              >
+                <AppIcon name="chevron-right" tier="sm" />
+              </button>
+            </div>
+
+            <span className="pdf-capsule-divider" aria-hidden="true" />
+
+            <div className="pdf-capsule-group">
+              <button
+                type="button"
+                className="pdf-capsule-btn"
+                onClick={handleZoomOut}
+                disabled={navDisabled}
+                aria-label="축소"
+                title="축소"
+              >
+                <AppIcon name="minimize" tier="sm" />
+              </button>
+
+              <span className="pdf-capsule-zoom-readout" aria-label="현재 배율">
+                {zoomPercent !== null ? `${zoomPercent}%` : '맞춤'}
+              </span>
+
+              <button
+                type="button"
+                className="pdf-capsule-btn"
+                onClick={handleZoomIn}
+                disabled={navDisabled}
+                aria-label="확대"
+                title="확대"
+              >
+                <AppIcon name="plus" tier="sm" />
+              </button>
+
+              <button
+                type="button"
+                className="pdf-capsule-btn"
+                onClick={handleFitWidth}
+                disabled={navDisabled}
+                aria-label="너비 맞춤"
+                title="너비 맞춤"
+              >
+                <AppIcon name="maximize" tier="sm" />
+              </button>
+            </div>
+
+            {resolvedTheme === 'dark' && (
+              <>
+                <span className="pdf-capsule-divider" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-pdf-dimming-toggle="true"
+                  aria-pressed={darkDimmingEnabled}
+                  aria-label="눈부심 완화"
+                  title={
+                    darkDimmingEnabled
+                      ? '눈부심 완화 끄기 (원본 PDF 밝기 복원)'
+                      : '다크 모드에서 PDF 종이 눈부심을 부드럽게 낮춥니다 (기본값: 꺼짐)'
+                  }
+                  onClick={handleToggleDarkDimming}
+                  className={`pdf-capsule-btn pdf-capsule-btn--toggle ${
+                    darkDimmingEnabled ? 'pdf-capsule-btn--active accent-solid-fg' : ''
+                  }`}
+                >
+                  <AppIcon name={darkDimmingEnabled ? 'moon' : 'sun'} tier="sm" />
+                  <span className="pdf-capsule-label">눈부심 완화</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {loadError && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-bg/95 p-6">

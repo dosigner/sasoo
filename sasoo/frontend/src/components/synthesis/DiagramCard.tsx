@@ -1,10 +1,11 @@
 import { useState, lazy, Suspense } from 'react';
-import { AlertCircle, Maximize2, RefreshCw } from 'lucide-react';
+import { AppIcon } from '@/components/icons';
 import type { HtmlCheckResult, VisualizationItem } from '@/lib/api';
 import { S } from '@/lib/strings';
 import { PaperBananaViewer } from '../VisualizationGallery';
 import { HtmlVisualization } from '../HtmlVisualization';
 import { CopyButton } from '@/components/ui';
+import '@/styles/tables-figures-audit.css';
 
 const MermaidRenderer = lazy(() => import('../MermaidRenderer'));
 const T = S.synthesis;
@@ -42,11 +43,11 @@ function Skeleton() {
 function Failure({ message, onRegenerate, regenerating }: { message: string; onRegenerate?: () => void; regenerating?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-6 text-center">
-      <AlertCircle className="h-5 w-5 text-danger" />
+      <AppIcon name="error" className="h-5 w-5 text-danger" />
       <p className="text-xs text-danger">{message}</p>
       {onRegenerate && (
         <button className="btn-ghost text-2xs px-2 py-1" onClick={onRegenerate} disabled={regenerating}>
-          <RefreshCw className={`h-3 w-3 ${regenerating ? 'animate-spin' : ''}`} />
+          <AppIcon name="refresh" className={`h-3.5 w-3.5 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`} />
           {T.diagramRegenerate}
         </button>
       )}
@@ -76,8 +77,8 @@ export function DiagramCard({
   return (
     <article className="group card overflow-hidden p-0">
       <header className="flex items-center gap-2 px-4 pb-2 pt-3">
-        <h4 className="min-w-0 flex-1 truncate text-xs font-medium text-fg-secondary">{item.title}</h4>
-        <div className="flex items-center gap-1 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
+        <h4 className="min-w-0 flex-1 truncate text-xs font-semibold text-fg-secondary">{item.title}</h4>
+        <div className="flex items-center gap-1 opacity-75 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           {(item.mermaid_code || item.html_code || item.description) && (
             <CopyButton
               text={item.mermaid_code || item.html_code || item.description || ''}
@@ -93,12 +94,12 @@ export function DiagramCard({
               aria-label={T.diagramRegenerate}
               title={T.diagramRegenerate}
             >
-              <RefreshCw className={`h-3 w-3 ${regenerating ? 'animate-spin' : ''}`} />
+              <AppIcon name="refresh" className={`h-3.5 w-3.5 ${regenerating ? 'animate-spin motion-reduce:animate-none' : ''}`} />
             </button>
           )}
           {ready && (
             <button className="btn-ghost text-2xs px-2 py-0.5" onClick={onOpen} aria-label={T.expand} title={T.expand}>
-              <Maximize2 className="h-3 w-3" />
+              <AppIcon name="maximize" className="h-3.5 w-3.5" />
             </button>
           )}
         </div>
@@ -142,8 +143,10 @@ export function DiagramCard({
           }}
         >
           {isConcept ? (
-            <div className="px-4 pb-1">
-              <PaperBananaViewer item={item} />
+            <div className="px-4 pb-2">
+              <div className="sasoo-figure-matte overflow-hidden p-2">
+                <PaperBananaViewer item={item} />
+              </div>
             </div>
           ) : (
             <div className="px-4 pb-2">

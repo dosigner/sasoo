@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HtmlCheckResult, VisualizationItem } from '@/lib/api';
 import { S } from '@/lib/strings';
+import { AppIcon } from '@/components/icons';
+import '@/styles/tables-figures-audit.css';
 
 // Allow local calculations without granting access to the app or network.
 // Exports reuse it on the parent page: frame-src there blocks navigating the frame away.
@@ -52,7 +54,7 @@ document.currentScript.remove()})()</script>`;
 }
 
 export function htmlVisualizationDocument(code: string, nonce: string): string {
-  return `<!doctype html><html lang="ko"><head><meta http-equiv="Content-Security-Policy" content="${HTML_VISUALIZATION_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;padding:16px;font-family:Arial,sans-serif;color:#172033;background:#fff}*{box-sizing:border-box;min-width:0}svg{max-width:100%}input,select,button{font:inherit}</style>${checkScript(nonce)}</head><body>${code}</body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta http-equiv="Content-Security-Policy" content="${HTML_VISUALIZATION_CSP}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;padding:16px;font-family:-apple-system,BlinkMacSystemFont,"Pretendard Variable",Pretendard,sans-serif;color:#18181b;background:#f9f9fb}*{box-sizing:border-box;min-width:0}svg{max-width:100%}input,select,button{font:inherit}</style>${checkScript(nonce)}</head><body>${code}</body></html>`;
 }
 
 /** The check result in a message, or null unless it comes from this frame with this nonce. */
@@ -88,6 +90,7 @@ export function HtmlVisualization({
   const onCheckRef = useRef(onCheck);
   onCheckRef.current = onCheck;
   const [attempt, setAttempt] = useState(0);
+  const [dimGlare, setDimGlare] = useState(true);
   const code = item.html_code ?? '';
   // A new nonce per document and per retry: late messages from an old frame are ignored.
   const nonce = useMemo(() => `${crypto.randomUUID()}:${attempt}:${code.length}`, [code, attempt]);
@@ -137,15 +140,29 @@ export function HtmlVisualization({
           {S.htmlCheck.rerun}
         </button>
       ) : (
-        <iframe
-          key={nonce}
-          ref={frameRef}
-          title={item.title}
-          sandbox="allow-scripts"
-          referrerPolicy="no-referrer"
-          srcDoc={htmlVisualizationDocument(code, nonce)}
-          className="h-[520px] w-full rounded-lg border border-border bg-white"
-        />
+        <div className="sasoo-html-viz-frame space-y-1.5" data-dim-glare={dimGlare ? 'true' : undefined}>
+          <div className="flex items-center justify-end px-1">
+            <button
+              type="button"
+              onClick={() => setDimGlare((v) => !v)}
+              aria-pressed={dimGlare}
+              className="btn-ghost gap-1 px-2 py-0.5 text-2xs text-fg-muted hover:text-fg"
+              title="다크 모드 밝은 캔버스 눈부심 완화"
+            >
+              <AppIcon name="moon" className="h-3 w-3" />
+              눈부심 완화
+            </button>
+          </div>
+          <iframe
+            key={nonce}
+            ref={frameRef}
+            title={item.title}
+            sandbox="allow-scripts"
+            referrerPolicy="no-referrer"
+            srcDoc={htmlVisualizationDocument(code, nonce)}
+            className="h-[520px] w-full rounded-control border border-border/70 bg-surface"
+          />
+        </div>
       )}
     </div>
   );

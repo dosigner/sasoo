@@ -17,10 +17,10 @@ export default function AnalysisRuntimeDetails({ status, results }: {
   const previous = Object.entries(results?.previous_results ?? {}).filter(([, value]) => value !== null);
   return (
     <div className="mt-2 space-y-2 text-xs">
-      <p className="text-fg-secondary" role="status" aria-label="분석 사용량">
-        비용: {unknown ? 'Unknown' : `$${status.total_cost_usd!.toFixed(4)}`}
-        {' / '}입력 토큰: {unknown ? 'Unknown' : status.total_tokens_in}
-        {' / '}출력 토큰: {unknown ? 'Unknown' : status.total_tokens_out}
+      <p className="text-fg-secondary tabular-nums" role="status" aria-label="분석 사용량">
+        비용: {unknown ? '미확인' : `$${status.total_cost_usd!.toFixed(4)}`}
+        {' / '}입력 토큰: {unknown ? '미확인' : status.total_tokens_in}
+        {' / '}출력 토큰: {unknown ? '미확인' : status.total_tokens_out}
       </p>
       {unknown && <p className="text-fg-muted">사용량을 확인하지 못해요. 비용이 0이라는 뜻은 아니에요.</p>}
       {previous.length > 0 && (
@@ -35,7 +35,7 @@ export default function AnalysisRuntimeDetails({ status, results }: {
                 .map((key) => value?.[key]).filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
               return <li key={phase}>
                 <div className="flex items-center justify-between gap-2">
-                  <p className="font-medium text-fg">{LABELS[phase as StageCompletion['stage']] ?? phase}: Previous</p>
+                  <p className="font-medium text-fg">{LABELS[phase as StageCompletion['stage']] ?? phase}: 이전 결과</p>
                   {excerpt && <CopyButton text={excerpt} label="이전 결과 발췌 복사" size="xs" />}
                 </div>
                 {excerpt ? <Markdown>{excerpt}</Markdown> : <p className="text-fg-muted">이전 결과가 저장돼 있어요. 이 화면에서는 본문 발췌를 제공하지 않아요.</p>}

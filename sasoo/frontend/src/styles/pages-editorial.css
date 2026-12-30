@@ -1,0 +1,323 @@
+/* Editorial layout, alignment rhythm, and table visualization rules for
+ * Home, Library, CostDashboard, and PageScaffold (Axes 07:B, 08:B, 16:B).
+ * Scoped to page/component classes only — does not mutate global :root/.dark palette tokens.
+ */
+
+/* ── PageScaffold role breathing (LAY-14) ── */
+.page-scaffold-archive {
+  --editorial-section-gap: 1.5rem;
+}
+
+.page-scaffold-control {
+  --editorial-section-gap: 1.5rem;
+}
+
+.page-scaffold-default {
+  --editorial-section-gap: 1.25rem;
+}
+
+/* ── Normalized page measure caps (LAY-06, LAY-07) ── */
+.editorial-home-container {
+  margin-inline: auto;
+  min-height: 100%;
+  width: 100%;
+  max-width: 68rem; /* 1088px — avoids stretched 1440px emptiness */
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+.editorial-library-container {
+  margin-inline: auto;
+  min-height: 100%;
+  width: 100%;
+  max-width: 82rem; /* 1312px — balanced archive measure */
+  padding: 1.5rem 1.25rem 3rem;
+}
+
+@media (min-width: 768px) {
+  .editorial-home-container {
+    padding: 1.75rem 1.75rem 3.5rem;
+  }
+
+  .editorial-library-container {
+    padding: 1.75rem 1.75rem 3.5rem;
+  }
+}
+
+@media (min-width: 1280px) {
+  .editorial-home-container {
+    padding: 2rem 2rem 4rem;
+  }
+
+  .editorial-library-container {
+    padding: 1.75rem 2rem 4rem;
+  }
+}
+
+/* ── Single-layer editorial surface (no box-in-box nesting: LAY-01, LAY-07, T-06) ── */
+.editorial-surface {
+  border-radius: var(--radius-surface);
+  border: 1px solid rgb(var(--border) / 0.65);
+  background: rgb(var(--surface));
+}
+
+/* ── Home upload dropzone — single-layer dropzone without outer card border (LAY-01, AL-10) ── */
+.editorial-upload-shell {
+  border-radius: var(--radius-surface);
+  background: transparent;
+}
+
+.editorial-upload-shell[data-selected='true'] {
+  border: 1px solid rgb(var(--border) / 0.65);
+  background: rgb(var(--surface));
+  padding: 1.25rem;
+}
+
+.editorial-upload-shell .upload-dropzone {
+  background: rgb(var(--surface));
+  border-radius: var(--radius-surface);
+}
+
+.editorial-upload-shell .upload-dropzone--first {
+  padding: 1.25rem 1.5rem;
+}
+
+.editorial-upload-shell .upload-dropzone--returning {
+  padding: 0.875rem 1.25rem;
+}
+
+.editorial-upload-shell .upload-dropzone:hover,
+.editorial-upload-shell .upload-dropzone.is-over {
+  background: rgb(var(--accent) / 0.045);
+}
+
+.editorial-upload-shell .upload-dropzone-icon {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: rgb(var(--accent) / 0.1);
+  color: rgb(var(--accent));
+}
+
+.editorial-upload-shell .upload-dropzone--first .upload-dropzone-icon {
+  width: 2.5rem; /* 40px */
+  height: 2.5rem;
+}
+
+.editorial-upload-shell .upload-dropzone--returning .upload-dropzone-icon {
+  width: 2.25rem; /* 36px */
+  height: 2.25rem;
+}
+
+.editorial-upload-shell .upload-dropzone-cta {
+  height: 2.25rem; /* 36px — unified default button height (AL-10) */
+  padding: 0 0.875rem;
+  font-size: 0.8125rem; /* text-sm (13px) */
+  font-weight: 500;
+  line-height: 1;
+}
+
+/* ── Home editorial paper row — hairline-divided inside parent surface (LAY-01, AL-12) ── */
+.editorial-paper-row {
+  width: 100%;
+  cursor: pointer;
+  background: transparent;
+  padding: 0.875rem 1.25rem;
+  text-align: left;
+  transition: background-color var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.editorial-paper-row:hover {
+  background: rgb(var(--surface-hover) / 0.55);
+}
+
+.editorial-paper-row:focus-within {
+  outline: none;
+  box-shadow: inset 0 0 0 2px rgb(var(--accent));
+}
+
+/* ── Library editorial header — open canvas header with single bottom hairline (LAY-07, AL-06) ── */
+.editorial-library-header {
+  border-bottom: 1px solid rgb(var(--border) / 0.65);
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.editorial-library-header .library-controlbar {
+  padding-top: 0;
+}
+
+.editorial-library-header .library-active-filters {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+}
+
+/* Filter drawer integrated quietly without double-card heaviness (LAY-14) */
+.editorial-filter-drawer {
+  border-radius: var(--radius-surface);
+  border: 1px solid rgb(var(--border) / 0.6);
+  background: rgb(var(--surface));
+  padding: 1rem 1.25rem;
+}
+
+/* ── Shared horizontal scroll-fade & sticky-header table container (16:B, T-04, T-10) ── */
+.editorial-table-scroll {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-surface);
+  border: 1px solid rgb(var(--border) / 0.65);
+  background: rgb(var(--surface));
+}
+
+.editorial-table-scroll--embedded {
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid rgb(var(--border) / 0.5);
+  background: rgb(var(--surface));
+}
+
+.editorial-table-scroll-inner {
+  overflow-x: auto;
+  overflow-y: auto;
+  width: 100%;
+  background: rgb(var(--surface));
+}
+
+.editorial-table-scroll--capped .editorial-table-scroll-inner {
+  max-height: 20rem;
+}
+
+.editorial-table-scroll::before,
+.editorial-table-scroll::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5rem;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.editorial-table-scroll::before {
+  left: 0;
+  background: linear-gradient(to right, rgb(var(--surface)), rgb(var(--surface) / 0));
+}
+
+.editorial-table-scroll::after {
+  right: 0;
+  background: linear-gradient(to left, rgb(var(--surface)), rgb(var(--surface) / 0));
+}
+
+.editorial-table-scroll[data-scroll-left='true']::before {
+  opacity: 1;
+}
+
+.editorial-table-scroll[data-scroll-right='true']::after {
+  opacity: 1;
+}
+
+/* ── Library table polish (16:B, AL-14, T-10) ── */
+.editorial-library-table {
+  display: table;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.editorial-library-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgb(var(--surface));
+  border-bottom: 1px solid rgb(var(--border) / 0.75);
+  padding: 0.75rem 1rem;
+  font-size: 0.75rem; /* text-xs (12px) */
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0.01em; /* calm Korean header tracking */
+  color: rgb(var(--fg-muted));
+}
+
+.editorial-library-table tbody td {
+  padding: 0.75rem 1rem; /* 12px vertical rhythm (AL-13) */
+  border-bottom: 1px solid rgb(var(--border) / 0.45);
+}
+
+.editorial-library-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.editorial-library-table .library-row-action {
+  height: 2.25rem; /* 36px comfortable hit area (T-10) */
+  width: 2.25rem;
+}
+
+/* ── CostDashboard research table polish (16:B, T-05, T-06, T-08) ── */
+.editorial-cost-table {
+  display: table;
+  width: 100%;
+  min-width: 30rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.75rem;
+}
+
+.editorial-cost-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgb(var(--surface));
+  border-bottom: 1px solid rgb(var(--border) / 0.7);
+  padding: 0.625rem 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgb(var(--fg-muted));
+  white-space: nowrap;
+}
+
+.editorial-cost-table tbody td {
+  border-bottom: 1px solid rgb(var(--border) / 0.45);
+  padding: 0.625rem 0.75rem;
+  vertical-align: middle;
+}
+
+.editorial-cost-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.editorial-cost-table tbody tr {
+  transition: background-color var(--motion-fast, 150ms) var(--ease-standard, ease);
+}
+
+.editorial-cost-table tbody tr:hover {
+  background: rgb(var(--surface-hover) / 0.35);
+}
+
+.editorial-cost-table tfoot td {
+  border-top: 1px solid rgb(var(--border) / 0.75);
+  background: rgb(var(--bg) / 0.45);
+  padding: 0.625rem 0.75rem;
+  vertical-align: middle;
+}
+
+/* ── Reduced motion & reduced transparency compliance ── */
+@media (prefers-reduced-motion: reduce) {
+  .editorial-paper-row,
+  .editorial-table-scroll::before,
+  .editorial-table-scroll::after,
+  .editorial-cost-table tbody tr {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .editorial-table-scroll::before {
+    width: 2px;
+    background: rgb(var(--border));
+  }
+
+  .editorial-table-scroll::after {
+    width: 2px;
+    background: rgb(var(--border));
+  }
+}

@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UploadResponse } from '@/lib/api';
+import { S } from '@/lib/strings';
 import UploadPanel from './UploadPanel';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -183,7 +184,7 @@ describe('UploadPanel unified PDF dropzone', () => {
     // Select again -> fail upload -> retry succeeds
     selectFilesOnInput(input, [pdf]);
     apiMocks.uploadPaper.mockRejectedValueOnce(new Error('네트워크 오류'));
-    const uploadBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('아카이브에 추가'))!;
+    const uploadBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(S.upload.uploadBtn))!;
     await act(async () => uploadBtn.click());
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('네트워크 오류');
 
@@ -208,14 +209,14 @@ describe('UploadPanel unified PDF dropzone', () => {
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
     selectFilesOnInput(input, [new File(['%PDF'], 'parsing-test.pdf', { type: 'application/pdf' })]);
 
-    const uploadBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('아카이브에 추가'))!;
+    const uploadBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(S.upload.uploadBtn))!;
     act(() => uploadBtn.click());
 
     // Reach 100% upload -> transitions to parsing
     act(() => progressCb?.(100));
     const section = host.querySelector('section')!;
     expect(section.getAttribute('data-upload-stage')).toBe('parsing');
-    expect(host.textContent).toContain('논문 구조와 분야를 읽고 있어요...');
+    expect(host.textContent).toContain(S.upload.parsing);
     expect(host.textContent).not.toContain('분석 완료');
     expect(host.textContent).not.toContain('워크벤치 열기');
 
@@ -248,7 +249,7 @@ describe('UploadPanel unified PDF dropzone', () => {
     const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
     selectFilesOnInput(input, [new File(['%PDF'], 'long-parse.pdf', { type: 'application/pdf' })]);
 
-    const uploadBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes('아카이브에 추가'))!;
+    const uploadBtn = [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(S.upload.uploadBtn))!;
     act(() => uploadBtn.click());
 
     // Uploading with numeric progressbar (even >3s) must never trigger parsing beam
@@ -300,7 +301,7 @@ describe('UploadPanel unified PDF dropzone', () => {
     const reducedInput = reducedHost.querySelector<HTMLInputElement>('input[type="file"]')!;
     selectFilesOnInput(reducedInput, [new File(['%PDF'], 'reduced.pdf', { type: 'application/pdf' })]);
     const reducedUploadBtn = [...reducedHost.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('아카이브에 추가')
+      b.textContent?.includes(S.upload.uploadBtn)
     )!;
     act(() => reducedUploadBtn.click());
     act(() => progressCb?.(100));

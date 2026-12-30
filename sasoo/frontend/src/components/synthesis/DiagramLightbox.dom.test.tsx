@@ -111,7 +111,18 @@ describe('DiagramLightbox 키보드와 포커스(스펙 §4)', () => {
   it('Electron에서는 확대창을 타이틀바 아래에 배치한다', () => {
     vi.stubGlobal('electronAPI', {});
     mount(0);
-    expect(document.querySelector('[role="dialog"]')!.parentElement!.className).toContain('top-8');
+    const portalRoot = document.querySelector('[role="dialog"]')!.parentElement!;
+    expect(portalRoot.className).toContain('top-8');
+    expect(portalRoot.style.top).toBe('var(--titlebar-height, 2rem)');
+  });
+
+  it('입력 요소에 포커스가 있을 때는 방향키로 다이어그램을 넘기지 않는다', () => {
+    const { onIndexChange } = mount(0);
+    const input = document.createElement('textarea');
+    document.body.appendChild(input);
+    input.focus();
+    keydown(input, 'ArrowRight');
+    expect(onIndexChange).not.toHaveBeenCalled();
   });
 
   it('긴 다이어그램을 화면에 맞추고 사용자가 확대하면 자동 맞춤을 멈춘다', () => {
