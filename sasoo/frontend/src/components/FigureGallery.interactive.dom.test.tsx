@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import FigureGallery, { citationAnchor, isRawEmbeddedImage } from './FigureGallery';
-import { resolveResultFigures } from './synthesis/FigureStrip';
+import { FigureStrip, resolveResultFigures } from './synthesis/FigureStrip';
 import type { Figure } from '@/lib/api';
 
 const api = vi.hoisted(() => ({
@@ -166,4 +166,29 @@ it('renders neutral matte frame with object-contain and glare-dimming toggle', a
   const glareBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('눈부심 완화'))!;
   await act(async () => glareBtn.click());
   expect(container.querySelector('.sasoo-figure-matte')?.getAttribute('data-dim-glare')).toBe('true');
+});
+
+it('normalizes zero-padded FigureStrip references like Fig. 01 to canonical figure-1 anchor', async () => {
+  const officialFig: Figure = { ...figure, id: 21, figure_num: 'Fig. 1', caption: 'Main plot', page_number: 4 };
+  const resolved = resolveResultFigures(
+    [{ figure_num: 'Fig. 01', interpretation: 'Zero-padded' }],
+    [officialFig],
+  );
+  expect(resolved).toHaveLength(1);
+  expect(resolved[0].num).toBe('1');
+
+  const onOpenFigure = vi.fn();
+  await act(async () => root.render(
+    <FigureStrip
+      refs={[{ figure_num: 'Fig. 01', interpretation: 'Zero-padded' }]}
+      figures={[officialFig]}
+      onOpenFigure={onOpenFigure}
+    />,
+  ));
+
+  const stripBtn = container.querySelector('button')!;
+  expect(stripBtn).not.toBeNull();
+  await act(async () => stripBtn.click());
+  expect(onOpenFigure).toHaveBeenCalledWith('figure-1');
+  expect(onOpenFigure).not.toHaveBeenCalledWith('figure-01');
 });

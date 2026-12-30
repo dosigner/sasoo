@@ -1,13 +1,14 @@
 import type { Figure, SynthesisFigureRef } from '@/lib/api';
 import { getLibraryAssetUrl } from '@/lib/api';
-import { officialFigureNumber } from '@/lib/citations';
+import { figureCitationAnchor, officialFigureNumber } from '@/lib/citations';
 import { S } from '@/lib/strings';
 import '@/styles/tables-figures-audit.css';
 
 const T = S.synthesis;
 
 function refFigureNumber(raw: string | null | undefined): string | null {
-  return raw?.match(/\d+/)?.[0] ?? null;
+  const digits = raw?.match(/\d+/)?.[0];
+  return digits ? String(parseInt(digits, 10)) : null;
 }
 
 export function resolveResultFigures(refs: SynthesisFigureRef[], figures: Figure[]) {
@@ -38,7 +39,7 @@ export function FigureStrip({
         <button
           key={num}
           type="button"
-          onClick={() => onOpenFigure(`figure-${num}`)}
+          onClick={() => onOpenFigure(figureCitationAnchor(fig.figure_num) ?? `figure-${num}`)}
           className="group flex w-max shrink-0 flex-col items-start gap-1 text-left"
           title={T.openInFigures}
         >
