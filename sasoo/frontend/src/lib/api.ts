@@ -249,9 +249,11 @@ export interface Table {
   bbox?: [number, number, number, number] | null;
   csv_path?: string | null;
   html_path?: string | null;
+  /** The table as printed. Only the Rust importer provides it. */
+  image_path?: string | null;
   markdown_text?: string | null;
   confidence?: number | null;
-  parse_method?: 'odl' | 'pdfplumber' | 'hybrid' | 'vlm_repaired' | null;
+  parse_method?: 'odl' | 'pdfplumber' | 'hybrid' | 'vlm_repaired' | 'xberg-native' | null;
   classifier_model?: string | null;
   resolver_version?: string | null;
   extraction_status?: string | null;

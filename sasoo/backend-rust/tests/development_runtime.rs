@@ -816,3 +816,57 @@ async fn native_figures_expose_null_resolver_version_without_the_storage_hash() 
     assert_eq!(figure.get("resolver_version"), Some(&Value::Null));
     stop(&http, &base, server).await;
 }
+
+#[tokio::test]
+async fn native_tables_serve_their_image_text_and_csv() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    fs::write(
+        path.join(".sasoo-rust-isolated-fixture"),
+        "synthetic-only\n",
+    )
+    .unwrap();
+    fs::write(path.join(".sasoo-rust-development"), "isolated-replay-v1\n").unwrap();
+    let http = reqwest::Client::new();
+    let (server, base) = start(&path, &http).await;
+    let mut body = b"--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"table.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".to_vec();
+    body.extend_from_slice(include_bytes!("fixtures/native-table.pdf"));
+    body.extend_from_slice(b"\r\n--fixture--\r\n");
+    let (status, paper) = request(
+        http.post(format!("{base}/api/papers/upload"))
+            .header("content-type", "multipart/form-data; boundary=fixture")
+            .header("x-sasoo-pdf-operation-id", uuid::Uuid::new_v4().to_string())
+            .body(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{paper}");
+    let tables = format!("{base}/api/analysis/{}/tables", paper["id"]);
+    let (status, before) = request(http.get(&tables)).await;
+    assert_eq!(status, StatusCode::OK, "{before}");
+    assert_eq!(before["total"], 1);
+    let table = &before["tables"][0];
+    assert_eq!(table["table_num"], "Table II");
+    assert_eq!(table["extraction_status"], "partial");
+    assert_eq!(table["review_required"], false);
+    assert_eq!(
+        table["markdown_text"],
+        "| Model | Score \\[%\\] | Open |\n| --- | --- | --- |\n| Base | 71.3 |  |\n| Large | 86.4 | \u{2713} |"
+    );
+    for (field, kind, start) in [
+        ("image_path", "image/png", b"\x89PNG".as_slice()),
+        ("csv_path", "text/csv", b"\xef\xbb\xbf\"Model\"".as_slice()),
+    ] {
+        let url = format!("{base}{}", table[field].as_str().unwrap());
+        let response = http
+            .get(url)
+            .bearer_auth("fixture-api")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{field}");
+        let content_type = response.headers()["content-type"].to_str().unwrap();
+        assert!(content_type.starts_with(kind), "{content_type}");
+        assert!(response.bytes().await.unwrap().starts_with(start));
+    }
+    stop(&http, &base, server).await;
+}

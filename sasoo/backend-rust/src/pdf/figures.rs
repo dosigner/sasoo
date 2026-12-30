@@ -2,7 +2,6 @@
 //!
 //! Captions decide how many figures a paper has. Embedded images do not: a chart is often pure
 //! vector paths, and one figure is often dozens of image tiles.
-use super::enrichment::Image;
 use hayro::{
     RenderCache, RenderSettings,
     hayro_interpret::{InterpreterSettings, util::TransformExt},
@@ -21,10 +20,13 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-use xberg_native_pdf::PdfDocument;
+use xberg_native_pdf::{
+    PdfDocument,
+    layout::{TextChar, Word},
+};
 
 /// left, bottom, right, top in unrotated PDF user space (points, y up).
-type Bounds = [f64; 4];
+pub(super) type Bounds = [f64; 4];
 
 const DPI: f64 = 200.;
 const MAX_PIXELS: f64 = 8_000_000.;
@@ -32,6 +34,7 @@ const MAX_FIGURES: usize = 200;
 const MAX_IMAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 const MAX_CAPTION_CHARS: usize = 1000;
+const MAX_RULES: usize = 1000;
 // The import worker is killed at 90 s. Keep the text import when the figures would exceed that.
 const LAST_RENDER_START: Duration = Duration::from_secs(60);
 
@@ -76,16 +79,17 @@ pub(super) fn layout(pdf: &PdfDocument, index: usize, page: Bounds) -> Layout {
             .map(|p| bounds(p.bbox)),
     );
     shapes.retain(|b| b.iter().all(|v| v.is_finite()));
+    let drawn = Drawn::new(pdf.extract_chars(index).unwrap_or_default());
     let lines = pdf
         .extract_text_lines(index)
         .unwrap_or_default()
         .into_iter()
         .map(|line| Line {
             bounds: bounds(line.bbox),
-            words: line
-                .words
+            words: drawn
+                .texts(&line.words)
                 .into_iter()
-                .map(|w| (w.text, bounds(w.bbox)))
+                .zip(line.words.iter().map(|w| bounds(w.bbox)))
                 .collect(),
             text: line.text,
         })
@@ -98,6 +102,88 @@ pub(super) fn layout(pdf: &PdfDocument, index: usize, page: Bounds) -> Layout {
     }
 }
 
+/// Characters where the page draws them, by character and horizontal position. The words of a text
+/// line cannot show a superscript, because the library puts a whole line on one baseline.
+struct Drawn(HashMap<(char, i32), Vec<TextChar>>);
+
+impl Drawn {
+    fn new(chars: Vec<TextChar>) -> Self {
+        let mut map: HashMap<_, Vec<_>> = HashMap::new();
+        for c in chars {
+            map.entry((c.char, center(&c))).or_default().push(c);
+        }
+        Self(map)
+    }
+
+    /// `c` is smaller than `base` and its true baseline is higher.
+    fn is_raised(&self, c: &TextChar, base: &TextChar) -> bool {
+        let near = || {
+            (-1..=1)
+                .filter_map(|dx| self.0.get(&(c.char, center(c) + dx)))
+                .flatten()
+        };
+        let small_and_high = |d: &TextChar| {
+            d.font_size < 0.85 * base.font_size
+                && (0.15..0.8).contains(&((d.origin_y - base.origin_y) / base.font_size))
+        };
+        near()
+            .find(|d| d.font_size == c.font_size && (d.origin_y - c.origin_y).abs() < 0.1)
+            .map_or_else(|| near().any(small_and_high), small_and_high)
+    }
+
+    /// The text of each word, with raised numbers as superscripts: "10¹⁹", not "1019".
+    fn texts(&self, words: &[Word]) -> Vec<String> {
+        let mut base: Option<&TextChar> = None;
+        let mut end = 0.;
+        let mut chars = Vec::new();
+        for (i, word) in words.iter().enumerate() {
+            for c in &word.chars {
+                let up = base.is_some_and(|b| {
+                    (c.bbox.x - end).abs() < 0.5 * b.font_size && self.is_raised(c, b)
+                });
+                if !up {
+                    base = Some(c);
+                }
+                end = c.bbox.x + c.bbox.width;
+                chars.push((up, i, c.char));
+            }
+        }
+        let mut out: Vec<String> = words.iter().map(|w| w.text.clone()).collect();
+        let mut changed = vec![false; words.len()];
+        for &(_, i, _) in chars.iter().filter(|c| c.0) {
+            changed[i] = true;
+            out[i].clear();
+        }
+        // One superscript can have several words, such as "-2", "/" and "3".
+        for run in chars.chunk_by(|a, b| a.0 == b.0) {
+            let number = run[0].0 && run.iter().any(|c| superscript(c.2).is_some());
+            let small = number && run.iter().all(|c| superscript(c.2).is_some());
+            if number && !small {
+                out[run[0].1].push('^');
+            }
+            for &(_, i, c) in run {
+                if changed[i] {
+                    out[i].push(superscript(c).filter(|_| small).unwrap_or(c));
+                }
+            }
+        }
+        out
+    }
+}
+
+fn center(c: &TextChar) -> i32 {
+    (c.bbox.x + c.bbox.width / 2.).round() as i32
+}
+
+fn superscript(c: char) -> Option<char> {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    match c {
+        '+' => Some('⁺'),
+        '-' | '\u{2212}' => Some('⁻'),
+        _ => c.to_digit(10).map(|d| DIGITS[d as usize]),
+    }
+}
+
 macro_rules! regex {
     ($name:ident, $pattern:expr) => {
         static $name: LazyLock<Regex> = LazyLock::new(|| Regex::new($pattern).unwrap());
@@ -107,19 +193,23 @@ regex!(
     FIGURE,
     r"^\s*(?:Figure|FIGURE|Fig\.?|FIG\.?|그림)\s*(\d{1,3})(.*)"
 );
-regex!(TABLE, r"^\s*(?:Table|TABLE)\s*(?:[IVX]{1,5}|\d{1,2})\b(.*)");
+regex!(
+    TABLE,
+    r"^\s*(?:T ?able|T ?ABLE)\s*([IVX]{1,5}|\d{1,2})\b(.*)"
+);
 regex!(LABEL_START, r"(?i)^(?:fig|table)");
 regex!(LABEL_WORD, r"(?i)^(?:fig(?:ure)?\.?|table)$");
 regex!(LABEL_NUMBER, r"^(?:\d+|[IVX]+)[.:]?$");
+regex!(LABEL_COLON, r"^(?:\d+|[IVX]+):$");
 regex!(
     LABEL_ALONE,
-    r"(?i)^\s*(?:fig(?:ure)?\.?|table)\s*(?:[IVX]+|\d+)\s*[.:|]?$"
+    r"(?i)^\s*(?:fig(?:ure)?\.?|t ?able)\s*(?:[IVX]+|\d+)\s*[.:|]?$"
 );
 regex!(PANEL, r"^\s*\([0-9a-zA-Z]{1,3}\)");
 regex!(SEPARATOR, r"^\s*[.:|]");
 regex!(HEADING, r"^\s*(?:\d+(?:\.\d+)*\.?|[IVX]+\.)\s+[A-Z][a-z]");
 
-fn union(a: Bounds, b: Bounds) -> Bounds {
+pub(super) fn union(a: Bounds, b: Bounds) -> Bounds {
     [
         a[0].min(b[0]),
         a[1].min(b[1]),
@@ -127,16 +217,16 @@ fn union(a: Bounds, b: Bounds) -> Bounds {
         a[3].max(b[3]),
     ]
 }
-fn union_all(items: impl IntoIterator<Item = Bounds>) -> Option<Bounds> {
+pub(super) fn union_all(items: impl IntoIterator<Item = Bounds>) -> Option<Bounds> {
     items.into_iter().reduce(union)
 }
-fn width(b: &Bounds) -> f64 {
+pub(super) fn width(b: &Bounds) -> f64 {
     b[2] - b[0]
 }
-fn height(b: &Bounds) -> f64 {
+pub(super) fn height(b: &Bounds) -> f64 {
     b[3] - b[1]
 }
-fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
+pub(super) fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
     (a1.min(b1) - a0.max(b0)).max(0.)
 }
 fn contains(outer: &Bounds, inner: &Bounds) -> bool {
@@ -204,11 +294,11 @@ fn segments(page: &Layout) -> Vec<Segment> {
                 let gap = words[i].1[0] - words[i - 1].1[2];
                 gap > (0.95 * height(&line.bounds)).max(7.)
                     || gap > 3. && column(words[i].1[0]) && LABEL_START.is_match(&words[i].0)
-                    || gap >= 6.
-                        && LABEL_WORD.is_match(&words[i].0)
-                        && words
-                            .get(i + 1)
-                            .is_some_and(|next| LABEL_NUMBER.is_match(&next.0))
+                    || LABEL_WORD.is_match(&words[i].0)
+                        && words.get(i + 1).is_some_and(|next| {
+                            gap >= 6. && LABEL_NUMBER.is_match(&next.0)
+                                || gap > 4. && LABEL_COLON.is_match(&next.0)
+                        })
             };
             if split {
                 let run = &words[from..i];
@@ -232,22 +322,67 @@ fn segments(page: &Layout) -> Vec<Segment> {
     out
 }
 
-struct Caption {
-    /// None for a table caption, which only limits figure regions.
+pub(super) struct Caption {
+    /// None for a table caption.
     number: Option<u32>,
+    /// The printed number of a table: "3" or "IV".
+    pub table: Option<String>,
     first: Bounds,
-    bounds: Bounds,
-    lines: Vec<Bounds>,
-    text: String,
-    separated: bool,
+    pub bounds: Bounds,
+    pub lines: Vec<Bounds>,
+    pub text: String,
+    pub separated: bool,
 }
 
-struct Analysis {
-    page: Bounds,
+pub(super) struct Analysis {
+    pub page: Bounds,
+    pub words: Vec<(String, Bounds)>,
     segments: Vec<Segment>,
     shapes: Vec<Bounds>,
-    captions: Vec<Caption>,
-    paragraphs: Vec<Bounds>,
+    /// Horizontal lines, also those near the page edge that cannot belong to a figure.
+    pub rules: Vec<Bounds>,
+    /// Vertical lines.
+    pub bars: Vec<Bounds>,
+    pub captions: Vec<Caption>,
+    pub paragraphs: Vec<Bounds>,
+}
+
+/// Horizontal or vertical lines. A line can consist of one piece per table cell.
+fn strokes(page: &Layout, vertical: bool) -> Vec<Bounds> {
+    // Swap x and y, so that every line below is horizontal.
+    let turn = |b: Bounds| {
+        if vertical {
+            [b[1], b[0], b[3], b[2]]
+        } else {
+            b
+        }
+    };
+    let mut pieces: Vec<Bounds> = page
+        .shapes
+        .iter()
+        .map(|b| turn(*b))
+        .filter(|b| height(b) < 3. && width(b) > 3.)
+        .collect();
+    pieces.sort_by(|a, b| b[1].total_cmp(&a[1]));
+    let mut out: Vec<Bounds> = Vec::new();
+    for level in pieces.chunk_by(|a, b| a[1] - b[1] < 1.) {
+        let mut level = level.to_vec();
+        level.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut line = level[0];
+        for piece in &level[1..] {
+            if piece[0] - line[2] < 3. {
+                line = union(line, *piece);
+            } else {
+                out.push(line);
+                line = *piece;
+            }
+        }
+        out.push(line);
+    }
+    out.retain(|b| width(b) > if vertical { 8. } else { 25. });
+    // More lines than this are a drawing, and comparing them all takes too long.
+    out.truncate(MAX_RULES);
+    out.into_iter().map(turn).collect()
 }
 
 fn analyse(page: &Layout) -> Analysis {
@@ -292,13 +427,12 @@ fn analyse(page: &Layout) -> Analysis {
     }
     segments.retain(|s| !s.text.is_empty());
 
+    let rules = strokes(page, false);
     let mut captions = Vec::new();
     for s in &segments {
         let figure = figure_label(&s.text);
-        let table = TABLE
-            .captures(&s.text)
-            .is_some_and(|m| starts_caption(&m[1]));
-        if figure.is_none() && !table {
+        let table = TABLE.captures(&s.text).filter(|m| starts_caption(&m[2]));
+        if figure.is_none() && table.is_none() {
             continue;
         }
         let line = height(&s.bounds);
@@ -323,7 +457,11 @@ fn analyse(page: &Layout) -> Analysis {
         };
         let mut first = s.bounds;
         rest_of_line(&mut first, &mut text, frame[2]);
-        let limit = first[2] + (0.15 * width(&first)).max(12.);
+        let mut limit = first[2] + (0.15 * width(&first)).max(12.);
+        if table.is_some() && LABEL_ALONE.is_match(&text) {
+            // The title of the table stands centred below its number.
+            limit = frame[2];
+        }
         let mut bounds = first;
         let mut lines = vec![first];
         let mut indent = first[0];
@@ -331,7 +469,14 @@ fn analyse(page: &Layout) -> Analysis {
             let before = bounds;
             for q in &segments {
                 let mut c = q.bounds;
-                let near = c[3] <= bounds[1] + 0.35 * line
+                // The row below the first rule of a table is its heading, not the caption.
+                let ruled = rules.iter().any(|r| {
+                    r[1] < bounds[1] + 0.35 * line
+                        && r[1] > c[1] + 0.5 * line
+                        && overlap(r[0], r[2], c[0], c[2]) > 0.5 * width(&c)
+                });
+                let near = !ruled
+                    && c[3] <= bounds[1] + 0.35 * line
                     && bounds[1] - c[3] < 0.6 * line
                     && (q.size - s.size).abs() < 0.12 * s.size
                     && c[1] < bounds[1] - 0.3 * line;
@@ -359,10 +504,14 @@ fn analyse(page: &Layout) -> Analysis {
         }
         captions.push(Caption {
             number: figure.map(|f| f.0),
+            separated: figure
+                .map(|f| f.1)
+                .or(table.as_ref().map(|m| m.get(2).unwrap().as_str()))
+                .is_some_and(|rest| SEPARATOR.is_match(rest)),
+            table: table.map(|m| m[1].to_owned()),
             first,
             bounds,
             lines,
-            separated: figure.is_some_and(|f| SEPARATOR.is_match(f.1)),
             text: text.chars().take(MAX_CAPTION_CHARS).collect(),
         });
     }
@@ -435,8 +584,11 @@ fn analyse(page: &Layout) -> Analysis {
     }
     Analysis {
         page: frame,
+        words: page.lines.iter().flat_map(|l| l.words.clone()).collect(),
         segments,
         shapes,
+        rules,
+        bars: strokes(page, true),
         captions,
         paragraphs,
     }
@@ -589,7 +741,9 @@ impl Analysis {
     }
 }
 
-/// Drop page furniture: the same mark at the same margin position on three or more pages.
+/// Drop page furniture: the same mark at the same margin position on three or more pages. Tables
+/// at the top of a few pages can share their rules and headings, so a mark must repeat on a third
+/// of the pages.
 fn drop_running_marks(pages: &mut [Layout]) {
     if pages.len() <= 5 {
         return;
@@ -615,20 +769,24 @@ fn drop_running_marks(pages: &mut [Layout]) {
             || b[0] > first[0] + 0.93 * w
             || b[2] < first[0] + 0.07 * w
     };
+    let often = (pages.len() / 3).max(3);
     for page in pages {
         page.shapes
-            .retain(|b| !margin(b) || seen[&(String::new(), key(b))] < 3);
+            .retain(|b| !margin(b) || seen[&(String::new(), key(b))] < often);
         page.lines
-            .retain(|l| !margin(&l.bounds) || seen[&(l.text.clone(), key(&l.bounds))] < 3);
+            .retain(|l| !margin(&l.bounds) || seen[&(l.text.clone(), key(&l.bounds))] < often);
     }
 }
 
-/// Every caption number in the paper, once, in numeric order.
-pub(super) fn locate(mut pages: Vec<Layout>) -> Vec<Figure> {
+pub(super) fn analyse_pages(mut pages: Vec<Layout>) -> Vec<Analysis> {
     drop_running_marks(&mut pages);
+    pages.iter().map(analyse).collect()
+}
+
+/// Every caption number in the paper, once, in numeric order.
+pub(super) fn locate(pages: &[Analysis]) -> Vec<Figure> {
     let mut best: std::collections::BTreeMap<u32, ((bool, bool, f64), Figure)> = Default::default();
-    for (page_index, page) in pages.iter().enumerate() {
-        let analysis = analyse(page);
+    for (page_index, analysis) in pages.iter().enumerate() {
         let above: Vec<_> = (0..analysis.captions.len())
             .map(|i| analysis.region(i, true))
             .collect();
@@ -671,47 +829,38 @@ pub(super) fn locate(mut pages: Vec<Layout>) -> Vec<Figure> {
         .collect()
 }
 
-/// Render every located figure. A figure without a region keeps its place as the whole page.
-/// The second value names the figures that are missing from the first.
+/// A page index and the part to draw. None draws the whole page.
+pub(super) type View = (usize, Option<Bounds>);
+
+/// Render every view, in order. None marks a view that could not be rendered.
 pub(super) fn render(
     source: Vec<u8>,
-    figures: &[Figure],
+    views: &[View],
     started: Instant,
-) -> (Vec<Image>, Option<String>) {
+) -> Vec<Option<(Vec<u8>, Bounds)>> {
     // The renderer reads untrusted input. A panic must not discard the extracted text.
     let Ok(Ok(pdf)) = catch_unwind(AssertUnwindSafe(|| Pdf::new(source))) else {
-        return (
-            Vec::new(),
-            Some("The figure renderer could not open this PDF.".into()),
-        );
+        return vec![None; views.len()];
     };
     let cache = RenderCache::new();
-    let mut images = Vec::with_capacity(figures.len());
-    let mut missing = Vec::new();
     let mut remaining = MAX_TOTAL_BYTES;
-    for (done, figure) in figures.iter().enumerate() {
-        // An equal share of what is left, so that no figure is dropped for size.
-        let limit = MAX_IMAGE_BYTES.min(remaining / (figures.len() - done));
+    let mut out = Vec::with_capacity(views.len());
+    for (done, (page_index, region)) in views.iter().enumerate() {
+        // An equal share of what is left, so that no image is dropped for size.
+        let limit = MAX_IMAGE_BYTES.min(remaining / (views.len() - done));
         let png = (started.elapsed() < LAST_RENDER_START)
             .then(|| {
                 catch_unwind(AssertUnwindSafe(|| {
-                    let page = pdf.pages().get(figure.page_index)?;
-                    render_png(page, &cache, figure.region, limit)
+                    render_png(pdf.pages().get(*page_index)?, &cache, *region, limit)
                 }))
                 .ok()
                 .flatten()
             })
             .flatten();
-        if let Some((png, bounds)) = png {
-            remaining -= png.len();
-            images.push(Image::rendered(figure, bounds.map(|v| v as f32), &png));
-        } else {
-            missing.push(figure.number);
-        }
+        remaining -= png.as_ref().map_or(0, |(png, _)| png.len());
+        out.push(png);
     }
-    let problem =
-        (!missing.is_empty()).then(|| format!("Figures {missing:?} could not be rendered."));
-    (images, problem)
+    out
 }
 
 fn render_png<'a>(
@@ -777,30 +926,40 @@ fn encode(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    use crate::pdf::{PdfInput, native};
+    use crate::pdf::{
+        PdfInput,
+        enrichment::{Image, NativeDocument},
+        native,
+    };
     use sha2::{Digest, Sha256};
     use tokio_util::sync::CancellationToken;
 
-    /// One Helvetica page per content stream, 612 x 792 pt.
     fn images(pages: &[String]) -> Vec<Image> {
+        document(pages).images
+    }
+
+    /// One page per content stream, 612 x 792 pt. F1 is Helvetica. In F2, "X" is a check mark.
+    pub(in crate::pdf) fn document(pages: &[String]) -> NativeDocument {
         let kids: Vec<_> = (0..pages.len())
-            .map(|i| format!("{} 0 R", 4 + 2 * i))
+            .map(|i| format!("{} 0 R", 5 + 2 * i))
             .collect();
         let mut objects = vec![
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
             format!(
-                "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> >>",
+                "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>",
                 pages.len(),
                 kids.join(" ")
             ),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Marks /Encoding << /Differences [88 /check] >> >>"
+                .to_owned(),
         ];
         for (i, content) in pages.iter().enumerate() {
             objects.push(format!(
                 "<< /Type /Page /Parent 2 0 R /Contents {} 0 R >>",
-                5 + 2 * i
+                6 + 2 * i
             ));
             objects.push(format!(
                 "<< /Length {} >>\nstream\n{content}\nendstream",
@@ -828,12 +987,10 @@ mod tests {
             path,
             source_sha256: Sha256::digest(&bytes).into(),
         };
-        native::extract(&input, &native::native_options(), &CancellationToken::new())
-            .unwrap()
-            .images
+        native::extract(&input, &native::native_options(), &CancellationToken::new()).unwrap()
     }
 
-    fn text(x: u32, y: u32, value: &str) -> String {
+    pub(in crate::pdf) fn text(x: u32, y: u32, value: &str) -> String {
         format!("BT /F1 10 Tf {x} {y} Td ({value}) Tj ET\n")
     }
 

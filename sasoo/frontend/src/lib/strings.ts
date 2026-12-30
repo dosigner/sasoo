@@ -765,6 +765,8 @@ export const S = {
     parseMethod: (method: string) => `파싱 ${method}`,
     statusUncertain: '불확실',
     statusReady: '확정',
+    statusAutomatic: '자동 추출',
+    checkAgainstImage: '글자는 PDF에서 자동으로 읽었어요. 수치는 위 이미지에서 확인해 주세요.',
     resolverLabel: (version: string) => `해결기 ${version}`,
     modelLabel: (model: string) => `복구 ${model}`,
     reviewRequired: '검증 필요',

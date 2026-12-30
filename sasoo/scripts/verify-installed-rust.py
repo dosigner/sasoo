@@ -25,7 +25,7 @@ OPTIONS = {
         "resource_manifest_sha256": None,
     },
     "profile": "text-layer-v4",
-    "options_hash": list(bytes.fromhex("f56934ac11f8635446518611df94286e05b88ccfbe82f950cced64ca30fdfc77")),
+    "options_hash": list(bytes.fromhex("7630a3322d428d2eff29564d96fb6658f1c678c042aa64e434c602b692a457eb")),
 }
 
 
@@ -74,8 +74,8 @@ def check(binary, work):
         or "y = 2 * x + 1" not in text
     ):
         raise RuntimeError("Unexpected PDF identity, page count or extracted text")
-    # The importer moves figure bytes into PNG files and keeps the rest of the document.
-    for image in document.get("images", []):
+    # The importer moves the image bytes into PNG files and keeps the rest of the document.
+    for image in document.get("images", []) + document.get("tables", []):
         del image["encoded"]
     return document, {
         "scope": "installed_pdf_child_only",

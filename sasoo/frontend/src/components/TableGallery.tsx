@@ -54,7 +54,11 @@ function buildStatusDot(table: Table): { isWarning: boolean; label: string } {
   if (!needsReview) {
     return {
       isWarning: false,
-      label: hasConfidence ? `신뢰도 ${Math.round(table.confidence! * 100)}%` : S.tables.statusReady,
+      label: hasConfidence
+        ? `신뢰도 ${Math.round(table.confidence! * 100)}%`
+        : table.image_path
+          ? S.tables.statusAutomatic
+          : S.tables.statusReady,
     };
   }
 
@@ -166,6 +170,7 @@ export default function TableGallery({
           ]
             .filter(Boolean)
             .join(' · ');
+          const imageUrl = getLibraryAssetUrl(table.image_path);
           const csvUrl = getLibraryAssetUrl(table.csv_path);
           const htmlUrl = getLibraryAssetUrl(table.html_path);
 
@@ -240,6 +245,15 @@ export default function TableGallery({
                 )}
               </div>
 
+              {imageUrl && (
+                <img
+                  src={imageUrl}
+                  alt={table.caption || table.table_num || `Table ${index + 1}`}
+                  loading="lazy"
+                  className="max-h-[480px] w-full rounded-lg border border-border/30 bg-white object-contain p-2"
+                />
+              )}
+
               {(table.review_required || table.repair_attempted) && (
                 <div className="rounded-xl bg-bg/40 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-2xs text-fg-muted">
@@ -283,6 +297,9 @@ export default function TableGallery({
                   <div className="analysis-content line-clamp-6 text-sm leading-6 text-fg-secondary">
                     <Markdown>{table.markdown_text}</Markdown>
                   </div>
+                  {imageUrl && (
+                    <p className="mt-2 text-2xs text-fg-muted">{S.tables.checkAgainstImage}</p>
+                  )}
                 </div>
               )}
 

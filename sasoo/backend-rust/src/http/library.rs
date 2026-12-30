@@ -755,7 +755,6 @@ impl LibraryReader {
             if let Some(candidate) = &self.native_pdf
                 && super::pdf_candidate::is_native(candidate, id)?
             {
-                // The native reader exposes figures only. It does not produce tables.
                 response["visual_state"] = json!("ready");
                 response["visual_error"] = Value::Null;
                 response["artifacts_error"] = Value::Null;
@@ -766,6 +765,15 @@ impl LibraryReader {
                     {
                         // The DB stores a content hash here, not a displayable resolver version.
                         row.insert("resolver_version".into(), Value::Null);
+                    }
+                    if row.get("parse_method").and_then(Value::as_str) == Some("xberg-native")
+                        && let Some(label) = row["table_num"]
+                            .as_str()
+                            .and_then(|n| n.strip_prefix("Table "))
+                        && let Some(folder) = paper["folder_name"].as_str()
+                    {
+                        let path = json!(crate::pdf::enrichment::table_image(folder, label));
+                        row.insert("image_path".into(), self.asset_url(&path)?);
                     }
                 }
             }

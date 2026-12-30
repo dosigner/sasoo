@@ -15,6 +15,8 @@ pub(crate) struct NativeDocument {
     pub words: Vec<Vec<Word>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<Table>,
 }
 
 impl std::ops::Deref for NativeDocument {
@@ -400,6 +402,14 @@ pub(super) fn words(pdf: &PdfDocument, index: usize, page: &super::Page) -> Vec<
 }
 
 impl NativeDocument {
+    /// Keep the descriptions of the images, but not their bytes.
+    pub(super) fn drop_images(&mut self) {
+        let tables = self.tables.iter_mut().map(|table| &mut table.image);
+        for image in self.images.iter_mut().chain(tables) {
+            image.encoded.clear();
+        }
+    }
+
     pub(crate) fn highlight(&self, page: usize, text: &str) -> Option<Vec<[f32; 4]>> {
         let words = self.words.get(page.checked_sub(1)?)?;
         let tokens: Vec<_> = text.split_whitespace().collect();
@@ -426,6 +436,16 @@ impl NativeDocument {
     }
 }
 
+/// A table of the paper: its image and the text of its cells.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Table {
+    /// The printed number: "3" or "IV".
+    pub label: String,
+    pub rows: Vec<Vec<String>>,
+    #[serde(flatten)]
+    pub image: Image,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Image {
     pub page: u32,
@@ -443,16 +463,21 @@ pub(crate) struct Image {
 }
 
 impl Image {
-    pub(super) fn rendered(figure: &super::figures::Figure, bbox: [f32; 4], png: &[u8]) -> Self {
+    pub(super) fn rendered(
+        (page_index, region): super::figures::View,
+        caption: &str,
+        number: Option<u32>,
+        (png, bbox): (Vec<u8>, [f64; 4]),
+    ) -> Self {
         use base64::{Engine, engine::general_purpose::STANDARD};
         Self {
-            page: figure.page_index as u32 + 1,
-            bbox,
-            caption: Some(figure.caption.clone()),
-            number: Some(figure.number),
-            whole_page: figure.region.is_none(),
-            digest: super::artifacts::hash(png),
-            encoded: STANDARD.encode(png),
+            page: page_index as u32 + 1,
+            bbox: bbox.map(|v| v as f32),
+            caption: Some(caption.to_owned()),
+            number,
+            whole_page: region.is_none(),
+            digest: super::artifacts::hash(&png),
+            encoded: STANDARD.encode(&png),
         }
     }
 
@@ -465,6 +490,10 @@ impl Image {
         folder: &std::path::Path,
         index: usize,
     ) -> crate::error::Result<()> {
+        self.store(&folder.join(self.name(index)))
+    }
+
+    fn store(&mut self, path: &std::path::Path) -> crate::error::Result<()> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let bytes = STANDARD
             .decode(std::mem::take(&mut self.encoded))
@@ -477,7 +506,7 @@ impl Image {
                 "Invalid figure bytes".into(),
             ));
         }
-        super::artifacts::write_new(&folder.join(self.name(index)), &bytes)
+        super::artifacts::write_new(path, &bytes)
     }
 
     pub(super) fn insert(
@@ -502,6 +531,91 @@ impl Image {
             rusqlite::params![id,label,self.caption,path,self.page,serde_json::json!(self.bbox).to_string(),self.digest,status])
             .map_err(crate::storage::db::db_sql_error)?;
         Ok(())
+    }
+}
+
+/// The path of a table image inside the library. Readers derive it from the printed number,
+/// because the table row has no column for an image.
+pub(crate) fn table_image(folder: &str, label: &str) -> String {
+    format!("{folder}/tables/table-{label}.png")
+}
+
+impl Table {
+    pub(super) fn stage(&mut self, folder: &std::path::Path) -> crate::error::Result<()> {
+        // The label becomes a file name.
+        if self.label.is_empty() || !self.label.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(crate::error::SasooError::Incomplete(
+                "Invalid table number".into(),
+            ));
+        }
+        self.image
+            .store(&folder.join(format!("table-{}.png", self.label)))?;
+        if self.rows.is_empty() {
+            return Ok(());
+        }
+        super::artifacts::write_new(
+            &folder.join(format!("table-{}.csv", self.label)),
+            self.csv().as_bytes(),
+        )
+    }
+
+    pub(super) fn insert(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        id: i64,
+        folder: &str,
+    ) -> crate::error::Result<()> {
+        let read = !self.rows.is_empty();
+        let csv = read.then(|| format!("{folder}/tables/table-{}.csv", self.label));
+        let review = self.image.whole_page || !read;
+        tx.execute("INSERT INTO tables(paper_id,table_num,caption,page_number,bbox_json,csv_path,markdown_text,parse_method,extraction_status,review_required)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,'xberg-native',?8,?9)",
+            rusqlite::params![id,format!("Table {}",self.label),self.image.caption,self.image.page,serde_json::json!(self.image.bbox).to_string(),csv,read.then(||self.markdown()),if review {"uncertain"} else {"partial"},review])
+            .map_err(crate::storage::db::db_sql_error)?;
+        Ok(())
+    }
+
+    pub(super) fn markdown(&self) -> String {
+        let line = |cells: &[String]| {
+            let mut out = String::from("|");
+            for cell in cells {
+                out.push(' ');
+                for c in cell.chars() {
+                    if "\\`*_[]<>|$~".contains(c) {
+                        out.push('\\');
+                    }
+                    out.push(c);
+                }
+                out.push_str(" |");
+            }
+            out
+        };
+        let mut lines: Vec<String> = self.rows.iter().map(|row| line(row)).collect();
+        lines.insert(1, format!("|{}", " --- |".repeat(self.rows[0].len())));
+        lines.join("\n")
+    }
+
+    pub(super) fn csv(&self) -> String {
+        // Spreadsheet programs need the byte order mark to read UTF-8.
+        let mut out = String::from('\u{feff}');
+        for row in &self.rows {
+            let cells = row.iter().map(|cell| {
+                // The PDF is untrusted input. A spreadsheet must not run a cell as a formula.
+                let formula = match cell.chars().next() {
+                    Some('=' | '@') => true,
+                    Some('+' | '-') => {
+                        cell.len() > 1
+                            && !cell.chars().all(|c| "0123456789.,%+-±× ()eE".contains(c))
+                    }
+                    _ => false,
+                };
+                let guard = if formula { "'" } else { "" };
+                format!("\"{guard}{}\"", cell.replace('"', "\"\""))
+            });
+            out.push_str(&cells.collect::<Vec<_>>().join(","));
+            out.push_str("\r\n");
+        }
+        out
     }
 }
 

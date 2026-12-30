@@ -5,7 +5,10 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use xberg_native_pdf::{PdfDocument, converters::ConversionOptions, object::Object};
 
-use super::types::*;
+use super::{
+    enrichment::{Image, Table},
+    types::*,
+};
 use crate::error::{Result, SasooError};
 
 static EXTRACTION_SLOT: Mutex<()> = Mutex::new(());
@@ -16,9 +19,11 @@ pub const NATIVE_SETTINGS: &str = r#"{
   "adapter": "sasoo-xberg-native-text-v4",
   "local_patch_sha256": "017ea2a562f53831916a97f377891ab682bab365ce29f4fc2a4388526f5cc12c",
   "sequential_stream_patch_sha256": "ebbc171951478312312a94a1b05b14301903a020b1313b12d27ffa341decf988",
+  "check_glyph_patch_sha256": "5fdcddbc2e7ae3eab13bf40e90319c33c7e8d10c150e24f04248e02968ef2438",
   "parser": "PdfDocument::from_bytes, pinned 1.3.10 defaults",
   "conversion": {"extract_tables": false, "assembly": "glyph-walk with stacked single-span line guard and row-aware topological block order", "other_options": "pinned 1.3.10 defaults"},
   "figures": "one per caption number, rendered by hayro 0.10.0 at up to 200 dpi; embedded images when no caption is found",
+  "tables": "one per caption number, rendered like the figures; cells split by ruled lines and word positions",
   "ocr": false,
   "max_input_bytes": 104857600,
   "header": "%PDF- within first 1024 bytes; source bytes unchanged",
@@ -234,12 +239,46 @@ pub(super) fn extract(
         }
     }
     check_cancel(cancel)?;
-    let figures = super::figures::locate(layouts);
-    let (mut images, problem) = super::figures::render(source, &figures, started);
-    if let Some(message) = problem {
-        artifact
-            .warnings
-            .push(warning("figure_render_incomplete", &message, None));
+    let pages = super::figures::analyse_pages(layouts);
+    let figures = super::figures::locate(&pages);
+    let found = super::tables::locate(&pages);
+    // Tables first: they are small, so the figures get the rest of the size limit.
+    let views: Vec<_> = found
+        .iter()
+        .map(|t| (t.page_index, t.region))
+        .chain(figures.iter().map(|f| (f.page_index, f.region)))
+        .collect();
+    let mut rendered = super::figures::render(source, &views, started).into_iter();
+    let mut missing = Vec::new();
+    let mut tables = Vec::new();
+    for table in found {
+        match rendered.next().flatten() {
+            Some(png) => tables.push(Table {
+                image: Image::rendered((table.page_index, table.region), &table.caption, None, png),
+                label: table.label,
+                rows: table.rows,
+            }),
+            None => missing.push(format!("Table {}", table.label)),
+        }
+    }
+    let mut images = Vec::new();
+    for figure in figures {
+        match rendered.next().flatten() {
+            Some(png) => images.push(Image::rendered(
+                (figure.page_index, figure.region),
+                &figure.caption,
+                Some(figure.number),
+                png,
+            )),
+            None => missing.push(format!("Fig. {}", figure.number)),
+        }
+    }
+    if !missing.is_empty() {
+        artifact.warnings.push(warning(
+            "figure_render_incomplete",
+            &format!("Could not render: {}.", missing.join(", ")),
+            None,
+        ));
     }
     if images.is_empty() {
         let mut image_budget = 16 * 1024 * 1024;
@@ -262,6 +301,7 @@ pub(super) fn extract(
         metadata,
         words,
         images,
+        tables,
     })
 }
 
