@@ -656,6 +656,35 @@ describe('AnalysisPanel summary reading', () => {
     expect(container.textContent).toContain('추출한 표가 없어요');
   });
 
+  // The server reports every stage without a saved result as "missing", whatever the state of the run.
+  it.each([
+    ['pending', 'pending', 'pending', '분석 전'],
+    ['running', 'running', 'pending', '분석 중'],
+    ['cancelled', 'cancelled', 'cancelled', '취소됨'],
+    [undefined, 'cancelled', 'cancelled', '취소됨'], // the Python server sends no runtime_state
+    ['failed', 'error', 'missing', '분석 실패'],
+  ])('shows a missing stage by the state of the run: %s, %s', async (runtime_state, overall_status, shown, title) => {
+    const stages = ['screening', 'citation', 'visual', 'recipe', 'deep_dive', 'synthesis', 'visualization', 'review_map'];
+    const response = {
+      ...status, runtime_state, overall_status, progress_pct: 0,
+      phases: status.phases.map((item) => ({ ...item, status: 'pending' })),
+      completion_checks: stages.map((stage) => ({
+        stage, label: stage, status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null,
+      })),
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(response), { headers: { 'content-type': 'application/json' } })));
+    const { getAnalysisStatus } = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+    const container = await render(data, { status: await getAnalysisStatus('1') });
+
+    const segments = [...container.querySelectorAll<HTMLElement>('[data-stepper-segment]')];
+    expect(segments.map((segment) => segment.dataset.segStatus)).toEqual(stages.map(() => shown));
+    expect(container.querySelector('[data-status-failure]') !== null).toBe(shown === 'missing');
+    expect(container.textContent?.includes('산출물 없음')).toBe(shown === 'missing');
+    expect(container.querySelector('.analysis-status-bar h3')?.textContent).toBe(title);
+    expect(phase(container, 'citation').textContent).toContain(shown === 'cancelled' ? '취소됨' : '대기');
+    expect(container.querySelector('[data-stepper-highlights]')?.textContent?.includes('screening: 취소됨') ?? false).toBe(shown === 'cancelled');
+  });
+
   it('surfaces deliverable failures in inline alert and explains disabled reading tools in plain Korean', async () => {
     const failedDeliverable: AnalysisStatus = {
       ...status,

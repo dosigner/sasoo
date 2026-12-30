@@ -1,3 +1,4 @@
+import { markUnreachedStages } from '@/lib/analysisRuntime';
 import type { ChatSelection } from '@/lib/selectionExplain';
 // Sasoo API Client
 // Communicates with FastAPI backend
@@ -115,7 +116,7 @@ export type UploadResponse = Paper;
 
 // Analysis types
 export type AnalysisPhase = 'screening' | 'citation' | 'visual' | 'recipe' | 'deep_dive';
-export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped' | 'partial';
+export type PhaseStatusValue = 'pending' | 'running' | 'completed' | 'error' | 'skipped' | 'partial' | 'cancelled';
 export type VisualState = 'ready' | 'running' | 'error' | 'partial';
 export interface PhaseInfo {
   phase: AnalysisPhase;
@@ -134,7 +135,8 @@ export interface PhaseInfo {
 export interface StageCompletion {
   stage: AnalysisPhase | 'synthesis' | 'visualization' | 'review_map';
   label: string;
-  status: 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
+  /** markUnreachedStages sets 'pending' and 'cancelled'. The server sends 'missing' instead. */
+  status: 'pending' | 'cancelled' | 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
   reason: string;
   required: string[];
   result_id: number | null;
@@ -835,7 +837,7 @@ export async function getAnalysisReport(paperId: string): Promise<AnalysisReport
 export async function getAnalysisStatus(
   paperId: string
 ): Promise<AnalysisStatus> {
-  return request<AnalysisStatus>(`/analysis/${paperId}/status`);
+  return markUnreachedStages(await request<AnalysisStatus>(`/analysis/${paperId}/status`));
 }
 
 export async function getAnalysisResults(

@@ -171,6 +171,7 @@ const SEGMENT_STATUS_LABELS: Record<StepSegmentStatus, string> = {
   completed: '완료',
   partial: '부분 완료',
   skipped: S.status.skipped,
+  cancelled: S.status.cancelled,
   error: '실패',
   missing: '산출물 없음',
   unsupported: '미지원',
@@ -186,6 +187,7 @@ function segmentScale(status: StepSegmentStatus): number {
     case 'partial':
       return 0.55;
     case 'skipped':
+    case 'cancelled':
     case 'unsupported':
     case 'pending':
     default:
@@ -218,6 +220,8 @@ function getPhaseStatusInfo(phaseStatus: PhaseStatusValue): {
       };
     case 'skipped':
       return { icon: <AppIcon name="circle" className="h-3.5 w-3.5 text-fg-muted" />, label: S.status.skipped };
+    case 'cancelled':
+      return { icon: <AppIcon name="circle" className="h-3.5 w-3.5 text-fg-muted" />, label: S.status.cancelled };
     case 'completed':
       return {
         icon: <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />,
@@ -1204,6 +1208,7 @@ export default function AnalysisPanel({
       || seg.status === 'error'
       || seg.status === 'missing'
       || seg.status === 'skipped'
+      || seg.status === 'cancelled'
       || seg.status === 'unsupported',
   );
 
@@ -1246,7 +1251,7 @@ export default function AnalysisPanel({
   const needsReconcileOrRecovery = Boolean(
     status && (analysisNeedsReconciliation(status) || status.runtime_state === 'recovery_pending'),
   );
-  const isCancelledState = terminalState === 'cancelled' || status?.runtime_state === 'cancelled';
+  const isCancelledState = terminalState === 'cancelled' || status?.overall_status === 'cancelled' || status?.runtime_state === 'cancelled';
   const showInlineNextAction =
     isActiveRun
     || failedItems.length > 0
@@ -1556,7 +1561,7 @@ export default function AnalysisPanel({
                             type="button"
                             data-stepper-segment={seg.id}
                             data-seg-status={seg.status}
-                            disabled={seg.status === 'pending' || seg.status === 'skipped' || seg.status === 'unsupported'}
+                            disabled={seg.status === 'pending' || seg.status === 'cancelled' || seg.status === 'skipped' || seg.status === 'unsupported'}
                             title={segmentTitle(seg)}
                             aria-label={segmentTitle(seg)}
                             onClick={() => openStage(seg.id)}
@@ -1700,7 +1705,7 @@ export default function AnalysisPanel({
                     <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-accent" aria-label="단계별 산출물 상태" tabIndex={0}>
                       {status?.completion_checks?.map((check) => (
                         <li key={check.stage} className="min-w-0 break-words">
-                          <span className="font-medium text-fg">{check.label}: {({ completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패', unsupported: '미지원' })[check.status]}</span>
+                          <span className="font-medium text-fg">{check.label}: {({ pending: '대기', cancelled: S.status.cancelled, completed: '산출물 확인됨', skipped: '건너뜀', partial: '일부만 준비됨', missing: '산출물 없음', error: '검증 실패', unsupported: '미지원' })[check.status]}</span>
                           <p className="mt-0.5 text-fg-muted">{check.reason}</p>
                         </li>
                       ))}
