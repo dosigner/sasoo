@@ -643,16 +643,17 @@ describe('AnalysisPanel summary reading', () => {
     expect(highlights).toContain('시각화: 부분 완료');
     expect(highlights).toContain('리뷰 지도: 건너뜀');
 
-    // Jump from summary citation into 시각자료 > 그림, then manually switch to 표 -> clears return button and shows honest 미지원 cue
+    // Jump from summary citation into 시각자료 > 그림, then manually switch to 표 -> clears return button and says no table was extracted
     act(() => container.querySelector<HTMLButtonElement>('[data-summary-answer] summary')?.click());
     act(() => container.querySelector<HTMLButtonElement>('[data-summary-answer] .citation-chip')?.click());
-    await act(async () => root?.render(panel(payload, '1', { tab: 'figures', anchor: 'figure-1', token: 1 }, onCitationClick, { figures, status: rustStatus })));
+    const tables: TableListResponse = { tables: [], total: 0, visual_state: 'ready', artifacts_ready: true };
+    await act(async () => root?.render(panel(payload, '1', { tab: 'figures', anchor: 'figure-1', token: 1 }, onCitationClick, { figures, tables, status: rustStatus })));
     expect(button(container, '요약으로 돌아가기')).toBeTruthy();
 
     act(() => subTab(container, 'tables').click());
     expect(container.textContent).not.toContain('요약으로 돌아가기');
-    expect(subTab(container, 'tables').textContent).toContain('미지원');
-    expect(container.textContent).toContain('PDF 표 자동 추출을 지원하지 않아요');
+    expect(subTab(container, 'tables').textContent).toBe('표0');
+    expect(container.textContent).toContain('추출한 표가 없어요');
   });
 
   it('surfaces deliverable failures in inline alert and explains disabled reading tools in plain Korean', async () => {

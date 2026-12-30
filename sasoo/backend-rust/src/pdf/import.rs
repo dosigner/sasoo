@@ -649,9 +649,7 @@ impl PdfCandidate {
             operation,
         )?;
         // Legacy adoption must never modify existing legacy figures or folders.
-        for image in &mut artifact.images {
-            image.encoded.clear();
-        }
+        artifact.drop_images();
         cancelled(cancel)?;
         let runtime_dir = folder.join(".sasoo-runtime");
         if let Ok(m) = fs::symlink_metadata(&runtime_dir)
@@ -833,6 +831,14 @@ impl PdfCandidate {
             cancelled(cancel)?;
             image.stage(&figures, index)?;
         }
+        let tables = staged.join("tables");
+        if !artifact.tables.is_empty() {
+            fs::create_dir(&tables)?;
+        }
+        for table in &mut artifact.tables {
+            cancelled(cancel)?;
+            table.stage(&tables)?;
+        }
         let version = uuid::Uuid::new_v4().to_string();
         fs::create_dir_all(staged.join(".sasoo-runtime/pdf"))?;
         let receipt = save_version(
@@ -891,6 +897,9 @@ impl PdfCandidate {
             for (index,image) in artifact.images.iter().enumerate(){
                 image.insert(&tx,id.0,&folder_name,index)?;
             }
+            for table in &artifact.tables {
+                table.insert(&tx,id.0,&folder_name)?;
+            }
             insert_version(&tx,id,&filename,&saved)?;
             publish_operation(&tx, operation, &saved.version)?;
             tx.commit().map_err(db_sql_error)?;
@@ -925,10 +934,9 @@ impl PdfCandidate {
         // Refresh also repairs a damaged version, whose figures cannot be read.
         if let Ok((_, registered)) = self.load_enriched(id, Some(previous.clone())) {
             artifact.images = registered.images;
+            artifact.tables = registered.tables;
         }
-        for image in &mut artifact.images {
-            image.encoded.clear();
-        }
+        artifact.drop_images();
         let parent = folder.join(".sasoo-runtime/pdf");
         contained(&folder, &parent)?;
         let version = uuid::Uuid::new_v4().to_string();

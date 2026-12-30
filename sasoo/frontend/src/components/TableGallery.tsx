@@ -81,7 +81,11 @@ function buildStatusDot(table: Table): { isWarning: boolean; label: string } {
   if (!needsReview) {
     return {
       isWarning: false,
-      label: hasConfidence ? `신뢰도 ${Math.round(table.confidence! * 100)}%` : S.tables.statusReady,
+      label: hasConfidence
+        ? `신뢰도 ${Math.round(table.confidence! * 100)}%`
+        : table.image_path
+          ? S.tables.statusAutomatic
+          : S.tables.statusReady,
     };
   }
 
@@ -160,16 +164,15 @@ export default function TableGallery({
       );
     }
 
-    // Honest Rust P1-8 empty state: automatic PDF table extraction is not enabled yet.
     return (
-      <div className="workbench-empty-state text-left items-stretch" data-tables-empty-reason="rust-p1-8-unsupported">
+      <div className="workbench-empty-state text-left items-stretch" data-tables-empty>
         <div className="flex items-start gap-3">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-surface-hover text-fg-muted">
             <AppIcon name="tables" className="h-4 w-4" />
           </div>
           <div className="min-w-0 flex-1 space-y-1.5">
             <h4 className="text-sm font-semibold text-fg">
-              PDF 표 자동 추출은 아직 지원하지 않아요
+              추출한 표가 없어요
             </h4>
             <p className="text-xs leading-relaxed text-fg-secondary">
               {S.tables.noTables}
@@ -232,6 +235,7 @@ export default function TableGallery({
           ]
             .filter(Boolean)
             .join(' · ');
+          const imageUrl = getLibraryAssetUrl(table.image_path);
           const csvUrl = getLibraryAssetUrl(table.csv_path);
           const htmlUrl = getLibraryAssetUrl(table.html_path);
 
@@ -307,6 +311,15 @@ export default function TableGallery({
                 )}
               </div>
 
+              {imageUrl && (
+                <img
+                  src={imageUrl}
+                  alt={table.caption || table.table_num || `Table ${index + 1}`}
+                  loading="lazy"
+                  className="max-h-[480px] w-full rounded-lg border border-border/30 bg-white object-contain p-2"
+                />
+              )}
+
               {(table.review_required || table.repair_attempted) && (
                 <div className="rounded-surface bg-bg/40 px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-2xs text-fg-muted">
@@ -355,6 +368,9 @@ export default function TableGallery({
                   <div className="analysis-content text-sm leading-6 text-fg-secondary">
                     <Markdown>{isExpanded || !previewSlice.truncated ? table.markdown_text : previewSlice.preview}</Markdown>
                   </div>
+                  {imageUrl && (
+                    <p className="mt-2 text-2xs text-fg-muted">{S.tables.checkAgainstImage}</p>
+                  )}
                   {previewSlice.truncated && (
                     <div className="mt-2 flex justify-end">
                       <button

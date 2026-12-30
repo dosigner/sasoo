@@ -20,8 +20,6 @@ const L = {
   deltaFlat: '지난달과 동일',
   unknownLabel: '미확인',
   reviewQueueWaiting: '표 검증 대기',
-  reviewQueueLegacyWaiting: '기존 표 검증 대기',
-  tableExtractionUnsupported: '자동 표 추출 미지원',
   callsSuffix: '회',
   itemsSuffix: '건',
   exportCsv: 'CSV 저장',
@@ -197,14 +195,11 @@ function Accordion({ icon, title, children }: AccordionProps) {
 interface CostDashboardProps {
   refreshKey?: number;
   enablePeriodFilter?: boolean;
-  /** Rust P1-8 환경에서는 자동 PDF 표 추출이 꺼져 있다. 명시하지 않으면 백엔드 메타로 판별한다. */
-  supportsTableExtraction?: boolean;
 }
 
 export default function CostDashboard({
   refreshKey,
   enablePeriodFilter,
-  supportsTableExtraction,
 }: CostDashboardProps) {
   const [period, setPeriod] = useState<CostPeriod>();
   const [from, setFrom] = useState('');
@@ -259,8 +254,6 @@ export default function CostDashboard({
         key={period ? period.from + period.to : 'all'}
         period={period}
         refreshKey={refreshKey}
-        enablePeriodFilter={enablePeriodFilter}
-        supportsTableExtraction={supportsTableExtraction}
       />
     </div>
   );
@@ -269,13 +262,9 @@ export default function CostDashboard({
 function CostResults({
   refreshKey,
   period,
-  enablePeriodFilter,
-  supportsTableExtraction,
 }: {
   refreshKey?: number;
   period?: CostPeriod;
-  enablePeriodFilter?: boolean;
-  supportsTableExtraction?: boolean;
 }) {
   const [costData, setCostData] = useState<CostSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -472,12 +461,6 @@ function CostResults({
   );
   const cachedSavings = costData.efficiency?.estimated_cached_cost_usd_saved ?? 0;
 
-  // Honest Rust P1-8: Rust backend sets cost_basis ('recorded_cost_or_dispatch_rate_estimate')
-  // and enablePeriodFilter=true while native PDF table extraction is disabled (extract_tables: false).
-  const isRustNativeBackend =
-    costData.cost_basis === 'recorded_cost_or_dispatch_rate_estimate' || enablePeriodFilter === true;
-  const tableExtractionSupported = supportsTableExtraction ?? !isRustNativeBackend;
-
   return (
     <div className="divide-y divide-border/50">
       {/* Hero line: this month's cost + MoM delta + 6-month sparkbar */}
@@ -559,25 +542,11 @@ function CostResults({
             {L.callsSuffix}
           </span>
           <span className="text-fg-muted" aria-hidden="true">·</span>
-          {tableExtractionSupported ? (
-            <>
-              <span>{L.reviewQueueWaiting}</span>
-              <span className="font-mono text-fg tabular-nums">
-                {costData.efficiency.review_required_tables}
-                {L.itemsSuffix}
-              </span>
-            </>
-          ) : costData.efficiency.review_required_tables > 0 ? (
-            <>
-              <span>{L.reviewQueueLegacyWaiting}</span>
-              <span className="font-mono text-fg tabular-nums">
-                {costData.efficiency.review_required_tables}
-                {L.itemsSuffix}
-              </span>
-            </>
-          ) : (
-            <span className="text-fg-muted">{L.tableExtractionUnsupported}</span>
-          )}
+          <span>{L.reviewQueueWaiting}</span>
+          <span className="font-mono text-fg tabular-nums">
+            {costData.efficiency.review_required_tables}
+            {L.itemsSuffix}
+          </span>
         </div>
       ) : (
         <p className="px-4 py-3 text-xs text-fg-muted">

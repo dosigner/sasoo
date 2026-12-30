@@ -259,7 +259,7 @@ export const S = {
       figureTabCount: (figureCount: number) => `그림 ${figureCount}개를 추출했어요.`,
       figureTabNone: '추출한 그림이 없어요. 원문 PDF에서 그림을 확인해 주세요.',
       tableTabCount: (tableCount: number) => `표 ${tableCount}개를 복구했어요.`,
-      tableTabNone: '현재 분석 환경에서는 PDF 표 자동 추출을 지원하지 않아요. 원문 PDF에서 표를 확인해 주세요.',
+      tableTabNone: '추출한 표가 없어요. 원문 PDF에서 표를 확인해 주세요.',
     },
     analysisConfirm: {
       titleFirst: '분석을 시작할까요?',
@@ -758,7 +758,7 @@ export const S = {
   // ── Tables ──
   tables: {
     title: '추출한 표',
-    noTables: '현재 분석 환경에서는 PDF 표 자동 추출을 지원하지 않아요. 원문 PDF에서 표를 확인해 주세요.',
+    noTables: '원문 PDF에서 표를 확인해 주세요.',
     preparing: '표를 준비하고 있어요. 잠시 후 자동으로 새로고침해요.',
     syncing: '최신 표를 백그라운드에서 동기화하고 있어요.',
     partialWarning: '최신 표를 아직 동기화하고 있어요. 지금까지 저장한 결과를 먼저 표시해요.',
@@ -766,6 +766,8 @@ export const S = {
     parseMethod: (method: string) => `파싱 ${method}`,
     statusUncertain: '불확실',
     statusReady: '확정',
+    statusAutomatic: '자동 추출',
+    checkAgainstImage: '글자는 PDF에서 자동으로 읽었어요. 수치는 위 이미지에서 확인해 주세요.',
     resolverLabel: (version: string) => `해결기 ${version}`,
     modelLabel: (model: string) => `복구 ${model}`,
     reviewRequired: '검증 필요',

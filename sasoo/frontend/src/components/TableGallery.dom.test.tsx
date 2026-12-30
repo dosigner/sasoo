@@ -22,13 +22,14 @@ afterEach(() => {
 });
 
 describe('TableGallery (Axis 16:B)', () => {
-  it('renders an honest Rust P1-8 empty state without fake PDF search buttons', () => {
+  it('says that no table was extracted and points to other places without fake buttons', () => {
     act(() => root.render(<TableGallery tables={[]} visualState="ready" />));
 
-    const empty = container.querySelector('[data-tables-empty-reason="rust-p1-8-unsupported"]');
+    const empty = container.querySelector('[data-tables-empty]');
     expect(empty).not.toBeNull();
     expect(empty?.className).toContain('workbench-empty-state');
-    expect(container.textContent).toContain('PDF 표 자동 추출은 아직 지원하지 않아요');
+    expect(container.textContent).toContain('추출한 표가 없어요');
+    expect(container.textContent).not.toContain('지원하지 않아요');
     expect(container.textContent).toContain('요약 · 종합 탭');
     expect(container.textContent).toContain('레시피 탭');
     // Must not render any fake unwired CTA button

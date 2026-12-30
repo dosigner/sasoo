@@ -1,0 +1,11 @@
+diff --color -ru a/src/fonts/font_dict.rs b/src/fonts/font_dict.rs
+--- a/src/fonts/font_dict.rs
++++ b/src/fonts/font_dict.rs
+@@ -5325,6 +5325,7 @@
+     "star" => '\u{22C6}',
+     "bigstar" => '\u{2605}',
+     "checkmark" => '\u{2713}',
++    "check" => '\u{2713}',
+     "maltese" => '\u{2720}',
+     "arrowleft" => '\u{2190}',
+     "arrowright" => '\u{2192}',

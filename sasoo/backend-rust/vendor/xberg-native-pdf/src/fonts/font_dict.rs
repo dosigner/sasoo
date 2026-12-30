@@ -5325,6 +5325,7 @@ static TEX_MATH_GLYPH_NAMES: phf::Map<&'static str, char> = phf::phf_map! {
     "star" => '\u{22C6}',
     "bigstar" => '\u{2605}',
     "checkmark" => '\u{2713}',
+    "check" => '\u{2713}',
     "maltese" => '\u{2720}',
     "arrowleft" => '\u{2190}',
     "arrowright" => '\u{2192}',

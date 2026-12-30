@@ -1,7 +1,7 @@
 pub mod artifacts;
 pub mod coordinates;
 #[cfg(feature = "pdf-xberg-native")]
-mod enrichment;
+pub(crate) mod enrichment;
 #[cfg(feature = "pdf-xberg-native")]
 mod figures;
 #[cfg(feature = "pdf-xberg-native")]
@@ -12,6 +12,8 @@ pub mod legacy_helper;
 pub mod native;
 #[cfg(feature = "pdf-xberg-native")]
 pub mod process;
+#[cfg(feature = "pdf-xberg-native")]
+mod tables;
 pub mod types;
 
 pub use coordinates::{to_pdf_user_space, to_physical_points};

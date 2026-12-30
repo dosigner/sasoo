@@ -1324,8 +1324,6 @@ export default function AnalysisPanel({
     },
   ];
 
-  // Honest table extraction status cue (never fakes Rust P1-8 extracted tables)
-  const rustTableUnsupported = status?.runtime_state !== undefined && tableList.length === 0;
   const visualsSubTabs: ReadonlyArray<SubTabItem<VisualsSubTab>> = [
     {
       key: 'figures',
@@ -1337,11 +1335,9 @@ export default function AnalysisPanel({
       label: S.workbench.tablesTab,
       cue: tableList.length > 0
         ? String(tableList.length)
-        : rustTableUnsupported
-          ? '미지원'
-          : tables?.visual_state === 'ready'
-            ? '0'
-            : undefined,
+        : tables?.visual_state === 'ready'
+          ? '0'
+          : undefined,
     },
   ];
 
@@ -1908,11 +1904,9 @@ export default function AnalysisPanel({
               <div className="space-y-4">
                 <div className="min-w-0">
                   <p className="text-xs leading-relaxed text-fg-secondary">
-                    {rustTableUnsupported
-                      ? S.workbench.visualSummary.tableTabNone
-                      : (visualSummary.tableLine || '복구한 표 구조와 저장한 CSV/HTML 자산을 한곳에서 확인할 수 있어요.')}
+                    {visualSummary.tableLine || '복구한 표 구조와 저장한 CSV/HTML 자산을 한곳에서 확인할 수 있어요.'}
                   </p>
-                  {!rustTableUnsupported && visualSummary.detailLine && (
+                  {visualSummary.detailLine && (
                     <p className="mt-1 text-2xs text-fg-muted">{visualSummary.detailLine}</p>
                   )}
                 </div>

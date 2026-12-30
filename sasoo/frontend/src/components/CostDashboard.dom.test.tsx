@@ -238,28 +238,13 @@ it('rebinds the model-table ResizeObserver after a refresh with the same model c
   }
 });
 
-it('branches honestly on Rust P1-8 when table extraction is disabled instead of unconditionally showing 표 검증 대기', async () => {
+it('shows the number of tables waiting for review on the Rust backend', async () => {
   const rustData: CostSummary = {
     ...summary(0),
     cost_basis: 'recorded_cost_or_dispatch_rate_estimate',
   };
+  rustData.efficiency = { ...rustData.efficiency!, review_required_tables: 3 };
   const container = await render(rustData, { enablePeriodFilter: true });
-  expect(container.textContent).not.toContain('표 검증 대기');
-  expect(container.textContent).toContain('자동 표 추출 미지원');
-
-  // When legacy extracted tables exist in Rust DB, label them honestly as existing
-  act(() => root?.unmount());
-  root = null;
-  document.body.innerHTML = '';
-
-  const rustWithLegacyTables: CostSummary = {
-    ...rustData,
-    efficiency: {
-      ...rustData.efficiency!,
-      review_required_tables: 3,
-    },
-  };
-  const legacyContainer = await render(rustWithLegacyTables, { enablePeriodFilter: true });
-  expect(legacyContainer.textContent).toContain('기존 표 검증 대기');
-  expect(legacyContainer.textContent).toContain('3건');
+  expect(container.textContent).toContain('표 검증 대기3건');
+  expect(container.textContent).not.toContain('미지원');
 });
