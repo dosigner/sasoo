@@ -431,12 +431,31 @@ pub(crate) struct Image {
     pub page: u32,
     pub bbox: [f32; 4],
     pub caption: Option<String>,
+    /// The number printed in the caption. None for an image that no caption identifies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    /// The drawing was not found, so the image shows the whole page.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub whole_page: bool,
     pub digest: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub encoded: String,
 }
 
 impl Image {
+    pub(super) fn rendered(figure: &super::figures::Figure, bbox: [f32; 4], png: &[u8]) -> Self {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        Self {
+            page: figure.page_index as u32 + 1,
+            bbox,
+            caption: Some(figure.caption.clone()),
+            number: Some(figure.number),
+            whole_page: figure.region.is_none(),
+            digest: super::artifacts::hash(png),
+            encoded: STANDARD.encode(png),
+        }
+    }
+
     fn name(&self, index: usize) -> String {
         format!("embedded-{}.png", index + 1)
     }
@@ -469,9 +488,18 @@ impl Image {
         index: usize,
     ) -> crate::error::Result<()> {
         let path = format!("{folder}/figures/{}", self.name(index));
+        let label = self
+            .number
+            .map_or_else(|| format!("Image {}", index + 1), |n| format!("Fig. {n}"));
+        let status = if self.whole_page {
+            "uncertain"
+        } else {
+            "partial"
+        };
+        // The engine name marks a figure that the native import owns; readers select rows by it.
         tx.execute("INSERT INTO figures(paper_id,figure_num,caption,file_path,page_number,bbox_json,extraction_engine,resolver_version,extraction_status)
-            VALUES(?1,?2,?3,?4,?5,?6,'xberg-embedded-image',?7,'partial')",
-            rusqlite::params![id,format!("Image {}",index+1),self.caption,path,self.page,serde_json::json!(self.bbox).to_string(),self.digest])
+            VALUES(?1,?2,?3,?4,?5,?6,'xberg-embedded-image',?7,?8)",
+            rusqlite::params![id,label,self.caption,path,self.page,serde_json::json!(self.bbox).to_string(),self.digest,status])
             .map_err(crate::storage::db::db_sql_error)?;
         Ok(())
     }
@@ -582,6 +610,7 @@ fn is_uniform_png_bytes(bytes: &[u8]) -> bool {
     )
 }
 
+/// Embedded raster images, for a PDF in which no figure caption was found.
 pub(super) fn extract_images(
     pdf: &PdfDocument,
     index: usize,
@@ -660,6 +689,8 @@ pub(super) fn extract_images(
             page: index as u32 + 1,
             bbox,
             caption: None,
+            number: None,
+            whole_page: false,
             digest: super::artifacts::hash(&bytes),
             encoded: STANDARD.encode(&bytes),
         });

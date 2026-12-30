@@ -920,7 +920,12 @@ impl PdfCandidate {
             cancel,
             operation,
         )?;
-        // Refresh retains registered PNGs and their user-visible identities.
+        // Refresh retains registered PNGs and their user-visible identities. A newer extractor
+        // finds other figures, so the new document must keep describing the registered ones.
+        // Refresh also repairs a damaged version, whose figures cannot be read.
+        if let Ok((_, registered)) = self.load_enriched(id, Some(previous.clone())) {
+            artifact.images = registered.images;
+        }
         for image in &mut artifact.images {
             image.encoded.clear();
         }

@@ -590,6 +590,10 @@ mod tests {
             .unwrap()["id"]
             .as_i64()
             .unwrap();
+        // A refreshed document must still describe the registered figure.
+        service
+            .refresh(PaperId(paper), &CancellationToken::new())
+            .unwrap();
         let artifacts = root.join("analysis-artifacts");
         std::fs::create_dir_all(artifacts.join("results")).unwrap();
         let runtime = super::super::analysis::AnalysisService::read_saved(
@@ -610,7 +614,8 @@ mod tests {
         assert_eq!(list["total"], 1, "{list}");
         let item = &list["figures"][0];
         assert_eq!(item["page_number"], 1);
-        assert_eq!(item["bbox"], json!([40.0, 110.0, 252.0, 230.0]));
+        assert_eq!(item["figure_num"], "Fig. 1");
+        assert_eq!(item["bbox"], json!([30.0, 107.0, 255.0, 233.0]));
         assert_eq!(item["caption"], "Figure 1: Observations.");
         (reader, paper, item["id"].as_i64().unwrap())
     }

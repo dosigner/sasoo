@@ -46,7 +46,7 @@ cargo run --locked --offline --manifest-path sasoo/backend-rust/Cargo.toml \
 
 입력은 100 MiB, 페이지 수는 10000, 반환 텍스트는 64 MiB로 제한한다. 이 값은 probe의 방어 한계이며 측정한 운영 예산이 아니다. 단일 동기 실행 슬롯은 파서 반환까지 유지한다. 취소는 페이지 경계에서 확인하므로 진행 중인 파서 호출을 즉시 중단하거나 강제 종료하지 않는다. XBERG_NATIVE_PDF_MAX_DECOMPRESS_MB 환경 설정은 고정 profile과 충돌하므로 거절한다.
 
-text-layer-v2는 같은 크기와 겹치는 X 범위의 인접 baseline을 한 줄로 X 정렬하던 결함을 수정한다. text-layer-v3는 topological text block 안에서 작은 baseline 차이로 수식 상첨자가 다음 문장으로 이동하던 결함을 수정한다. vendor/xberg-native-pdf의 MIT 원본, upstream revision, 파일별 SHA-256과 최소 patch를 보존하며 registry cache는 수정하지 않는다. engine.revision은 upstream 기반 revision이고 local patch의 SHA-256은 NATIVE_SETTINGS/options identity에 별도로 포함한다. ColumnAware라는 옵션명은 이 glyph-walk API의 내부 줄 정렬이 적용됐다는 증거가 아니므로 실제 assembly 경로를 identity에 기록한다. 전체 읽기 순서 품질, OCR, 검증된 bbox, 구조화된 표와 수식, figure asset과 bbox overlay는 미검증이다. 이전 v1/v2 출력과 legacy sidecar는 유지한다.
+text-layer-v2는 같은 크기와 겹치는 X 범위의 인접 baseline을 한 줄로 X 정렬하던 결함을 수정한다. text-layer-v3는 topological text block 안에서 작은 baseline 차이로 수식 상첨자가 다음 문장으로 이동하던 결함을 수정한다. text-layer-v4는 내용 스트림이 256 KB를 넘는 쪽에서 본문이 사라지던 결함을 수정하고, 그림을 `Fig. N` 캡션 번호마다 1개씩 만든다. 그림 영역은 캡션 옆의 경로와 이미지 위치로 정하고 hayro 0.10.0으로 최대 200 dpi로 그린다. 영역을 찾지 못한 그림은 쪽 전체를 담고 extraction_status를 uncertain으로 저장한다. 캡션을 하나도 찾지 못한 PDF만 이전처럼 내장 이미지를 꺼낸다. vendor/xberg-native-pdf의 MIT 원본, upstream revision, 파일별 SHA-256과 최소 patch를 보존하며 registry cache는 수정하지 않는다. engine.revision은 upstream 기반 revision이고 local patch의 SHA-256은 NATIVE_SETTINGS/options identity에 별도로 포함한다. ColumnAware라는 옵션명은 이 glyph-walk API의 내부 줄 정렬이 적용됐다는 증거가 아니므로 실제 assembly 경로를 identity에 기록한다. 전체 읽기 순서 품질, OCR, 검증된 bbox, 구조화된 표와 수식, bbox overlay는 미검증이다. 이전 v1/v2/v3 출력과 legacy sidecar는 유지한다.
 
 ## 격리된 PDF 업로드/검색 후보
 
