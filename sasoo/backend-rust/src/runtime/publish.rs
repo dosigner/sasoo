@@ -708,6 +708,7 @@ impl AnalysisPublisher {
             &source_hash,
             &stage_inputs,
             &self.paper_authors(scope.paper_id)?,
+            &document.references,
         )?;
         // Only a verified screening skip or review may omit synthesis and diagrams.
         let paper_status = if outputs.contains_key(&AnalysisPhase::Visualization)

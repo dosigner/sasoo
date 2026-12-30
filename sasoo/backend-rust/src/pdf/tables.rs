@@ -317,16 +317,16 @@ fn aligned(page: &Analysis, caption: usize, above: bool) -> Option<(f64, Bounds)
     Some((near, region))
 }
 
-type Word = (String, Bounds);
+pub(super) type Word = (String, Bounds);
 
-fn size(words: &[Word]) -> Option<f64> {
+pub(super) fn size(words: &[Word]) -> Option<f64> {
     let mut sizes: Vec<f64> = words.iter().map(|w| height(&w.1)).collect();
     sizes.sort_by(f64::total_cmp);
     sizes.get(sizes.len() / 2).copied().filter(|s| *s > 0.)
 }
 
 /// Words on one baseline, top line first. A superscript stays on the line that it overlaps.
-fn lines(words: &[Word]) -> Vec<Vec<Word>> {
+pub(super) fn lines(words: &[Word]) -> Vec<Vec<Word>> {
     let Some(size) = size(words).filter(|_| words.len() <= MAX_WORDS) else {
         return Vec::new();
     };
@@ -363,7 +363,7 @@ fn starts_with_digit(text: &str) -> bool {
 
 /// Words that belong together because only a word space separates them. Two values are two cells.
 /// `walls` are the vertical lines of a closed grid. They separate the cells when they exist.
-fn runs(row: &[Word], size: f64, walls: &[f64]) -> Vec<Word> {
+pub(super) fn runs(row: &[Word], size: f64, walls: &[f64]) -> Vec<Word> {
     let column = |b: &Bounds| walls.iter().filter(|x| **x < (b[0] + b[2]) / 2.).count();
     let mut end = 0;
     let mut out: Vec<Word> = Vec::new();
@@ -557,7 +557,7 @@ fn grid(page: &Analysis, region: Bounds) -> Vec<Vec<String>> {
         .collect()
 }
 
-fn append(cell: &mut String, text: &str) {
+pub(super) fn append(cell: &mut String, text: &str) {
     if cell.ends_with('-') && text.starts_with(char::is_lowercase) {
         cell.pop();
     } else if !cell.is_empty() {

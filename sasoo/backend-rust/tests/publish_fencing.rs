@@ -483,6 +483,7 @@ fn gated_core(
         blocks: vec![],
         assets: vec![],
         warnings: vec![],
+        references: vec![],
     };
     let document_bytes = serde_json::to_vec(&document).unwrap();
     let visual_snapshot =

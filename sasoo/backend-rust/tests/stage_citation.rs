@@ -47,6 +47,7 @@ async fn citation_matches_python_requests_and_rows() {
             sections: sections(&case["sections"]),
             citation_body: s(&case["citation_body"]),
             citation_references: s(&case["citation_references"]),
+            references_extracted: false,
             paper_authors: s(&case["paper_authors"]),
         };
         let out = executor
@@ -86,6 +87,7 @@ fn analyzer_matches_python_to_dict() {
     for case in citation_fixture()["analyzer"].as_array().unwrap() {
         let got = analyze_citations(
             case["references"].as_str().unwrap(),
+            false,
             case["body"].as_str().unwrap(),
             &sections(&case["sections"]),
             case["authors"].as_str().unwrap(),

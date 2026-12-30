@@ -241,6 +241,9 @@ pub struct DocumentArtifact {
     pub blocks: Vec<Block>,
     pub assets: Vec<AssetRef>,
     pub warnings: Vec<ExtractionWarning>,
+    /// The reference list, one string per entry. Empty when the engine did not find it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<String>,
 }
 
 impl DocumentArtifact {

@@ -10,7 +10,7 @@ use crate::{
         citation::CitationExecutor,
         completion::validate_stage,
         deep_dive::{DeepDiveExecutor, StageSource},
-        document_context::{Sections, build_document_context_from_text},
+        document_context::{Sections, build_document_context_from_text, use_extracted_references},
         graph::{
             AnalysisPhase, InputCoverage, PhaseExecutor, PipelineDeps, PriorStage, ProviderGateway,
             RunContext, StageInput, StageOutput, run_phase,
@@ -196,7 +196,8 @@ impl RealDriver {
         }
         let config = ctx.snapshot.snapshot();
         validate_chain_providers(&config.provider_roles, mixed_allowed(config))?;
-        let doc = build_document_context_from_text(&full_text, None, "synthetic-text");
+        let mut doc = build_document_context_from_text(&full_text, None, "synthetic-text");
+        use_extracted_references(&mut doc, &ctx.document.references);
         let text_hash = Sha256::digest(full_text.as_bytes()).into();
         let paper_authors = publisher.paper_authors(ctx.scope.paper_id)?;
         Ok(Self {
@@ -322,6 +323,7 @@ impl RealDriver {
             ),
             &format!("{}@{}", pdf.engine, pdf.engine_revision),
         );
+        use_extracted_references(&mut self.doc, &self.ctx.document.references);
         Ok(self)
     }
     pub fn finish_partial(&self, versions: &[crate::types::VersionId]) -> Result<()> {
@@ -456,6 +458,8 @@ impl RealDriver {
                 sections: Sections::from_json(&self.doc["sections"]).0,
                 citation_body: self.input("citation_body"),
                 citation_references: self.input("citation_references"),
+                references_extracted: self.doc["phase_inputs"]["citation_references_extracted"]
+                    == true,
                 paper_authors: self.paper_authors.clone(),
             }),
             Visual => Arc::new(VisualExecutor {
