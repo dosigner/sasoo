@@ -9,6 +9,16 @@ export function analysisIsActive(status: AnalysisStatus): boolean {
     : status.overall_status === 'running' || status.overall_status === 'analyzing';
 }
 
+/** The server reports a stage without a saved result as 'missing', even if the run has not reached it. */
+export function markUnreachedStages(status: AnalysisStatus): AnalysisStatus {
+  if (status.overall_status !== 'pending' && !analysisIsActive(status)) return status;
+  return {
+    ...status,
+    completion_checks: status.completion_checks?.map((check) =>
+      check.status === 'missing' ? { ...check, status: 'pending' } : check),
+  };
+}
+
 export function analysisNeedsReconciliation(status: AnalysisStatus): boolean {
   return status.runtime_state !== undefined
     && !ACTIVE.has(status.runtime_state)

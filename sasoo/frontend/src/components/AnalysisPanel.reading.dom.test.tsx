@@ -655,6 +655,30 @@ describe('AnalysisPanel summary reading', () => {
     expect(container.textContent).toContain('PDF 표 자동 추출을 지원하지 않아요');
   });
 
+  // The server reports every stage without a saved result as "missing", also before and during a run.
+  it.each([
+    ['pending', 'pending', false],
+    ['running', 'running', false],
+    ['failed', 'error', true],
+  ])('treats a missing stage as a failure only after the run ended: %s', async (runtime_state, overall_status, failed) => {
+    const stages = ['screening', 'citation', 'visual', 'recipe', 'deep_dive', 'synthesis', 'visualization', 'review_map'];
+    const response = {
+      ...status, runtime_state, overall_status, progress_pct: 0,
+      phases: status.phases.map((item) => ({ ...item, status: 'pending' })),
+      completion_checks: stages.map((stage) => ({
+        stage, label: stage, status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null,
+      })),
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(response), { headers: { 'content-type': 'application/json' } })));
+    const { getAnalysisStatus } = await vi.importActual<typeof import('@/lib/api')>('@/lib/api');
+    const container = await render(data, { status: await getAnalysisStatus('1') });
+
+    const segments = [...container.querySelectorAll<HTMLElement>('[data-stepper-segment]')];
+    expect(segments.map((segment) => segment.dataset.segStatus)).toEqual(stages.map(() => (failed ? 'missing' : 'pending')));
+    expect(container.querySelector('[data-status-failure]') !== null).toBe(failed);
+    expect(container.textContent?.includes('산출물 없음')).toBe(failed);
+  });
+
   it('surfaces deliverable failures in inline alert and explains disabled reading tools in plain Korean', async () => {
     const failedDeliverable: AnalysisStatus = {
       ...status,

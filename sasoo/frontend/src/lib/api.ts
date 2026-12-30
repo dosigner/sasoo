@@ -1,3 +1,4 @@
+import { markUnreachedStages } from '@/lib/analysisRuntime';
 import type { ChatSelection } from '@/lib/selectionExplain';
 // Sasoo API Client
 // Communicates with FastAPI backend
@@ -134,7 +135,8 @@ export interface PhaseInfo {
 export interface StageCompletion {
   stage: AnalysisPhase | 'synthesis' | 'visualization' | 'review_map';
   label: string;
-  status: 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
+  /** 'pending' is set by markUnreachedStages. The server sends 'missing' instead. */
+  status: 'pending' | 'completed' | 'skipped' | 'partial' | 'missing' | 'error' | 'unsupported';
   reason: string;
   required: string[];
   result_id: number | null;
@@ -833,7 +835,7 @@ export async function getAnalysisReport(paperId: string): Promise<AnalysisReport
 export async function getAnalysisStatus(
   paperId: string
 ): Promise<AnalysisStatus> {
-  return request<AnalysisStatus>(`/analysis/${paperId}/status`);
+  return markUnreachedStages(await request<AnalysisStatus>(`/analysis/${paperId}/status`));
 }
 
 export async function getAnalysisResults(
