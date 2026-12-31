@@ -150,7 +150,7 @@ describe('Workbench analysis confirm modal with local skim', () => {
     expect(dialog.textContent).toContain('설정에서 변경');
     const skimBox = dialog.querySelector('[data-confirm-local-skim]')!;
     expect(skimBox.textContent).toContain('로컬 사전 확인 (무료)');
-    expect(skimBox.textContent).toContain('물리학 (광학)');
+    expect(skimBox.textContent).toContain('물리학 · 광학');
     expect(skimBox.textContent).toContain('8쪽');
     expect(skimBox.textContent).toContain('그림 1');
     expect(skimBox.textContent).toContain('표 1');

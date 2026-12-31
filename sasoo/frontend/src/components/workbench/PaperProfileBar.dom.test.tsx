@@ -20,6 +20,40 @@ vi.mock('@/lib/api', async (actual) => ({
   overrideReadingSession: mocks.overrideReadingSession,
 }));
 
+// Keep Radix Select interactions deterministic in jsdom while exercising real props/options.
+vi.mock('@/components/ui', async (actual) => {
+  const real = await actual<typeof import('@/components/ui')>();
+  return {
+    ...real,
+    Select: ({
+      value,
+      onValueChange,
+      options,
+      disabled,
+      'aria-label': ariaLabel,
+    }: {
+      value: string;
+      onValueChange: (v: string) => void;
+      options: Array<{ value: string; label: string }>;
+      disabled?: boolean;
+      'aria-label'?: string;
+    }) => (
+      <select
+        aria-label={ariaLabel}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onValueChange(e.target.value)}
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    ),
+  };
+});
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let root: Root | null = null;
@@ -89,7 +123,7 @@ function renderBar(props: React.ComponentProps<typeof PaperProfileBar>): HTMLEle
 }
 
 describe('PaperProfileBar', () => {
-  it('renders zero-cost local skim metadata and honest text-deficient warning without glassmorphism', () => {
+  it('renders flush editorial skim overview and honest text-deficient warning without card or glass chrome', () => {
     const skim = baseSkim({
       source_index: {
         ...baseSkim().source_index,
@@ -101,16 +135,17 @@ describe('PaperProfileBar', () => {
     });
     const el = renderBar({ paperId: '8', skim });
     const bar = el.querySelector('[data-paper-profile-bar]')!;
-    expect(bar.textContent).toContain('로컬 문서 확인');
-    expect(bar.textContent).toContain('물리학 (광학)');
+    expect(bar.textContent).toContain('문서 개요');
+    expect(bar.textContent).toContain('물리학 · 광학');
     expect(bar.textContent).toContain('10쪽');
     expect(bar.textContent).toContain('그림 2');
     expect(bar.textContent).toContain('표 1');
     expect(bar.textContent).toContain('참고문헌 34');
     expect(el.querySelector('[data-text-deficient-notice]')?.textContent).toContain('스캔 PDF');
-    // PR #199: no glassmorphism or backdrop-blur inside reading area.
+    // PR #199 + Impeccable: flush divider layout (no floating card box, no blur/glass).
     expect(bar.className).not.toContain('backdrop-blur');
     expect(bar.className).not.toContain('glass');
+    expect(bar.className).not.toContain('rounded-surface');
   });
 
   it('creates a session when absent and submits a classification override preserving original decision', async () => {
@@ -163,14 +198,14 @@ describe('PaperProfileBar', () => {
     act(() => {
       el.querySelector<HTMLButtonElement>('[data-profile-override-open]')!.click();
     });
-    const selects = el.querySelectorAll<HTMLSelectElement>('select');
-    expect(selects.length).toBe(3);
+    const typeSelect = el.querySelector<HTMLSelectElement>('select[aria-label="연구 성격"]')!;
+    const formatSelect = el.querySelector<HTMLSelectElement>('select[aria-label="출판 형식"]')!;
 
     await act(async () => {
-      selects[0].value = 'review';
-      selects[0].dispatchEvent(new Event('change', { bubbles: true }));
-      selects[1].value = 'conference_short';
-      selects[1].dispatchEvent(new Event('change', { bubbles: true }));
+      typeSelect.value = 'review';
+      typeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+      formatSelect.value = 'conference_short';
+      formatSelect.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     await act(async () => {
@@ -190,7 +225,7 @@ describe('PaperProfileBar', () => {
     expect(onSessionUpdated).toHaveBeenCalledWith(updatedSession);
   });
 
-  it('surfaces a calm conflict message when override receives 409 stale revision', async () => {
+  it('renders structured 4-column classification metadata and handles 409 stale revision calmly', async () => {
     const base = baseSkim();
     const skim = baseSkim({
       latest_session: {
@@ -221,8 +256,8 @@ describe('PaperProfileBar', () => {
           primary_sub_domain: 'optics',
           secondary_sub_domains: [],
           legacy_paper_type: 'letter',
-          overridden: false,
-          plan_invalidated: false,
+          overridden: true,
+          plan_invalidated: true,
           needs_resolve: false,
           use_general_strategy: false,
         },
@@ -231,9 +266,11 @@ describe('PaperProfileBar', () => {
     mocks.overrideReadingSession.mockRejectedValue(new ApiError(409, 'Stale revision'));
 
     const el = renderBar({ paperId: '8', skim });
+    expect(el.textContent).toContain('문서 분류');
     expect(el.textContent).toContain('원저 연구');
     expect(el.textContent).toContain('레터');
     expect(el.textContent).toContain('이론');
+    expect(el.querySelector('[data-profile-overridden]')?.className).not.toContain('text-accent');
 
     act(() => {
       el.querySelector<HTMLButtonElement>('[data-profile-override-open]')!.click();

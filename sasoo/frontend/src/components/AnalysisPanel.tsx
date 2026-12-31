@@ -1749,16 +1749,23 @@ export default function AnalysisPanel({
           hidden={activeTab !== 'summary'}
           className="reading-panel-content space-y-5"
         >
-          {paperSkim && paperId && (
+          {paperSkim && paperId ? (
             <PaperProfileBar
               paperId={paperId}
               skim={paperSkim}
               canMutate={canMutateReadingSession}
               onSessionUpdated={onReadingSessionUpdated}
+              headerAction={
+                hasAnySummaryCopy ? (
+                  <CopyButton
+                    text={buildFullSummaryCopyText}
+                    label="요약 전체 복사"
+                    textLabel="전체 복사"
+                  />
+                ) : undefined
+              }
             />
-          )}
-
-          {hasAnySummaryCopy && (
+          ) : hasAnySummaryCopy ? (
             <div className="flex items-center justify-end">
               <CopyButton
                 text={buildFullSummaryCopyText}
@@ -1766,7 +1773,7 @@ export default function AnalysisPanel({
                 textLabel="전체 복사"
               />
             </div>
-          )}
+          ) : null}
 
           <div className="space-y-1">
             <PhaseSection

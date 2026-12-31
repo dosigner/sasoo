@@ -1,5 +1,6 @@
-import { useId, useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { AppIcon } from '@/components/icons';
+import { Select } from '@/components/ui';
 import {
   ApiError,
   createReadingSession,
@@ -61,10 +62,26 @@ const SUB_DOMAIN_LABELS: Record<string, string> = {
   life_sciences: '생명과학',
 };
 
+const RESEARCH_TYPE_OPTIONS = (Object.keys(RESEARCH_TYPE_LABELS) as ResearchType[]).map((value) => ({
+  value,
+  label: RESEARCH_TYPE_LABELS[value],
+}));
+
+const FORMAT_OPTIONS = (Object.keys(FORMAT_LABELS) as PublicationFormat[]).map((value) => ({
+  value,
+  label: FORMAT_LABELS[value],
+}));
+
+const SUB_DOMAIN_OPTIONS = Object.entries(SUB_DOMAIN_LABELS).map(([value, label]) => ({
+  value,
+  label,
+}));
+
 export interface PaperProfileBarProps {
   paperId: string;
   skim: PaperSkimView;
   canMutate?: boolean;
+  headerAction?: ReactNode;
   onSessionUpdated?: (session: ReadingSessionView) => void;
 }
 
@@ -73,13 +90,14 @@ export function formatDomainLabel(broadDomain: string, subDomains: string[]): st
   const subs = subDomains
     .filter((id) => id && id !== 'general')
     .map((id) => SUB_DOMAIN_LABELS[id] ?? id);
-  return subs.length > 0 ? `${broad} (${subs.join(', ')})` : broad;
+  return subs.length > 0 ? `${broad} · ${subs.join(', ')}` : broad;
 }
 
 export default function PaperProfileBar({
   paperId,
   skim,
   canMutate = true,
+  headerAction,
   onSessionUpdated,
 }: PaperProfileBarProps) {
   const effective = skim.latest_session?.effective_classification ?? null;
@@ -97,10 +115,6 @@ export default function PaperProfileBar({
   const [primarySubDomain, setPrimarySubDomain] = useState<string>(
     effective?.primary_sub_domain ?? skim.local_domain_hints.sub_domains[0] ?? 'general',
   );
-
-  const typeSelectId = useId();
-  const formatSelectId = useId();
-  const domainSelectId = useId();
 
   const openEditor = () => {
     setResearchType(effective?.research_type ?? 'original');
@@ -167,81 +181,118 @@ export default function PaperProfileBar({
       ])
     : formatDomainLabel(skim.local_domain_hints.broad_domain, skim.local_domain_hints.sub_domains);
 
+  const methodDisplay = effective && effective.methodologies.length > 0
+    ? effective.methodologies.map((m) => METHODOLOGY_LABELS[m]).join(', ')
+    : '미확인';
+
   return (
     <section
       data-paper-profile-bar
-      aria-label="문서 구조와 다축 분류"
-      className="rounded-surface border border-border/60 bg-surface px-4 py-3 text-xs"
+      aria-label="문서 구조와 분류"
+      className="border-b border-border/45 pb-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-fg-secondary">
-          <span className="font-semibold text-fg">
-            {effective ? '다축 분류' : '로컬 문서 확인'}
-          </span>
-          {effective ? (
-            <>
-              <span className="text-border" aria-hidden="true">·</span>
-              <span className="text-fg">{RESEARCH_TYPE_LABELS[effective.research_type]}</span>
-              <span className="text-border" aria-hidden="true">·</span>
-              <span>{FORMAT_LABELS[effective.publication_format]}</span>
-              {effective.methodologies.length > 0 && (
-                <>
-                  <span className="text-border" aria-hidden="true">·</span>
-                  <span>
-                    {effective.methodologies.map((m) => METHODOLOGY_LABELS[m]).join(', ')}
-                  </span>
-                </>
-              )}
-              <span className="text-border" aria-hidden="true">·</span>
-              <span>{domainDisplay}</span>
-              {effective.overridden && (
-                <>
-                  <span className="text-border" aria-hidden="true">·</span>
-                  <span className="text-accent" data-profile-overridden>
-                    직접 수정됨 (원래 판정 보존)
-                  </span>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <span className="text-border" aria-hidden="true">·</span>
-              <span>{domainDisplay}</span>
-              {structureSummaryParts.length > 0 && (
-                <>
-                  <span className="text-border" aria-hidden="true">·</span>
-                  <span className="tabular-nums text-fg-muted">
-                    {structureSummaryParts.join(' · ')}
-                  </span>
-                </>
-              )}
-            </>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <h4 className="text-sm font-semibold tracking-tight text-fg">
+            {effective ? '문서 분류' : '문서 개요'}
+          </h4>
+          {effective?.overridden && (
+            <span
+              data-profile-overridden
+              className="inline-flex items-center gap-1.5 text-xs text-fg-muted"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-fg-secondary" aria-hidden="true" />
+              직접 수정됨 · 원래 판정 보존
+            </span>
           )}
         </div>
 
-        {canMutate && !editing && (
-          <button
-            type="button"
-            data-profile-override-open
-            onClick={openEditor}
-            className="shrink-0 text-xs font-medium text-fg-muted transition-colors duration-150 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
-            분류 수정
-          </button>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {canMutate && (
+            <button
+              type="button"
+              data-profile-override-open
+              aria-expanded={editing}
+              onClick={() => (editing ? setEditing(false) : openEditor())}
+              className="inline-flex min-h-8 items-center rounded-control border border-border/75 bg-bg/65 px-2.5 text-xs font-medium text-fg-secondary transition-colors duration-150 hover:border-border hover:bg-surface-hover hover:text-fg active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              {editing ? '닫기' : '분류 수정'}
+            </button>
+          )}
+          {headerAction}
+        </div>
       </div>
 
-      {effective && structureSummaryParts.length > 0 && (
-        <p className="mt-1 tabular-nums text-fg-muted">
-          로컬 확인(무료): {structureSummaryParts.join(' · ')}
-        </p>
+      {effective ? (
+        <>
+          <dl className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5 sm:grid-cols-4">
+            <div className="min-w-0">
+              <dt className="text-2xs font-medium text-fg-muted">성격</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-fg" title={RESEARCH_TYPE_LABELS[effective.research_type]}>
+                {RESEARCH_TYPE_LABELS[effective.research_type]}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-2xs font-medium text-fg-muted">형식</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-fg" title={FORMAT_LABELS[effective.publication_format]}>
+                {FORMAT_LABELS[effective.publication_format]}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-2xs font-medium text-fg-muted">방법론</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-fg" title={methodDisplay}>
+                {methodDisplay}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-2xs font-medium text-fg-muted">분야</dt>
+              <dd className="mt-0.5 truncate text-sm font-semibold text-fg" title={domainDisplay}>
+                {domainDisplay}
+              </dd>
+            </div>
+          </dl>
+
+          {structureSummaryParts.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted tabular-nums">
+              <span className="font-medium text-fg-secondary">문서 구성</span>
+              {structureSummaryParts.map((part, idx) => (
+                <span key={part} className="inline-flex items-center gap-2">
+                  {idx > 0 && <span className="text-fg-muted/50" aria-hidden="true">·</span>}
+                  <span>{part}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
+          <div className="min-w-0">
+            <dt className="text-2xs font-medium text-fg-muted">예상 분야</dt>
+            <dd className="mt-0.5 truncate text-sm font-semibold text-fg" title={domainDisplay}>
+              {domainDisplay}
+            </dd>
+          </div>
+          {structureSummaryParts.length > 0 && (
+            <div className="min-w-0">
+              <dt className="text-2xs font-medium text-fg-muted">문서 구성</dt>
+              <dd className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm font-medium text-fg tabular-nums">
+                {structureSummaryParts.map((part, idx) => (
+                  <span key={part} className="inline-flex items-center gap-1.5">
+                    {idx > 0 && <span className="text-fg-muted/55" aria-hidden="true">·</span>}
+                    <span>{part}</span>
+                  </span>
+                ))}
+              </dd>
+            </div>
+          )}
+        </dl>
       )}
 
       {coverage.text_deficient && (
         <p
           role="status"
           data-text-deficient-notice
-          className="mt-1.5 flex items-start gap-1.5 text-warning-fg"
+          className="mt-2.5 flex items-start gap-1.5 text-xs leading-5 text-warning-fg"
         >
           <AppIcon name="warning" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
           <span>추출된 본문 텍스트가 적어요. 스캔 PDF라면 분석 전 원문을 직접 확인해 주세요.</span>
@@ -251,91 +302,78 @@ export default function PaperProfileBar({
       {editing && (
         <div
           data-profile-override-form
-          className="mt-3 space-y-3 border-t border-border/60 pt-3"
+          className="mt-3.5 space-y-3 rounded-surface border border-border/65 bg-bg/70 p-3.5"
         >
-          <p className="text-fg-muted">
-            분류를 수정하면 원래 자동 판정은 그대로 남겨 두고, 이후 분석 계획에만 반영해요.
-          </p>
-          <div className="grid gap-2.5 sm:grid-cols-3">
-            <label htmlFor={typeSelectId} className="space-y-1">
-              <span className="block text-fg-secondary">연구 성격</span>
-              <select
-                id={typeSelectId}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <span className="block text-2xs font-medium text-fg-muted">연구 성격</span>
+              <Select
+                aria-label="연구 성격"
                 value={researchType}
-                onChange={(e) => setResearchType(e.target.value as ResearchType)}
+                onValueChange={(value) => setResearchType(value as ResearchType)}
+                options={RESEARCH_TYPE_OPTIONS}
                 disabled={saving}
-                className="input w-full py-1.5 text-xs"
-              >
-                {(Object.keys(RESEARCH_TYPE_LABELS) as ResearchType[]).map((key) => (
-                  <option key={key} value={key}>
-                    {RESEARCH_TYPE_LABELS[key]}
-                  </option>
-                ))}
-              </select>
-            </label>
+                className="text-xs"
+              />
+            </div>
 
-            <label htmlFor={formatSelectId} className="space-y-1">
-              <span className="block text-fg-secondary">출판 형식</span>
-              <select
-                id={formatSelectId}
+            <div className="space-y-1">
+              <span className="block text-2xs font-medium text-fg-muted">출판 형식</span>
+              <Select
+                aria-label="출판 형식"
                 value={publicationFormat}
-                onChange={(e) => setPublicationFormat(e.target.value as PublicationFormat)}
+                onValueChange={(value) => setPublicationFormat(value as PublicationFormat)}
+                options={FORMAT_OPTIONS}
                 disabled={saving}
-                className="input w-full py-1.5 text-xs"
-              >
-                {(Object.keys(FORMAT_LABELS) as PublicationFormat[]).map((key) => (
-                  <option key={key} value={key}>
-                    {FORMAT_LABELS[key]}
-                  </option>
-                ))}
-              </select>
-            </label>
+                className="text-xs"
+              />
+            </div>
 
-            <label htmlFor={domainSelectId} className="space-y-1">
-              <span className="block text-fg-secondary">세부 분야</span>
-              <select
-                id={domainSelectId}
+            <div className="space-y-1">
+              <span className="block text-2xs font-medium text-fg-muted">세부 분야</span>
+              <Select
+                aria-label="세부 분야"
                 value={primarySubDomain}
-                onChange={(e) => setPrimarySubDomain(e.target.value)}
+                onValueChange={setPrimarySubDomain}
+                options={SUB_DOMAIN_OPTIONS}
                 disabled={saving}
-                className="input w-full py-1.5 text-xs"
-              >
-                {Object.entries(SUB_DOMAIN_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                className="text-xs"
+              />
+            </div>
           </div>
 
           {error && (
-            <p role="alert" className="text-danger-fg">
+            <p role="alert" className="text-xs leading-5 text-danger-fg">
               {error}
             </p>
           )}
 
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => {
-                setEditing(false);
-                setError(null);
-              }}
-              className="btn-ghost px-3 py-1.5 text-xs"
-            >
-              취소
-            </button>
-            <button
-              type="button"
-              data-profile-override-save
-              disabled={saving}
-              onClick={() => void handleSaveOverride()}
-              className="btn-primary px-3 py-1.5 text-xs disabled:opacity-60"
-            >
-              {saving ? '저장하는 중...' : '분류 저장'}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <p className="text-xs text-fg-muted">
+              원래 자동 판정은 그대로 두고, 이후 분석 계획에만 반영해요.
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  setEditing(false);
+                  setError(null);
+                }}
+                className="btn-ghost px-3 py-1.5 text-xs"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                data-profile-override-save
+                disabled={saving}
+                onClick={() => void handleSaveOverride()}
+                className="btn-primary px-3 py-1.5 text-xs disabled:opacity-60"
+              >
+                {saving ? '저장하는 중...' : '분류 저장'}
+              </button>
+            </div>
           </div>
         </div>
       )}
