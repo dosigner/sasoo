@@ -181,11 +181,11 @@ function segmentScale(status: StepSegmentStatus): number {
   switch (status) {
     case 'completed':
     case 'error':
-    case 'missing':
       return 1;
     case 'running':
     case 'partial':
       return 0.55;
+    case 'missing':
     case 'skipped':
     case 'cancelled':
     case 'unsupported':
@@ -193,6 +193,66 @@ function segmentScale(status: StepSegmentStatus): number {
     default:
       return 0;
   }
+}
+
+interface FailureItem {
+  label: string;
+  reason: string | null;
+  kind: 'error' | 'missing';
+}
+
+interface HighlightSummary {
+  key: string;
+  status: StepSegmentStatus;
+  text: string;
+}
+
+function summarizeHighlights(segments: StepSegmentVM[]): HighlightSummary[] {
+  // error와 missing은 바로 아래 요약 줄에서 이유와 함께 정리하므로 여기서 중복 나열하지 않는다.
+  const grouped = new Map<StepSegmentStatus, StepSegmentVM[]>();
+  for (const seg of segments) {
+    if (
+      seg.status !== 'partial'
+      && seg.status !== 'skipped'
+      && seg.status !== 'cancelled'
+      && seg.status !== 'unsupported'
+    ) {
+      continue;
+    }
+    const list = grouped.get(seg.status);
+    if (list) list.push(seg);
+    else grouped.set(seg.status, [seg]);
+  }
+  const result: HighlightSummary[] = [];
+  for (const [status, items] of grouped) {
+    const statusLabel = SEGMENT_STATUS_LABELS[status];
+    const first = items[0];
+    const text = items.length === 1
+      ? `${first.label}: ${statusLabel}`
+      : `${first.label}: ${statusLabel} 외 ${items.length - 1}단계`;
+    result.push({ key: `${status}-${first.id}`, status, text });
+  }
+  return result;
+}
+
+function summarizeFailureGroups(items: FailureItem[]): string {
+  const byReason = new Map<string, string[]>();
+  for (const item of items) {
+    const key = item.reason?.trim() ?? '';
+    const labels = byReason.get(key);
+    if (labels) labels.push(item.label);
+    else byReason.set(key, [item.label]);
+  }
+  const parts: string[] = [];
+  for (const [reason, labels] of byReason) {
+    const subject = labels.length === 1
+      ? labels[0]
+      : labels.length === 2
+        ? `${labels[0]}, ${labels[1]}`
+        : `${labels[0]} 외 ${labels.length - 1}개 단계`;
+    parts.push(reason ? `${subject} — ${reason}` : subject);
+  }
+  return parts.join(' · ');
 }
 
 function segmentTitle(seg: StepSegmentVM): string {
@@ -1177,12 +1237,13 @@ export default function AnalysisPanel({
   const runningPhases = status?.phases.filter((phase) => phase.status === 'running') ?? [];
 
   // Reconcile failures across both core phases and deliverable completion_checks
-  const failedItemsMap = new Map<StageCompletion['stage'], { label: string; reason: string | null }>();
+  const failedItemsMap = new Map<StageCompletion['stage'], FailureItem>();
   for (const phase of status?.phases ?? []) {
     if (phase.status === 'error') {
       failedItemsMap.set(phase.phase, {
         label: PHASE_LABELS[phase.phase],
         reason: phase.error_message?.trim() || null,
+        kind: 'error',
       });
     }
   }
@@ -1192,25 +1253,21 @@ export default function AnalysisPanel({
       failedItemsMap.set(check.stage, {
         label: check.label || STAGE_LABELS[check.stage],
         reason: existing?.reason || check.reason?.trim() || null,
+        kind: existing?.kind === 'error' || check.status === 'error' ? 'error' : 'missing',
       });
     }
   }
   const failedItems = [...failedItemsMap.values()];
-  const failedPhasesText = failedItems
-    .map((item) => (item.reason ? `${item.label} — ${item.reason}` : item.label))
-    .join(', ');
+  const hasActualError = failedItems.some((item) => item.kind === 'error');
+  const failurePrefix = hasActualError ? '실패' : '산출물 없음';
+  const failedPhasesText = summarizeFailureGroups(failedItems);
+  const failedPhasesCopyText = failedItems
+    .map((item) => (item.reason ? `${item.label}: ${item.reason}` : item.label))
+    .join('\n');
 
-  // Non-completed highlights surfaced directly beside/under the 5+3 mini stepper while collapsed
+  // Non-completed highlights surfaced cleanly under the 5+3 mini stepper (grouped, never duplicating missing/error)
   const allSegments = [...stepSegments.core, ...stepSegments.deliverables];
-  const nonCompleteHighlights = allSegments.filter(
-    (seg) =>
-      seg.status === 'partial'
-      || seg.status === 'error'
-      || seg.status === 'missing'
-      || seg.status === 'skipped'
-      || seg.status === 'cancelled'
-      || seg.status === 'unsupported',
-  );
+  const highlightSummaries = summarizeHighlights(allSegments);
 
   const screeningContent = getPhaseContent('screening');
   const citationContent = getPhaseContent('citation');
@@ -1581,20 +1638,20 @@ export default function AnalysisPanel({
                 </div>
               </div>
 
-              {nonCompleteHighlights.length > 0 && (
+              {highlightSummaries.length > 0 && (
                 <div className="mini-stepper-legend" data-stepper-highlights>
-                  {nonCompleteHighlights.map((seg) => (
-                    <span
-                      key={seg.id}
-                      className={
-                        seg.status === 'error' || seg.status === 'missing'
-                          ? 'text-danger-fg'
-                          : seg.status === 'partial'
+                  {highlightSummaries.map((item, idx) => (
+                    <span key={item.key} className="inline-flex items-center gap-2">
+                      {idx > 0 && <span className="text-border" aria-hidden="true">·</span>}
+                      <span
+                        className={
+                          item.status === 'partial'
                             ? 'text-warning-fg'
                             : 'text-fg-muted'
-                      }
-                    >
-                      {seg.label}: {SEGMENT_STATUS_LABELS[seg.status]}
+                        }
+                      >
+                        {item.text}
+                      </span>
                     </span>
                   ))}
                 </div>
@@ -1602,26 +1659,38 @@ export default function AnalysisPanel({
 
               {failedItems.length > 0 && (
                 <div
-                  role="alert"
+                  role={hasActualError ? 'alert' : 'status'}
                   data-status-failure
-                  className="mt-1.5 flex items-start gap-1.5 text-xs leading-snug text-danger-fg"
+                  data-failure-kind={hasActualError ? 'error' : 'missing'}
+                  className={`mt-1 flex items-center gap-1.5 text-xs leading-snug ${
+                    hasActualError ? 'text-danger-fg' : 'text-fg-secondary'
+                  }`}
                 >
-                  <AppIcon name="error" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
+                  <AppIcon
+                    name={hasActualError ? 'error' : 'warning'}
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      hasActualError ? 'text-danger' : 'text-warning'
+                    }`}
+                    aria-hidden="true"
+                  />
                   <span className="min-w-0 flex-1 break-words">
-                    실패: {failedPhasesText}
+                    <span className={hasActualError ? 'font-medium' : 'font-medium text-fg'}>
+                      {failurePrefix}:
+                    </span>{' '}
+                    {failedPhasesText}
                   </span>
-                  <CopyButton text={`실패: ${failedPhasesText}`} label="오류 메시지 복사" size="xs" />
+                  <CopyButton
+                    text={`${failurePrefix}:\n${failedPhasesCopyText}`}
+                    label="오류 메시지 복사"
+                    size="xs"
+                  />
                 </div>
               )}
 
               {showInlineNextAction && (
                 <p
                   data-status-next-action
-                  className={`mt-1.5 text-xs leading-snug ${
-                    workbenchStatus.statusTone === 'warning'
-                      ? 'text-warning-fg'
-                      : 'text-fg-muted'
-                  }`}
+                  className="mt-1 text-xs leading-snug text-fg-muted"
                 >
                   {workbenchStatus.nextActionLabel}
                 </p>
