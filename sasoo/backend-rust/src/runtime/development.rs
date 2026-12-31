@@ -76,6 +76,7 @@ pub fn open(
         migrate_owned_db(&db, &backup)?;
     }
     crate::storage::discussion::ensure_discussion_context(&db)?;
+    crate::storage::migrations::ensure_reading_sessions_schema(&db)?;
     let prepare_pdf = pdf.clone();
     let credential_db = db.clone();
     let approval_root = root.clone();
@@ -271,6 +272,7 @@ pub fn open_production(
         migrate_owned_db(&db, &backup)?;
     }
     crate::storage::discussion::ensure_discussion_context_in(&db, true)?;
+    crate::storage::migrations::ensure_reading_sessions_schema(&db)?;
     if let Err(error) = crate::storage::credentials::CredentialManager::for_db(
         Arc::new(crate::storage::credentials::OsKeyStore),
         db.clone(),

@@ -7,6 +7,7 @@ pub mod paths;
 pub mod settings;
 
 pub mod discussion;
+pub mod reading_sessions;
 
 pub(crate) mod durability;
 mod python_results;

@@ -1284,3 +1284,26 @@ pub fn select_visual_source(plan: &Value, full_text: &str, limit: usize) -> Valu
         "status": status,
     })
 }
+
+/// Additive helper for `paper_profile::local_skim`: counts unique references
+/// without modifying the legacy 5,000-character Abstract/Conclusion path.
+pub fn extract_reference_count(full_text: &str) -> usize {
+    let splitter = SectionSplitter;
+    let sections = splitter.split(full_text);
+    let entries = splitter.extract_reference_entries(&splitter.get_references_text(&sections));
+    if !entries.is_empty() {
+        return entries.len();
+    }
+    let Some(ref_section) = sections.get("references").filter(|s| !strip(s).is_empty()) else {
+        return 0;
+    };
+    let mut seen = BTreeSet::new();
+    for raw in ref_section.split(is_line_break) {
+        let line = strip(raw);
+        if let Some(c) = REFERENCE_START.captures(line) {
+            let num = py_int(c.get(1).or(c.get(2)).unwrap().as_str());
+            seen.insert(num);
+        }
+    }
+    seen.len()
+}

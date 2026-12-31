@@ -1316,6 +1316,147 @@ export async function getCostSummary(period?: CostPeriod): Promise<CostSummary> 
 }
 
 // ---------------------------------------------------------------------------
+// Reading Sessions & Local Skim (Phase 0 — 0-cost skim + multi-axis profile)
+// ---------------------------------------------------------------------------
+
+export type ResearchType = 'original' | 'review' | 'tutorial' | 'perspective' | 'unknown';
+export type PublicationFormat =
+  | 'journal_article'
+  | 'letter'
+  | 'conference_full'
+  | 'conference_short'
+  | 'preprint'
+  | 'unknown';
+export type MethodologyKind = 'theoretical' | 'experimental' | 'computational' | 'synthesis';
+export type FieldFamiliarity = 'familiar' | 'unfamiliar' | 'profile_unset';
+
+export interface SkimCoverageView {
+  total_pages: number;
+  extracted_chars: number;
+  missing_sections: string[];
+  used_fallback_excerpts: boolean;
+  text_deficient: boolean;
+  reference_count: number;
+}
+
+export interface SourceIndexView {
+  title: string | null;
+  venue: string | null;
+  doi: string | null;
+  first_page_label: string | null;
+  abstract_text: string | null;
+  section_headings: string[];
+  figure_captions: string[];
+  table_captions: string[];
+  coverage: SkimCoverageView;
+}
+
+export interface LocalDomainHintsView {
+  broad_domain: string;
+  sub_domains: string[];
+  source: string;
+}
+
+export interface FamiliarityAssessmentView {
+  familiarity: FieldFamiliarity;
+  recommended_quick_check: boolean;
+  matched_areas: string[];
+  matched_topics: string[];
+  detected_broad_domain: string;
+  detected_sub_domains: string[];
+}
+
+export interface ActiveModelView {
+  provider: 'openai' | 'gemini' | string;
+  model: string;
+  display_name: string;
+  profile_key: string;
+  has_api_key: boolean;
+}
+
+export interface EffectiveClassificationView {
+  research_type: ResearchType;
+  publication_format: PublicationFormat;
+  methodologies: MethodologyKind[];
+  broad_domain: string;
+  primary_sub_domain: string;
+  secondary_sub_domains: string[];
+  legacy_paper_type: 'article' | 'letter' | 'review';
+  overridden: boolean;
+  plan_invalidated: boolean;
+  needs_resolve: boolean;
+  use_general_strategy: boolean;
+}
+
+export interface ReadingSessionRecord {
+  session_id: string;
+  owner: string;
+  paper_id: number;
+  provider_profile: string;
+  policy_version: string;
+  document_revision: string;
+  state: string;
+  revision: number;
+  usage_unknown: boolean;
+  last_error: string | null;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface ReadingSessionView {
+  session: ReadingSessionRecord;
+  active_model: ActiveModelView;
+  source_index: SourceIndexView;
+  local_domain_hints: LocalDomainHintsView;
+  familiarity: FamiliarityAssessmentView;
+  paper_profile: Record<string, unknown> | null;
+  effective_classification: EffectiveClassificationView | null;
+}
+
+export interface PaperSkimView {
+  paper_id: number;
+  document_revision: string;
+  source_index: SourceIndexView;
+  local_domain_hints: LocalDomainHintsView;
+  familiarity: FamiliarityAssessmentView;
+  active_model: ActiveModelView;
+  latest_session: ReadingSessionView | null;
+}
+
+export async function getPaperSkim(paperId: string): Promise<PaperSkimView> {
+  return request<PaperSkimView>(`/papers/${paperId}/skim`);
+}
+
+export async function createReadingSession(
+  paperId: string,
+  body: { request_id?: string; bootstrap_from_legacy_screening?: boolean } = {},
+): Promise<ReadingSessionView> {
+  return request<ReadingSessionView>(`/papers/${paperId}/reading-sessions`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function overrideReadingSession(
+  sessionId: string,
+  body: {
+    request_id: string;
+    expected_revision: number;
+    research_type?: ResearchType;
+    publication_format?: PublicationFormat;
+    methodologies?: MethodologyKind[];
+    primary_sub_domain?: string;
+    secondary_sub_domains?: string[];
+    reason?: string;
+  },
+): Promise<ReadingSessionView> {
+  return request<ReadingSessionView>(`/reading-sessions/${sessionId}/override`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+// ---------------------------------------------------------------------------
 // PDF URL helper
 // ---------------------------------------------------------------------------
 
