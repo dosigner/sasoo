@@ -12,7 +12,7 @@ overrides:
   form-data@>=4.0.0 <4.0.6: 4.0.7
   js-yaml@>=4.0.0 <4.3.1: 4.3.3
   lodash@<=4.17.23: 4.18.1
-  minimatch@<3.1.4: 3.1.5
+  minimatch@<3.1.4: 11.0.33
   minimatch@>=5.0.0 <5.1.8: 5.1.9
   nanoid@<3.3.18: 3.3.18
   postcss@<=8.5.22: 8.5.35
@@ -101,9 +101,6 @@ packages:
   '@electron/universal@2.0.3':
     resolution: {integrity: sha512-Wn9sPYIVFRFl5HmwMJkARCCf7rqK/EurkfQ/rJZ14mHP3iYTjZSIOSVonEAnhWeAXwtw7zOekGRlc6yTtZ0t+g==}
     engines: {node: '>=16.4'}
-
-  '@isaacs/nonrecursive-glob-match@1.1.13':
-    resolution: {integrity: sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ==}
 
   '@isaacs/nonrecursive-glob-match@1.1.15':
     resolution: {integrity: sha512-k5L4bTNYePBv0vodIwXOLYyhJRHKI+V0imNgqVNZSAPf7m7Lsrt+4LwmiPAUAkFeNl/d5/V9c59S/IPSreedNg==}
@@ -954,9 +951,6 @@ packages:
     resolution: {integrity: sha512-c3tJtUdqWVMukGJK5Zuw5Ch4dWm3iUYV6+dnHEiAoXedMbXpXBJiP21ZOiUOlYQmsgvORlVZih5gVlDqGQ0ddw==}
     engines: {node: 20 || >=22}
 
-  minimatch@3.1.5:
-    resolution: {integrity: sha512-VgjWUsnnT6n+NUk6eZq77zeFdpW2LWDzP6zFGrCbHXiYNul5Dzqk2HHQ5uFH2DNW5Xbp8+jVzaeNt94ssEEl4w==}
-
   minimatch@5.1.9:
     resolution: {integrity: sha512-7o1wEA2RyMP7Iu7GNba9vc0RWWGACJOCZBJX2GJWip0ikV+wcOsgVuY9uE8CPiyQhkGFSlhuSkZPavN7u1c2Fw==}
     engines: {node: '>=10'}
@@ -1538,8 +1532,6 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@isaacs/nonrecursive-glob-match@1.1.13': {}
-
   '@isaacs/nonrecursive-glob-match@1.1.15': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
@@ -1974,7 +1966,7 @@ snapshots:
 
   dir-compare@4.2.0:
     dependencies:
-      minimatch: 3.1.5
+      minimatch: 11.0.33
       p-limit: 3.1.0
 
   dmg-builder@26.18.0(supports-color@10.2.2):
@@ -2395,16 +2387,12 @@ snapshots:
 
   minimatch@11.0.28:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.13
+      '@isaacs/nonrecursive-glob-match': 1.1.15
       brace-expansion: 5.1.6
 
   minimatch@11.0.33:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.15
-      brace-expansion: 5.1.6
-
-  minimatch@3.1.5:
-    dependencies:
       brace-expansion: 5.1.6
 
   minimatch@5.1.9:
