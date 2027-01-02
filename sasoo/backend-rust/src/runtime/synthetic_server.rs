@@ -204,10 +204,7 @@ fn prepare(db: &Db, fixture: &Fixture, paper: PaperId, legacy: bool) -> Result<A
     })?;
     let config = fixture.config.clone();
     for reference in &config.snapshot().secret_refs {
-        let key = match reference.provider {
-            crate::types::ProviderId::OpenAi => "openai_api_key",
-            crate::types::ProviderId::Gemini => "gemini_api_key",
-        };
+        let key = crate::storage::credentials::setting_name(reference.provider);
         let synthetic: bool = db.blocking_call(move |conn| {
             conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1 AND value='enc:v1:synthetic')",
@@ -217,10 +214,7 @@ fn prepare(db: &Db, fixture: &Fixture, paper: PaperId, legacy: bool) -> Result<A
             .map_err(db_sql_error)
         })?;
         if !legacy && fixture.live_manifest().is_some() {
-            let provider = match reference.provider {
-                crate::types::ProviderId::OpenAi => "openai",
-                crate::types::ProviderId::Gemini => "gemini",
-            };
+            let provider = crate::storage::credentials::provider_name(reference.provider);
             let epoch = reference.epoch.0;
             let installed = db.blocking_call(move |conn| {
                 conn.query_row("SELECT EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?1 AND epoch=?2 AND EXISTS(SELECT 1 FROM settings WHERE key=?3 AND value LIKE 'enc:v1:%' AND value!='enc:v1:synthetic'))",

@@ -239,7 +239,7 @@ fn run_validation_inner(
     )?
     .with_validation_source(rerun.as_ref().map(|job| job.phase), || {
         Ok(match provider {
-            ProviderId::OpenAi => ChainSource::OpenAiPdf {
+            ProviderId::OpenAi | ProviderId::Anthropic => ChainSource::OpenAiPdf {
                 path: input.pdf_path.clone(),
                 sha256: input.budget.source_sha256,
             },
@@ -372,6 +372,7 @@ fn run_synthetic_inner(
         keys: HashMap::from([
             (ProviderId::OpenAi, SecretString::from("synthetic")),
             (ProviderId::Gemini, SecretString::from("synthetic")),
+            (ProviderId::Anthropic, SecretString::from("synthetic")),
         ]),
         cancel: cancel.clone(),
         owner_id: request.identity.owner_id.clone(),

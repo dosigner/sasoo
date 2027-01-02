@@ -82,6 +82,7 @@ fn forbid_secret_fields(value: &Value) -> Result<()> {
                     "apikey",
                     "openaiapikey",
                     "geminiapikey",
+                    "anthropicapikey",
                     "secret",
                     "password",
                     "token",
@@ -156,7 +157,11 @@ pub fn resolve_config(input: &ConfigInput) -> Result<ConfigSnapshot> {
             .get(role)
             .ok_or_else(|| invalid("Missing frozen model for role"))?;
         let effort = input.efforts.get(role).and_then(|v| v.as_deref());
+        if model.starts_with("claude-") != (*provider == ProviderId::Anthropic) {
+            return Err(invalid("Claude models and Anthropic roles must match"));
+        }
         match provider {
+            ProviderId::Anthropic => {}
             ProviderId::Gemini => {
                 if model.starts_with("gpt-") {
                     return Err(invalid("OpenAI model cannot be bound to a Gemini role"));

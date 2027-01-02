@@ -118,6 +118,10 @@ fn approval(
                 HELIUM,
                 Some(sasoo_backend::analysis::model_registry::helium_effort(role).to_owned()),
             ),
+            ProviderId::Anthropic => (
+                sasoo_backend::providers::anthropic::MODEL,
+                Some(sasoo_backend::analysis::model_registry::claude_effort(role).to_owned()),
+            ),
         };
         config.models.insert(role.clone(), model.to_owned());
         config.efforts.insert(role.clone(), effort);

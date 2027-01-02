@@ -55,7 +55,7 @@ export default function Profile() {
 
   const [baseline, setBaseline] = useState<{
     settings_revision?: number;
-    credential_epochs?: { openai: number; gemini: number };
+    credential_epochs?: { openai: number; gemini: number; anthropic?: number };
     research_context: string;
     default_explanation_level: string;
     research_areas: string[];
