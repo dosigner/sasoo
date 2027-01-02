@@ -7,6 +7,7 @@ import {
   getSettings,
   parseAnalysisFocus,
   reconcileAnalysis,
+  reextractVisuals,
   updatePaper,
   type CostSummary,
   type EvidenceAnchor,
@@ -594,6 +595,16 @@ export default function Workbench() {
                     toast.info('미확인 상태를 정리하고 잠금을 해제했어요.');
                   } catch (err) {
                     toast.error(err instanceof Error ? err.message : '미확인 상태를 정리하지 못했어요.');
+                  }
+                }}
+                onReextractVisuals={async () => {
+                  if (!id) return;
+                  try {
+                    await reextractVisuals(id);
+                    await refresh();
+                    toast.success('그림과 표를 다시 추출했어요.');
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : '그림과 표를 다시 추출하지 못했어요.');
                   }
                 }}
                 isRunning={isRunning}

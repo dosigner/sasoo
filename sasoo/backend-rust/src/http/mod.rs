@@ -163,6 +163,7 @@ pub fn declared_routes() -> &'static BTreeMap<String, Vec<String>> {
                 "/api/papers/{paper_id}/extraction",
                 vec!["GET".into(), "POST".into()],
             ),
+            ("/api/papers/{paper_id}/visuals", vec!["POST".into()]),
             ("/api/papers/{paper_id}/search", vec!["GET".into()]),
             (
                 "/api/papers/{paper_id}/selection-context",
@@ -433,7 +434,7 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
             && path.starts_with("/api/papers/")
             && matches!(
                 path.rsplit('/').next(),
-                Some("extraction" | "selection-context" | "search")
+                Some("extraction" | "visuals" | "selection-context" | "search")
             );
         if document_route || (integrated || run.is_some()) && (upload_route || operation_route) {
             let mut response = pdf_candidate::dispatch(candidate.clone(), &path, req).await;

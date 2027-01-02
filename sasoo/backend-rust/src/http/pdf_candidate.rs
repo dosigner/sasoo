@@ -310,12 +310,20 @@ async fn paper_route(
             Err(_) => failure(SasooError::Internal("PDF asset reader stopped".into())),
         };
     }
-    if resource == Some("extraction") && method == Method::POST {
+    if matches!(resource, Some("extraction" | "visuals")) && method == Method::POST {
         let operation = match operation_id(&req) {
             Ok(id) => id,
             Err(e) => return failure(e),
         };
-        return match produce(service, operation, move |s, c| s.refresh(id, &c)).await {
+        let visuals = resource == Some("visuals");
+        let run = move |s: Arc<PdfCandidate>, c: CancellationToken| {
+            if visuals {
+                s.replace_visuals(id, &c)
+            } else {
+                s.refresh(id, &c)
+            }
+        };
+        return match produce(service, operation, run).await {
             Ok(v) => Json(v).into_response(),
             Err(e) => failure(e),
         };

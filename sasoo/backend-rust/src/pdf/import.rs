@@ -823,22 +823,7 @@ impl PdfCandidate {
             operation,
         )?;
         cancelled(cancel)?;
-        let figures = staged.join("figures");
-        if !artifact.images.is_empty() {
-            fs::create_dir(&figures)?;
-        }
-        for (index, image) in artifact.images.iter_mut().enumerate() {
-            cancelled(cancel)?;
-            image.stage(&figures, index)?;
-        }
-        let tables = staged.join("tables");
-        if !artifact.tables.is_empty() {
-            fs::create_dir(&tables)?;
-        }
-        for table in &mut artifact.tables {
-            cancelled(cancel)?;
-            table.stage(&tables)?;
-        }
+        stage_visuals(&mut artifact, &staged, "", cancel)?;
         let version = uuid::Uuid::new_v4().to_string();
         fs::create_dir_all(staged.join(".sasoo-runtime/pdf"))?;
         let receipt = save_version(
@@ -895,10 +880,10 @@ impl PdfCandidate {
             tx.execute("INSERT INTO papers(title,folder_name,domain,agent_used,status,authors,doi,year) VALUES(?1,?2,?3,'general','pending',?4,?5,?6)",params![title,folder_name,metadata.domain,metadata.authors,metadata.doi,metadata.year]).map_err(db_sql_error)?;
             let id=PaperId(tx.last_insert_rowid());
             for (index,image) in artifact.images.iter().enumerate(){
-                image.insert(&tx,id.0,&folder_name,index)?;
+                image.insert(&tx,id.0,&folder_name,"",index)?;
             }
             for table in &artifact.tables {
-                table.insert(&tx,id.0,&folder_name)?;
+                table.insert(&tx,id.0,&folder_name,"")?;
             }
             insert_version(&tx,id,&filename,&saved)?;
             publish_operation(&tx, operation, &saved.version)?;
@@ -908,6 +893,109 @@ impl PdfCandidate {
         drop(_publication_guard);
         #[cfg(test)]
         checkpoint("after_commit")?;
+        self.paper(id)
+    }
+
+    /// Extract the figures and tables of a saved paper again and replace the registered ones. The
+    /// text version stays, so that saved results keep their source. Old files stay on disk.
+    pub fn replace_visuals(&self, id: PaperId, cancel: &CancellationToken) -> Result<Value> {
+        if !self.runtime {
+            return Err(SasooError::Unsupported("A runtime is required".into()));
+        }
+        // A paper of the Python version has no text version, and one of an older extractor is stale.
+        let (source, receipt, _) = match self.load(id, None) {
+            Ok(_) => self.analysis_source(id),
+            Err(SasooError::NotFound(_)) if self.production => self.adopt_legacy(id, cancel),
+            Err(SasooError::Conflict(_)) => {
+                self.refresh(id, cancel)?;
+                self.analysis_source(id)
+            }
+            Err(error) => Err(error),
+        }?;
+        let version = receipt.version;
+        let current = version.clone();
+        self.db
+            .blocking_call(move |conn| check_replaceable(conn, id, &current))?;
+        self.check_authority()?;
+        let operation = self.operation()?;
+        let source_sha256: [u8; 32] =
+            Sha256::digest(read_bounded(&source, MAX_PDF_BYTES as u64)?).into();
+        let mut artifact = self.extract(
+            &PdfInput {
+                path: source.clone(),
+                source_sha256,
+            },
+            &native_options(),
+            cancel,
+            operation,
+        )?;
+        let (folder_name, folder) = self.folder_with_name(id)?;
+        let batch = format!("{}/", uuid::Uuid::new_v4());
+        stage_visuals(&mut artifact, &folder, &batch, cancel)?;
+        self.check_authority()?;
+        let token = cancel.clone();
+        let _publication_guard = self
+            .active
+            .lock()
+            .map_err(|_| SasooError::Internal("PDF publication fence stopped".into()))?;
+        self.db.blocking_call(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(db_sql_error)?;
+            check_replaceable(&tx, id, &version)?;
+            cancelled(&token)?;
+            if hash(&read_bounded(&source, MAX_PDF_BYTES as u64)?) != receipt.source_sha256 {
+                return Err(SasooError::Conflict("Source PDF changed before commit".into()));
+            }
+            // Finding nothing must not remove what the paper has.
+            if !artifact.images.is_empty() {
+                let old: Vec<(i64, Option<String>, Option<String>)> = tx
+                    .prepare("SELECT id,figure_num,detailed_explanation FROM figures WHERE paper_id=?1")
+                    .and_then(|mut stmt| {
+                        stmt.query_map([id.0], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                            .collect()
+                    })
+                    .map_err(db_sql_error)?;
+                let newest = old.iter().map(|row| row.0).max();
+                for (index, image) in artifact.images.iter().enumerate() {
+                    image.insert(&tx, id.0, &folder_name, &batch, index)?;
+                }
+                for (old, label, text) in old {
+                    // The user paid for an explanation. Move it, or keep its figure.
+                    let text = text.filter(|t| !t.trim().is_empty());
+                    let number = label.as_deref().and_then(figure_number);
+                    let moved = match (&text, number) {
+                        (None, _) => true,
+                        (Some(_), None) => false,
+                        (Some(text), Some(number)) => tx
+                            .execute(
+"UPDATE figures SET detailed_explanation=?1 WHERE paper_id=?2 AND figure_num=?3 AND id>?4 AND detailed_explanation IS NULL",
+                                params![text, id.0, format!("Fig. {number}"), newest],
+                            )
+                            .map_err(db_sql_error)?
+                            > 0,
+                    };
+                    if moved {
+                        tx.execute("DELETE FROM figures WHERE id=?1", [old])
+                            .map_err(db_sql_error)?;
+                    }
+                }
+            }
+            if !artifact.tables.is_empty() {
+                tx.execute("DELETE FROM tables WHERE paper_id=?1", [id.0])
+                    .map_err(db_sql_error)?;
+                for table in &artifact.tables {
+                    table.insert(&tx, id.0, &folder_name, &batch)?;
+                }
+            }
+            tx.execute(
+                "UPDATE pdf_candidate_operations SET version=?1 WHERE operation_id=?2",
+                params![version, operation.to_string()],
+            )
+            .map_err(db_sql_error)?;
+            tx.commit().map_err(db_sql_error)
+        })?;
+        drop(_publication_guard);
         self.paper(id)
     }
 
@@ -992,6 +1080,70 @@ impl PdfCandidate {
         checkpoint("after_commit")?;
         self.paper(id)
     }
+}
+
+/// The figures of a paper can change only while nothing uses them.
+fn check_replaceable(conn: &rusqlite::Connection, id: PaperId, version: &str) -> Result<()> {
+    let (idle, explained): (bool, bool) = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM runtime_server_state WHERE singleton=1 AND quiescing=0)
+             AND NOT EXISTS(SELECT 1 FROM runtime_executions WHERE paper_id=?1 AND state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit'))
+             AND NOT EXISTS(SELECT 1 FROM runtime_tombstones WHERE paper_id=?1)
+             AND EXISTS(SELECT 1 FROM pdf_candidate_current WHERE paper_id=?1 AND version=?2),
+             NOT EXISTS(SELECT 1 FROM runtime_operations WHERE paper_id=?1 AND kind='FigureInteractive' AND state IN ('active','recovery_unknown'))",
+            params![id.0, version],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(db_sql_error)?;
+    if !idle {
+        return Err(SasooError::Conflict(
+            "끝나지 않은 분석이 있어요. 분석을 마친 뒤에 다시 추출해 주세요.".into(),
+        ));
+    }
+    if !explained {
+        return Err(SasooError::Conflict(
+            "끝나지 않은 그림 설명이 있어요. 그림 설명을 먼저 확인해 주세요.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Write the image and table files of a document into new folders below `folder`.
+fn stage_visuals(
+    artifact: &mut super::enrichment::NativeDocument,
+    folder: &Path,
+    batch: &str,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let figures = folder.join("figures").join(batch);
+    if !artifact.images.is_empty() {
+        fs::create_dir_all(&figures)?;
+        contained(folder, &figures)?;
+    }
+    for (index, image) in artifact.images.iter_mut().enumerate() {
+        cancelled(cancel)?;
+        image.stage(&figures, index)?;
+    }
+    let tables = folder.join("tables").join(batch);
+    if !artifact.tables.is_empty() {
+        fs::create_dir_all(&tables)?;
+        contained(folder, &tables)?;
+    }
+    for table in &mut artifact.tables {
+        cancelled(cancel)?;
+        table.stage(&tables)?;
+    }
+    Ok(())
+}
+
+/// "Fig. 3", "Figure 3" and "3" name the same figure. "Image 3" and "Figure S3" have no number.
+fn figure_number(label: &str) -> Option<u32> {
+    let label = label.trim().to_lowercase();
+    let label = ["figure", "fig.", "fig", "그림"]
+        .iter()
+        .find_map(|prefix| label.strip_prefix(prefix))
+        .unwrap_or(&label);
+    label.trim().trim_end_matches(['.', ':']).parse().ok()
 }
 
 fn insert_version(

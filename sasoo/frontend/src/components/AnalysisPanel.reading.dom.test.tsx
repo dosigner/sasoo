@@ -70,7 +70,8 @@ function panel(
   citationFocus: CitationFocus | null = null,
   onCitationClick?: (target: CitationTarget) => void,
   options: { status?: AnalysisStatus; figures?: FigureListResponse; tables?: TableListResponse;
-    artifactStatus?: ArtifactStatus; terminalState?: 'cancelled'; onRetryStage?: () => Promise<void> } = {},
+    artifactStatus?: ArtifactStatus; terminalState?: 'cancelled'; onRetryStage?: () => Promise<void>;
+    onReextractVisuals?: () => Promise<void> } = {},
 ) {
   const currentStatus = options.status ?? status;
   const results: AnalysisResults = {
@@ -81,7 +82,7 @@ function panel(
   return <ReadingGuideProvider paperId={paperId}><AnalysisPanel status={currentStatus} results={results} paperId={paperId} figures={options.figures ?? null}
     tables={options.tables ?? null} recipe={null} mermaid={null} visualizations={null} isRunning={false}
     citationFocus={citationFocus} onCitationClick={onCitationClick}
-    onRetryStage={options.onRetryStage} artifactStatus={options.artifactStatus} terminalState={options.terminalState} /></ReadingGuideProvider>;
+    onRetryStage={options.onRetryStage} onReextractVisuals={options.onReextractVisuals} artifactStatus={options.artifactStatus} terminalState={options.terminalState} /></ReadingGuideProvider>;
 }
 
 async function render(payload: Record<string, unknown> = data, options: Parameters<typeof panel>[4] = {}) {
@@ -125,6 +126,28 @@ function phase(container: HTMLElement, name: string): HTMLButtonElement {
   if (!result) throw new Error(`Phase not found: ${name}`);
   return result;
 }
+
+describe('AnalysisPanel visuals', () => {
+  it('extracts figures and tables again only after confirmation', async () => {
+    let finish = () => {};
+    const onReextractVisuals = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    const container = await render(data, {
+      onReextractVisuals, status: { ...status, runtime_state: 'completed', saved_visuals_supported: true },
+    });
+    await act(async () => primaryTab(container, 'visuals').click());
+    const again = button(container, '그림과 표 다시 추출');
+    await act(async () => again.click());
+    expect(onReextractVisuals).not.toHaveBeenCalled();
+    await act(async () => again.click());
+    expect(onReextractVisuals).toHaveBeenCalledTimes(1);
+    expect(again.disabled).toBe(true);
+    expect(again.textContent).toBe('다시 추출하는 중');
+    await act(async () => finish());
+    expect(again.disabled).toBe(false);
+    confirm.mockRestore();
+  });
+});
 
 describe('AnalysisPanel summary reading', () => {
   it('confirms only the failed Rust stage before retry', async () => {

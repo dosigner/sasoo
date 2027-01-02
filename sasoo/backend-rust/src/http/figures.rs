@@ -92,7 +92,7 @@ fn image(reader: &LibraryReader, f: &Figure) -> Result<Vec<u8>> {
         .native_pdf
         .as_ref()
         .ok_or_else(|| SasooError::Forbidden("Native upload required".into()))?;
-    let (receipt, document) = service.load_enriched(id, None)?;
+    let (receipt, _) = service.load(id, None)?;
     let row = reader.paper_row(id)?;
     let folder = reader.paper_dir(&row)?;
     let changed = || SasooError::Conflict("Figure identity changed".into());
@@ -100,22 +100,12 @@ fn image(reader: &LibraryReader, f: &Figure) -> Result<Vec<u8>> {
     if receipt.version != f.version || receipt.source_sha256 != f.source {
         return Err(changed());
     }
-    let index = document
-        .images
-        .iter()
-        .enumerate()
-        .find(|(i, img)| {
-            img.digest == digest
-                && f.path.as_deref()
-                    == Some(&format!(
-                        "{}/figures/embedded-{}.png",
-                        row["folder_name"].as_str().unwrap_or(""),
-                        i + 1
-                    ))
-        })
-        .map(|(i, _)| i + 1)
-        .ok_or_else(changed)?;
-    let path = folder.join("figures").join(format!("embedded-{index}.png"));
+    let path = crate::pdf::enrichment::native_figure(
+        row["folder_name"].as_str().unwrap_or(""),
+        f.path.as_deref().unwrap_or(""),
+    )
+    .map(|relative| folder.join(relative))
+    .ok_or_else(changed)?;
     if path.canonicalize()? != path {
         return Err(changed());
     }
@@ -798,6 +788,78 @@ mod tests {
         let text = String::from_utf8(bytes.to_vec()).unwrap();
         assert!(text.contains("\"needs_reconciliation\":true"), "{text}");
         assert!(reader.analysis(PaperId(paper),"figures").unwrap()["figures"][0]["detailed_explanation"].is_null());
+    }
+
+    #[tokio::test]
+    async fn new_figures_take_the_explanation_and_leave_the_analysis_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (reader, paper, old) = setup(&root);
+        let service = reader.native_pdf.clone().unwrap();
+        let conn = rusqlite::Connection::open(root.join("sasoo.db")).unwrap();
+        let version = service.load(PaperId(paper), None).unwrap().0.version;
+        let none = CancellationToken::new();
+
+        // An operation or an analysis that is not finished still reads the old figures.
+        conn.execute("UPDATE figures SET detailed_explanation='Paid answer'", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO runtime_executions(execution_id,paper_id,paper_epoch,source_sha256,extraction_version,config_bytes,config_hash,settings_revision,state,created_at_ms)
+             VALUES('run',?1,1,zeroblob(32),?2,x'00',zeroblob(32),0,'running',1)",
+            rusqlite::params![paper, version],
+        )
+        .unwrap();
+        assert!(matches!(
+            service.replace_visuals(PaperId(paper), &none),
+            Err(SasooError::Conflict(_))
+        ));
+        conn.execute("UPDATE runtime_executions SET state='succeeded'", [])
+            .unwrap();
+
+        // The second figure has no successor, so its paid answer keeps it.
+        conn.execute(
+            "INSERT INTO figures(paper_id,figure_num,file_path,detailed_explanation) VALUES(?1,'Fig. 9','x/figures/old.png','Other answer')",
+            [paper],
+        )
+        .unwrap();
+        service.replace_visuals(PaperId(paper), &none).unwrap();
+
+        let list = reader.analysis(PaperId(paper), "figures").unwrap();
+        let rows = list["figures"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{list}");
+        let moved = rows.iter().find(|f| f["figure_num"] == "Fig. 1").unwrap();
+        assert_ne!(moved["id"], old);
+        assert_eq!(moved["detailed_explanation"], "Paid answer");
+        assert!(
+            rows.iter()
+                .any(|f| f["detailed_explanation"] == "Other answer")
+        );
+        assert_eq!(
+            service.load(PaperId(paper), None).unwrap().0.version,
+            version
+        );
+        let folder = reader
+            .paper_dir(&reader.paper_row(PaperId(paper)).unwrap())
+            .unwrap();
+        assert!(folder.join("figures/embedded-1.png").is_file());
+
+        // The new figure can be explained, so its file and its row agree.
+        conn.execute("UPDATE figures SET detailed_explanation=NULL", [])
+            .unwrap();
+        let answer = generate(
+            reader.clone(),
+            paper,
+            moved["id"].as_i64().unwrap(),
+            CancellationToken::new(),
+            watch::channel(Progress::default()).0,
+            |request, _, _| async move {
+                assert!(request.images[0].1.starts_with(b"\x89PNG"));
+                Ok(json!({"text":"New answer","model":"fixture","tokens_in":5,"tokens_out":2,"cost_usd":0.001}))
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(answer["explanation"], "New answer");
     }
 
     #[tokio::test]
