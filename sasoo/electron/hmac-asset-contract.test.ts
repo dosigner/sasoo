@@ -32,7 +32,7 @@ vi.mock('electron', () => {
     dialog: {}, shell: {},
   };
 });
-vi.mock('./python-manager', () => ({ PythonManager: class {
+vi.mock('./backend-manager', () => ({ BackendManager: class {
   constructor(config: { backendMode: string }) { state.backend = config.backendMode; }
   start() { return Promise.resolve(); }
   stop() { return Promise.resolve(); }

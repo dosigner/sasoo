@@ -1,4 +1,3 @@
-import type { Backend } from './internal-backend';
 import { contextBridge, ipcRenderer } from 'electron';
 
 const DEFAULT_BACKEND_PORT = 8000;
@@ -18,14 +17,7 @@ export interface OpenDirectoryResult {
   directoryPath?: string;
 }
 
-export interface BackendPreference {
-  active: Backend;
-  next: Backend;
-  overridden: boolean;
-}
-
 export interface ElectronAPI {
-  backendPreference: (next?: Backend) => Promise<BackendPreference | null>;
   // File dialogs
   openDirectory: (options?: {
     title?: string;
@@ -62,8 +54,6 @@ const electronAPI: ElectronAPI = {
   openDirectory: (options) => ipcRenderer.invoke('dialog:openDirectory', options),
 
   // Backend
-  backendPreference: (next) => next === undefined
-    ? ipcRenderer.invoke('backend:preference') : ipcRenderer.invoke('backend:preference', next),
   getBackendPort: () => bundledBackendPort,
   getBackendAuthToken: () => ipcRenderer.invoke('backend:getAuthToken'),
   getBackendAssetToken: (requestPath) => ipcRenderer.sendSync('backend:getAssetToken', requestPath),

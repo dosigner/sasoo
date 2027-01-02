@@ -52,15 +52,15 @@ async function requestBackendShutdown(config: BackendShutdownConfig): Promise<vo
       signal: AbortSignal.timeout(3_000),
     });
     if (!response.ok) {
-      console.warn(`[PythonManager] HTTP shutdown request was rejected with status ${response.status}`);
+      console.warn(`[BackendManager] HTTP shutdown request was rejected with status ${response.status}`);
       return;
     }
-    console.log('[PythonManager] Shutdown request sent via HTTP');
+    console.log('[BackendManager] Shutdown request sent via HTTP');
   } catch (error) {
     if (!(error instanceof Error)) {
       throw error;
     }
-    console.warn('[PythonManager] HTTP shutdown request failed; force-kill fallback remains armed', error.message);
+    console.warn('[BackendManager] HTTP shutdown request failed; force-kill fallback remains armed', error.message);
   }
 }
 
@@ -77,7 +77,7 @@ async function forceKillWindowsTree(child: ChildProcess): Promise<void> {
   await new Promise<void>((resolve) => {
     exec(`taskkill /T /F /PID ${pid}`, (error) => {
       if (error) {
-        console.warn('[PythonManager] taskkill failed; killing the tracked process', error.message);
+        console.warn('[BackendManager] taskkill failed; killing the tracked process', error.message);
         child.kill('SIGKILL');
       }
       resolve();
@@ -122,7 +122,7 @@ export async function stopBackendProcess(
     if (hasExited(child)) {
       return;
     }
-    console.warn('[PythonManager] Graceful shutdown timed out; force killing process tree');
+    console.warn('[BackendManager] Graceful shutdown timed out; force killing process tree');
     await forceKillWindowsTree(child);
     if (!await waitForExit(exitPromise, TERMINATE_EXIT_TIMEOUT_MS)) {
       throw new BackendProcessExitTimeoutError('taskkill');
@@ -133,7 +133,7 @@ export async function stopBackendProcess(
   if (hasExited(child)) {
     return;
   }
-  console.warn('[PythonManager] Graceful shutdown timed out; sending SIGTERM');
+  console.warn('[BackendManager] Graceful shutdown timed out; sending SIGTERM');
   child.kill('SIGTERM');
   if (await waitForExit(exitPromise, TERMINATE_EXIT_TIMEOUT_MS)) {
     return;
@@ -142,7 +142,7 @@ export async function stopBackendProcess(
   if (hasExited(child)) {
     return;
   }
-  console.warn('[PythonManager] SIGTERM timed out; sending SIGKILL');
+  console.warn('[BackendManager] SIGTERM timed out; sending SIGKILL');
   child.kill('SIGKILL');
   if (!await waitForExit(exitPromise, TERMINATE_EXIT_TIMEOUT_MS)) {
     throw new BackendProcessExitTimeoutError('SIGKILL');

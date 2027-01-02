@@ -3,13 +3,13 @@ import { PassThrough } from 'stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { launchBackendProcess } from './backend-process-launcher';
-import { PythonManager } from './python-manager';
+import { BackendManager } from './backend-manager';
 
 vi.mock('./backend-process-launcher', () => ({
   launchBackendProcess: vi.fn(),
 }));
 
-describe('PythonManager shutdown', () => {
+describe('BackendManager shutdown', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -21,8 +21,8 @@ describe('PythonManager shutdown', () => {
     'waits for authenticated HTTP shutdown on POSIX without sending a signal',
     async () => {
       // Given
-      const manager = new PythonManager({
-        backendPath: '/tmp/sasoo-backend',
+      const manager = new BackendManager({
+        backendMode: 'rust',
         port: 8000,
         isDev: false,
       });
@@ -56,8 +56,8 @@ describe('PythonManager shutdown', () => {
     async () => {
       // Given
       vi.useFakeTimers();
-      const manager = new PythonManager({
-        backendPath: '/tmp/sasoo-backend',
+      const manager = new BackendManager({
+        backendMode: 'rust',
         port: 8000,
         isDev: false,
       });
@@ -96,8 +96,8 @@ describe('PythonManager shutdown', () => {
   );
 
   it.runIf(process.platform !== 'win32')('force stops the tracked backend before app exit', async () => {
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
     });
@@ -116,8 +116,8 @@ describe('PythonManager shutdown', () => {
     const oldChild = new ChildProcess();
     const replacement = new ChildProcess();
     vi.mocked(launchBackendProcess).mockReturnValue(oldChild);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
     });
@@ -140,8 +140,8 @@ describe('PythonManager shutdown', () => {
     const oldKill = vi.spyOn(oldChild, 'kill');
     const replacementKill = vi.spyOn(replacement, 'kill');
     let resolveHealth: ((healthy: boolean) => void) | undefined;
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
       healthCheckIntervalMs: 1_000,
@@ -172,8 +172,8 @@ describe('PythonManager shutdown', () => {
     vi.mocked(launchBackendProcess)
       .mockReturnValueOnce(crashedChild)
       .mockReturnValueOnce(replacement);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
       healthCheckIntervalMs: 1_500,
@@ -198,7 +198,7 @@ describe('PythonManager shutdown', () => {
     child.stderr = new PassThrough();
     vi.mocked(launchBackendProcess).mockReturnValue(child);
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const manager = new PythonManager({ backendPath: '/tmp/sasoo-backend', port: 8000, isDev: false });
+    const manager = new BackendManager({ backendMode: 'rust', port: 8000, isDev: false });
     const startup = manager as unknown as { waitForStartup(): Promise<boolean> };
     vi.spyOn(startup, 'waitForStartup').mockImplementation(async () => {
       child.stderr?.emit('data', Buffer.from('보관함 폴더를 찾을 수 없습니다\n'));
@@ -215,8 +215,8 @@ describe('PythonManager shutdown', () => {
   it('rejects startup if ownership is lost after health reports success', async () => {
     const child = new ChildProcess();
     vi.mocked(launchBackendProcess).mockReturnValue(child);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
     });
@@ -235,8 +235,8 @@ describe('PythonManager shutdown', () => {
 
   it('keeps the health timeout active while reading the response body', async () => {
     vi.useFakeTimers();
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
       healthCheckTimeoutMs: 1_000,
@@ -266,8 +266,8 @@ describe('PythonManager shutdown', () => {
     vi.useFakeTimers();
     const child = new ChildProcess();
     vi.mocked(launchBackendProcess).mockReturnValue(child);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
     });
@@ -302,8 +302,8 @@ describe('PythonManager shutdown', () => {
     vi.mocked(launchBackendProcess)
       .mockReturnValueOnce(firstChild)
       .mockReturnValueOnce(secondChild);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
     });
@@ -326,8 +326,8 @@ describe('PythonManager shutdown', () => {
     vi.useFakeTimers();
     const child = new ChildProcess();
     const kill = vi.spyOn(child, 'kill').mockReturnValue(true);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
       healthCheckIntervalMs: 1_000,
@@ -355,8 +355,8 @@ describe('PythonManager shutdown', () => {
 
   it('resumes health checks when unhealthy backend shutdown fails', async () => {
     const child = new ChildProcess();
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
     });
@@ -379,8 +379,8 @@ describe('PythonManager shutdown', () => {
       .mockReturnValueOnce(firstChild)
       .mockReturnValueOnce(failedReplacement)
       .mockReturnValueOnce(healthyReplacement);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
       startupTimeoutMs: 1_000,
@@ -414,8 +414,8 @@ describe('PythonManager shutdown', () => {
       .mockReturnValueOnce(firstChild)
       .mockReturnValueOnce(replacement)
       .mockReturnValueOnce(extraReplacement);
-    const manager = new PythonManager({
-      backendPath: '/tmp/sasoo-backend',
+    const manager = new BackendManager({
+      backendMode: 'rust',
       port: 8000,
       isDev: false,
       maxRestartAttempts: 1,

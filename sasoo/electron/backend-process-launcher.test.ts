@@ -16,41 +16,13 @@ describe('backend process launcher', () => {
     vi.restoreAllMocks();
   });
 
-  it('starts main.py so development uses the authenticated shutdown server', () => {
-    const child = new ChildProcess();
-    vi.mocked(spawn).mockReturnValue(child);
-
-    launchBackendProcess({
-      backendPath: '/tmp/sasoo-backend',
-      port: 8765,
-      isDev: true,
-      pythonPath: '/usr/bin/python3',
-    }, {
-      apiToken: 'api-token',
-      shutdownToken: 'shutdown-token',
-    });
-
-    expect(spawn).toHaveBeenCalledWith(
-      '/usr/bin/python3',
-      ['main.py', '--host', '127.0.0.1', '--port', '8765'],
-      expect.objectContaining({
-        cwd: '/tmp/sasoo-backend',
-        env: expect.objectContaining({
-          SASOO_ENV: 'development',
-          SASOO_API_TOKEN: 'api-token',
-          SASOO_SHUTDOWN_TOKEN: 'shutdown-token',
-        }),
-      }),
-    );
-  });
-
   it.each([
     ['rust-upload-preflight', '--upload-preflight'],
     ['rust-upload-once', '--approved-openai-upload-once'],
   ] as const)('starts %s with its own upload scope', (backendMode, flag) => {
     vi.mocked(spawn).mockReturnValue(new ChildProcess());
     launchBackendProcess({
-      backendPath: '/tmp/backend', port: 8765, isDev: true, pythonPath: '',
+      port: 8765, isDev: true,
       backendMode, rustRoot: '/tmp/validation/new', rustBinary: '/tmp/bin/sasoo-backend',
     }, { apiToken: 'test', shutdownToken: 'test-stop' });
     const [program, args, options] = vi.mocked(spawn).mock.calls.at(-1)!;
@@ -62,7 +34,7 @@ describe('backend process launcher', () => {
   it('launches the normal Rust server with its isolated runtime enabled', () => {
     vi.mocked(spawn).mockReturnValue(new ChildProcess());
     launchBackendProcess({
-      backendPath: '/tmp/backend', port: 8765, isDev: true, pythonPath: '',
+      port: 8765, isDev: true,
       backendMode: 'rust', rustRoot: '/tmp/runtime', rustBinary: '/tmp/bin/sasoo-backend',
     }, { apiToken: 'test', shutdownToken: 'test-stop' });
     const [program, args, options] = vi.mocked(spawn).mock.calls.at(-1)!;
@@ -78,10 +50,8 @@ describe('backend process launcher', () => {
     process.env.SASOO_GEMINI_API_KEY = 'ambient-test-value';
     try {
       launchBackendProcess({
-        backendPath: '/tmp/sasoo-backend',
         port: 8765,
         isDev: true,
-        pythonPath: '',
         backendMode: 'rust-synthetic',
         rustRoot: '/tmp/sasoo-fixture',
         rustBinary: '/tmp/sasoo-rust',
@@ -107,7 +77,7 @@ describe('backend process launcher', () => {
 
 describe('internal binary isolation', () => {
   const config = {
-    backendPath: '/tmp/backend', port: 8765, isDev: false, pythonPath: '',
+    port: 8765, isDev: false,
     internalMode: true, rustRoot: '/tmp/runtime', rustBinary: '/tmp/bin/sasoo-backend',
   };
   const credentials = { apiToken: 'test', shutdownToken: 'test-stop' };
@@ -124,20 +94,9 @@ describe('internal binary isolation', () => {
       SASOO_RUST_ISOLATED_ROOT: config.rustRoot,
     });
   });
-
-  it('pins Python to the same isolated library even in development', () => {
-    vi.mocked(spawn).mockReturnValue(new ChildProcess());
-    launchBackendProcess({ ...config, isDev: true, backendMode: 'python' }, credentials);
-    const [, , options] = vi.mocked(spawn).mock.calls.at(-1)!;
-    expect(options?.env).toMatchObject({
-      SASOO_ENV: 'production', SASOO_APP_DATA_ROOT: config.rustRoot,
-      PYTHON_DOTENV_DISABLED: '1', HOME: config.rustRoot,
-    });
-    expect(options?.env).not.toHaveProperty('SASOO_RUST_DEV_RUNTIME');
-  });
 });
 
-describe('public stage 2 production launch', () => {
+describe('production launch', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     delete process.env.SASOO_RUST_ISOLATED_ROOT;
@@ -148,12 +107,10 @@ describe('public stage 2 production launch', () => {
   });
 
   const base = {
-    backendPath: '/tmp/nonexistent-backend',
     port: 8765,
     isDev: false,
     internalMode: false,
     productionRust: true,
-    pythonPath: '',
     rustBinary: '/tmp/resources/backend-rust/sasoo-backend',
   };
   const credentials = { apiToken: 'prod-token', shutdownToken: 'prod-stop' };
@@ -188,9 +145,5 @@ describe('public stage 2 production launch', () => {
     expect(() => launchBackendProcess({ ...base, isDev: true, backendMode: 'rust' }, credentials)).toThrow();
     expect(() => launchBackendProcess({ ...base, internalMode: true, backendMode: 'rust' }, credentials)).toThrow();
     expect(() => launchBackendProcess({ ...base, rustBinary: undefined, backendMode: 'rust' }, credentials)).toThrow();
-  });
-
-  it('fails closed when public Python rollback bundle is missing', () => {
-    expect(() => launchBackendProcess({ ...base, backendMode: 'python' }, credentials)).toThrow('Bundled Python fallback backend is missing');
   });
 });

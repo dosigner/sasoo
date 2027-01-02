@@ -2,28 +2,27 @@ import type { ChildProcess } from 'child_process';
 import * as crypto from 'crypto';
 
 import { launchBackendProcess } from './backend-process-launcher';
+import type { BackendMode } from './development-backend';
 import { forceKillBackendProcess, stopBackendProcess } from './backend-process-stopper';
 import { LogBatcher } from './log-batcher';
 
-export interface PythonManagerConfig {
-  backendPath: string;
+export interface BackendManagerConfig {
   port: number;
   isDev: boolean;
-  backendMode?: 'python' | 'rust' | 'rust-synthetic' | 'rust-validation-results' | 'rust-upload-preflight' | 'rust-upload-once';
+  backendMode: BackendMode;
   internalMode?: boolean;
   productionRust?: boolean;
   rustRoot?: string;
   rustBinary?: string;
-  pythonPath?: string;
   maxRestartAttempts?: number;
   healthCheckIntervalMs?: number;
   healthCheckTimeoutMs?: number;
   startupTimeoutMs?: number;
 }
 
-export class PythonManager {
+export class BackendManager {
   private process: ChildProcess | null = null;
-  private config: Required<PythonManagerConfig>;
+  private config: Required<BackendManagerConfig>;
   private restartCount: number = 0;
   private isShuttingDown: boolean = false;
   private healthCheckTimer: ReturnType<typeof setInterval> | null = null;
@@ -43,10 +42,8 @@ export class PythonManager {
     this.logForwarder = fn;
   }
 
-  constructor(config: PythonManagerConfig) {
+  constructor(config: BackendManagerConfig) {
     this.config = {
-      pythonPath: '',
-      backendMode: 'python',
       internalMode: false,
       productionRust: false,
       rustRoot: '',
@@ -73,12 +70,11 @@ export class PythonManager {
   }
 
   /**
-   * Start the FastAPI backend server.
-   * Uses bundled sasoo-backend.exe in production, uvicorn in development.
+   * Start the backend server.
    */
   async start(): Promise<void> {
     if (this.process) {
-      console.log('[PythonManager] Process already running');
+      console.log('[BackendManager] Process already running');
       return;
     }
 
@@ -100,7 +96,7 @@ export class PythonManager {
     child.stdout?.on('data', (data: Buffer) => {
       const message = data.toString().trim();
       if (message) {
-        console.log(`[FastAPI] ${message}`);
+        console.log(`[Backend] ${message}`);
         this.logBatcher.push('info', message);
       }
     });
@@ -109,7 +105,7 @@ export class PythonManager {
     child.stderr?.on('data', (data: Buffer) => {
       const message = data.toString().trim();
       if (message) {
-        console.error(`[FastAPI:err] ${message}`);
+        console.error(`[Backend:err] ${message}`);
         this.lastErrorOutput = message.slice(-500);
         this.logBatcher.push('error', message);
       }
@@ -117,8 +113,8 @@ export class PythonManager {
 
     // Handle process exit
     child.on('exit', (code, signal) => {
-      console.log(`[PythonManager] Process exited with code ${code}, signal ${signal}`);
-      // The lines just before death (tracebacks) must reach the renderer now,
+      console.log(`[BackendManager] Process exited with code ${code}, signal ${signal}`);
+      // The lines just before death (panics) must reach the renderer now,
       // not one batch interval later.
       this.logBatcher.flush();
       if (this.process !== child) {
@@ -133,7 +129,7 @@ export class PythonManager {
     });
 
     child.on('error', (error) => {
-      console.error(`[PythonManager] Process error:`, error);
+      console.error(`[BackendManager] Process error:`, error);
       if (this.process !== child) {
         return;
       }
@@ -166,14 +162,14 @@ export class PythonManager {
           this.isShuttingDown = wasShuttingDown;
         }
       }
-      throw new Error(`FastAPI server failed to start within ${this.config.startupTimeoutMs}ms`);
+      throw new Error(`Backend server failed to start within ${this.config.startupTimeoutMs}ms`);
     }
 
     // Start periodic health checks
     launchReady = true;
     this.startHealthChecks();
 
-    console.log('[PythonManager] Backend server is ready');
+    console.log('[BackendManager] Backend server is ready');
   }
 
   /**
@@ -185,7 +181,7 @@ export class PythonManager {
 
       const check = async () => {
         if (Date.now() - startTime > this.config.startupTimeoutMs) {
-          console.error('[PythonManager] Startup timeout exceeded');
+          console.error('[BackendManager] Startup timeout exceeded');
           resolve(false);
           return;
         }
@@ -214,7 +210,7 @@ export class PythonManager {
   }
 
   /**
-   * Check if the FastAPI server is responding.
+   * Check if the backend server is responding.
    */
   async checkHealth(apiToken: string = this.apiToken): Promise<boolean> {
     const controller = new AbortController();
@@ -265,7 +261,7 @@ export class PythonManager {
         return;
       }
       if (!healthy && !this.isShuttingDown && this.process === checkedProcess) {
-        console.warn('[PythonManager] Health check failed');
+        console.warn('[BackendManager] Health check failed');
         void this.recoverUnhealthyProcess(checkedProcess);
       }
     }, this.config.healthCheckIntervalMs);
@@ -278,9 +274,9 @@ export class PythonManager {
       await this.stop();
     } catch (error) {
       if (error instanceof Error) {
-        console.error('[PythonManager] Unhealthy backend shutdown failed:', error.message);
+        console.error('[BackendManager] Unhealthy backend shutdown failed:', error.message);
       } else {
-        console.error('[PythonManager] Unhealthy backend shutdown failed with an unknown error');
+        console.error('[BackendManager] Unhealthy backend shutdown failed with an unknown error');
       }
       this.isShuttingDown = false;
       if (this.process === child) {
@@ -314,17 +310,17 @@ export class PythonManager {
     if (this.isShuttingDown) return;
 
     this.restartCount++;
-    console.warn(`[PythonManager] Crash detected (attempt ${this.restartCount}/${this.config.maxRestartAttempts})`);
+    console.warn(`[BackendManager] Crash detected (attempt ${this.restartCount}/${this.config.maxRestartAttempts})`);
 
     if (this.restartCount > this.config.maxRestartAttempts) {
-      console.error('[PythonManager] Max restart attempts exceeded. Giving up.');
+      console.error('[BackendManager] Max restart attempts exceeded. Giving up.');
       this.stopHealthChecks();
       return;
     }
 
     // Exponential backoff: 1s, 2s, 4s, 8s, 16s
     const delay = Math.min(1000 * Math.pow(2, this.restartCount - 1), 16000);
-    console.log(`[PythonManager] Restarting in ${delay}ms...`);
+    console.log(`[BackendManager] Restarting in ${delay}ms...`);
 
     await new Promise((resolve) => setTimeout(resolve, delay));
 
@@ -332,27 +328,27 @@ export class PythonManager {
 
     try {
       await this.start();
-      console.log('[PythonManager] Successfully restarted after crash');
+      console.log('[BackendManager] Successfully restarted after crash');
     } catch (error) {
-      console.error('[PythonManager] Restart failed:', error);
+      console.error('[BackendManager] Restart failed:', error);
       if (!this.isShuttingDown && !this.process) {
         void this.handleCrash();
       }
     }
   }
 
-  /** Gracefully stop the FastAPI server, escalating only after bounded waits. */
+  /** Gracefully stop the backend server, escalating only after bounded waits. */
   async stop(): Promise<void> {
     this.isShuttingDown = true;
     this.stopHealthChecks();
     this.logBatcher.flush();
 
     if (!this.process) {
-      console.log('[PythonManager] No process to stop');
+      console.log('[BackendManager] No process to stop');
       return;
     }
 
-    console.log('[PythonManager] Stopping FastAPI server...');
+    console.log('[BackendManager] Stopping backend server...');
     const child = this.process;
     await stopBackendProcess(child, {
       port: this.config.port,
@@ -362,7 +358,7 @@ export class PythonManager {
     if (this.process === child) {
       this.process = null;
     }
-    console.log('[PythonManager] FastAPI server stopped');
+    console.log('[BackendManager] Backend server stopped');
   }
 
   async forceStop(): Promise<void> {

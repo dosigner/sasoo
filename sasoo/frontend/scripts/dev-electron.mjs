@@ -8,7 +8,7 @@ import { developmentBackend } from '../../dist-electron/development-backend.js';
 
 const mode = developmentBackend(process.env, true);
 if (mode !== 'rust') {
-  execFileSync(process.execPath, [process.env.npm_execpath, 'dev:legacy'], { stdio: 'inherit' });
+  execFileSync(process.execPath, [process.env.npm_execpath, 'dev:validation'], { stdio: 'inherit' });
 } else {
   execFileSync('cargo', ['build', '--locked', '--manifest-path', 'backend-rust/Cargo.toml',
     '--features', 'pdf-xberg-native', '--target-dir', 'backend-rust/target'], { stdio: 'inherit' });

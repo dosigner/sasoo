@@ -94,7 +94,7 @@ export function SettingRow({
 
 // "하나 고르기" 세그먼트 컨트롤. 동심원 반경(외곽 12px = 6px 패딩 + 내부 6px)과
 // 32px 버튼 리듬으로 정렬한다.
-// 분야 숙련도, 논문 읽기 경험, 테마, 도해 품질, 분석 서버가 같은 컨트롤을 쓴다.
+// 분야 숙련도, 논문 읽기 경험, 테마, 도해 품질이 같은 컨트롤을 쓴다.
 export function SegmentGroup({
   options,
   value,

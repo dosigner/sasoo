@@ -35,8 +35,7 @@ export const S = {
     topicsTooMany: (n: number) => `주제는 8개까지 저장할 수 있어요. 지금 ${n}개예요.`,
     levelTitle: '설명 눈높이',
     levelDesc: '분석이 나에게 설명하는 깊이와 관점을 맞춰요.',
-    // 아래 세 표의 키는 backend/api/analysis_context.py의 표와 집합이 같아야 한다
-    // (test_analysis_context.py가 고정). 라벨만 여기서 바꾼다.
+    // 아래 세 표의 키는 백엔드 설정이 받는 값과 집합이 같아야 한다. 라벨만 여기서 바꾼다.
     fieldExpertise: {
       novice: '입문',
       basic: '기초 이해',
@@ -63,7 +62,7 @@ export const S = {
 
   // ── Levels (설명 수준) ──
   // preview는 그 수준에서 분석이 실제로 따르는 규칙을 한 줄로 옮긴 것이다.
-  // backend/api/analysis_context.py의 EXPLANATION_LEVELS와 뜻이 같아야 한다
+  // 백엔드 프롬프트의 설명 수준 규칙과 뜻이 같아야 한다
   // (예시 문장은 분야가 고정돼 다른 분야 사용자에게 기준이 안 됐다).
   // LevelSlider와 LevelCards가 이 값을 공유한다 - 단일 출처.
   levels: {
@@ -534,9 +533,6 @@ export const S = {
     analysisSectionDesc: '논문을 보관함에 추가했을 때의 자동 분석 동작을 정해요.',
     autoAnalyze: '업로드 후 자동 분석',
     autoAnalyzeHelp: '논문을 보관함에 추가한 뒤 곧바로 분석을 시작해요.',
-    pdfParser: 'PDF 문서 파서',
-    pdfParserHelp: '기본 배포에는 로컬 Java 기반 문서 파서를 사용해요. 용량이 큰 OCR 엔진은 제외돼 있어요.',
-    pdfParserJava: '로컬 기본 파서 (Java)',
     extractionPipeline: '그림·표 추출 방식',
     extractionPipelineHelp: '기본값은 표준 후보 추출 방식이에요.',
     extractionPipelineResolverV1: '표준 후보 추출',

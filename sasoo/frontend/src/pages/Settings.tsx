@@ -7,7 +7,6 @@ import {
   updateSettings,
   type Settings as SettingsType,
 } from '@/lib/api';
-import { BackendSelector } from '@/components/settings/BackendSelector';
 import { AgentPrompts } from '@/components/settings/AgentPrompts';
 import CostDashboard from '@/components/CostDashboard';
 import { useToast } from '@/components/Toast';
@@ -400,7 +399,6 @@ export default function Settings() {
       )}
 
       <div className="space-y-6">
-        <BackendSelector />
         {baselineSettings.mutation_supported === false && (
           <p className="archive-inline-status archive-inline-status-warning" role="status">현재 읽기 전용 실행 환경에서는 공급사, API 키, 보관함 설정을 바꿀 수 없어요. 화면 테마는 이 기기에서만 바꿀 수 있어요.</p>
         )}
