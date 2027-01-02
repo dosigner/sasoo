@@ -310,7 +310,7 @@ function GenerateImage({ paperId, runToken, model, refresh }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   async function generate() {
-    if (busy || !window.confirm(`PaperBanana 이미지를 만들면 승인한 한도에서 ${model || '이미지 모델'}을 최대 1회 호출해요. 비용이 발생할 수 있어요. 계속할까요?`)) return;
+    if (busy || !window.confirm(`PaperBanana 이미지를 만들면 승인한 한도에서 글 모델과 ${model || '이미지 모델'}을 각각 최대 1회 호출해요. 비용이 발생할 수 있어요. 계속할까요?`)) return;
     setBusy(true);
     setError(false);
     try {

@@ -94,6 +94,7 @@ pub(super) fn prepare(
     input.pdf_identity.options_hash = document.extraction_options_sha256.ok_or_else(invalid)?;
     input.limits.remove("synthetic_pdf_input");
     input.limits.insert("single_attempt".into(), 1);
+    crate::analysis::visualization::enable(&mut input.limits);
     input
         .prompt_schema_hashes
         .insert(APPROVAL.into(), Sha256::digest(&raw).into());
@@ -263,6 +264,7 @@ pub(super) fn prepare_production(
         cache_version: "production-v1".into(),
         secret_refs: vec![SecretRef { provider, epoch }],
     };
+    crate::analysis::visualization::enable(&mut input.limits);
     apply_role_registry(&mut input, &CORE_ANALYSIS_ROLES, &model_settings)?;
     super::development::apply_paper_analysis_options(db, paper, &mut input)?;
     let policy_digest: [u8; 32] = Sha256::digest(PRODUCTION_POLICY.as_bytes()).into();

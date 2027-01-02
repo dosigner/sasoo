@@ -797,6 +797,9 @@ mod approval_tests {
         use crate::analysis::{graph::AnalysisPhase, pipeline_driver::RealDriver};
         let frozen = fixture.config.snapshot();
         assert_eq!(frozen.frozen_agent_catalog.len(), 5);
+        assert!(crate::analysis::visualization::html_enabled(
+            &fixture.config
+        ));
         assert_eq!(frozen.profile["explanation_level"], "undergrad");
         assert_eq!(frozen.profile["research_areas"], json!(["optics"]));
         assert!(!frozen.profile.to_string().contains("do-not-forward"));

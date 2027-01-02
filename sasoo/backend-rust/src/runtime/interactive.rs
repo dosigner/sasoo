@@ -340,6 +340,12 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
     if stream {
         body["stream"] = json!(true);
     }
+    if p.purpose == "image" {
+        // Match the 3:2 landscape of the GPT Image request.
+        body["response_format"]["aspect_ratio"] = json!("3:2");
+        body["response_format"]["image_size"] = json!("2K");
+        body["generation_config"] = json!({"thinking_level":"high"});
+    }
     if !req.images.is_empty() {
         let text = body.get_mut("input").map(Json::take);
         let mut content = match p.provider {

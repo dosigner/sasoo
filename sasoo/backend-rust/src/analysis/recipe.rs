@@ -5,6 +5,7 @@ mod text;
 use crate::{
     analysis::{
         cache::{CacheInput, phase_cache_key},
+        flow,
         graph::{
             AnalysisPhase, PhaseExecutor, ProviderGateway, RunContext, StageInput, StageOutput,
         },
@@ -50,10 +51,11 @@ pub fn domain_hint(screening_text: &str) -> &'static str {
 
 pub fn instruction(screening_text: &str) -> String {
     format!(
-        "{}{}{}",
+        "{}{}{}{}",
         text::INSTRUCTION_HEAD,
         domain_hint(screening_text),
-        text::INSTRUCTION_TAIL
+        text::INSTRUCTION_TAIL,
+        flow::INSTRUCTION
     )
 }
 
@@ -113,6 +115,8 @@ impl PhaseExecutor for RecipeExecutor {
                     .map(u64::from),
             })?)
             .unwrap_or_default();
+            let mut schema = crate::analysis::screening::stage::stage_schema("recipe")?;
+            schema["properties"]["flow"] = flow::schema();
             let mut ids = Vec::new();
             let call = ChainCall {
                 phase: "recipe",
@@ -123,7 +127,7 @@ impl PhaseExecutor for RecipeExecutor {
                 source: self.source.clone(),
                 restart_context: chain_restart_context(&previous_results(input), 4000),
                 choice: choice.clone(),
-                schema: crate::analysis::screening::stage::stage_schema("recipe")?,
+                schema,
                 single_attempt: self.single_attempt,
                 max_output_tokens: self.max_output_tokens,
             };
@@ -131,6 +135,7 @@ impl PhaseExecutor for RecipeExecutor {
             let cleaned = clean_llm_json(result["text"].as_str().unwrap_or(""));
             result["text"] = match python_loads(&cleaned) {
                 Some(mut payload) => {
+                    flow::drop_invalid(&mut payload);
                     if payload.is_object() && !is_error_result(&cleaned) {
                         payload["_input_coverage"] = input_coverage(
                             source_text,
@@ -170,6 +175,23 @@ fn contains_span(source: &str, excerpt: &str) -> bool {
                     .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit())));
         !cut_left && !cut_right
     })
+}
+
+/// Check only that the quote is on the claimed page. A step has no single value to compare.
+pub(super) fn step_status(item: &Json, pages: &[(u64, String)]) -> &'static str {
+    if item["source_tag"] == "inferred" {
+        return "inferred";
+    }
+    let quote = super::completion::evidence_text(item["evidence_quote"].as_str().unwrap_or(""));
+    let found = |p: &&(u64, String)| !quote.is_empty() && contains_span(&p.1, &quote);
+    let page = item["evidence_page"].as_u64();
+    if pages.iter().filter(found).any(|p| Some(p.0) == page) {
+        "verified"
+    } else if pages.iter().any(|p| found(&p)) {
+        "page_mismatch"
+    } else {
+        "unverified"
+    }
 }
 
 pub(super) fn parameter_status(item: &Json, pages: &[(u64, String)]) -> &'static str {

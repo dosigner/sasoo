@@ -1,35 +1,52 @@
 //! Build visualizations from the method saved for this execution.
 use crate::{
-    analysis::{calculator, config::ConfigSnapshot, stage::parse_summary_json},
+    analysis::{
+        calculator,
+        config::ConfigSnapshot,
+        flow::{Flow, MAX_STEPS},
+        stage::parse_summary_json,
+    },
     error::{Result, SasooError},
     providers::types::{InputPart, NewRequestSpec, ProviderInput},
     types::{Hash256, Json, ProviderId},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::json;
-use std::fmt::Write;
+use std::{collections::BTreeMap, fmt::Write};
 
 pub const MODE_LIMIT: &str = "development_method_diagram";
 pub const HTML_LIMIT: &str = "development_method_html_v1";
 pub const IMAGE_LIMIT: &str = "development_image_renderer";
 pub const IMAGE_MODEL: &str = "gemini-nano-banana-3";
-pub const MAX_IMAGE_BASE64: usize = 8 * 1024 * 1024;
+// The transport accepts 16 MiB responses, so a paid 2K image fits below that.
+pub const MAX_IMAGE_BASE64: usize = 14 * 1024 * 1024;
 const PNG_DATA: &str = "data:image/png;base64,";
-const IMAGE_SIZE: u32 = 1536;
-const MAX_STEPS: usize = 16;
+// Nano Banana 3 returns 2496x1664 for a 3:2 image at 2K.
+const IMAGE_SIZE: u32 = 2560;
 const MAX_LABEL_CHARS: usize = 100;
 
-pub fn enabled(config: &ConfigSnapshot) -> bool {
-    let limits = &config.snapshot().limits;
-    limits.get(MODE_LIMIT) == Some(&1) && limits.get("synthetic_pdf_input") == Some(&1)
+/// Record the free diagrams in a new run. Older runs keep the plan they started with.
+pub fn enable(limits: &mut BTreeMap<String, u64>) {
+    for key in [MODE_LIMIT, HTML_LIMIT] {
+        limits.insert(key.into(), 1);
+    }
 }
 
-fn label(text: &str) -> String {
+pub fn enabled(config: &ConfigSnapshot) -> bool {
+    config.snapshot().limits.get(MODE_LIMIT) == Some(&1)
+}
+
+/// Extra provider calls inside this stage belong to recorded development runs only.
+pub(super) fn replayed(config: &ConfigSnapshot) -> bool {
+    config.snapshot().limits.get("synthetic_pdf_input") == Some(&1)
+}
+
+pub(super) fn label(text: &str) -> String {
     // Input text is data only. Only this module can emit Mermaid syntax.
     let normalized = text
         .chars()
         .map(|c| {
-            if c.is_alphanumeric() || ".,()+/-°±−×÷≤≥≈≠∼∞·".contains(c) {
+            if c.is_alphanumeric() || ".,()+/-%°±−×÷≤≥≈≠∼∞·".contains(c) {
                 c
             } else {
                 ' '
@@ -60,25 +77,34 @@ pub fn plan(recipe_row: &Json, deep_dive_row: &Json, include_html: bool) -> Resu
             .map_err(|_| SasooError::Incomplete("Visualization source is invalid".into()))
     };
     let recipe = parse(recipe_row)?;
-    let mut steps: Vec<_> = recipe["steps"]
+    // Keep the saved position, because the relations refer to it.
+    let (mut positions, mut steps): (Vec<_>, Vec<_>) = recipe["steps"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(Json::as_str)
-        .map(label)
-        .filter(|s| !s.is_empty())
+        .enumerate()
+        .filter_map(|(i, step)| Some((i + 1, label(step.as_str()?))))
+        .filter(|(_, s)| !s.is_empty())
         .take(MAX_STEPS + 1)
-        .collect();
+        .unzip();
     let truncated = steps.len() > MAX_STEPS;
     steps.truncate(MAX_STEPS);
+    positions.truncate(MAX_STEPS);
+    let flow = Flow::read(&recipe).filter(|_| !steps.is_empty());
     let (title, description) = if steps.is_empty() {
-        let deep = parse(deep_dive_row)?;
-        let summary = label(deep["method_summary"].as_str().unwrap_or_default());
-        if summary.is_empty() {
-            return Err(SasooError::Incomplete(
-                "No method text is available for visualization".into(),
-            ));
-        }
+        // A paper without a deep dive still has a recipe goal.
+        let summary = [
+            parse(deep_dive_row)?["method_summary"].as_str(),
+            recipe["objective"].as_str(),
+            recipe["title"].as_str(),
+        ]
+        .into_iter()
+        .flatten()
+        .map(label)
+        .find(|s| !s.is_empty())
+        .ok_or_else(|| {
+            SasooError::Incomplete("No method text is available for visualization".into())
+        })?;
         steps.push(summary);
         ("방법 개요", "저장된 심층 분석의 방법 요약을 도식화했어요.")
     } else if truncated {
@@ -86,16 +112,18 @@ pub fn plan(recipe_row: &Json, deep_dive_row: &Json, include_html: bool) -> Resu
             "재현 절차",
             "저장된 레시피의 처음 16개 단계를 도식화했어요.",
         )
+    } else if flow.is_some() {
+        (
+            "재현 절차",
+            "저장된 레시피의 단계와 연결 관계로 구성한 흐름도예요.",
+        )
     } else {
         ("재현 절차", "저장된 레시피의 순서대로 구성한 흐름도예요.")
     };
-    let mut mermaid = String::from("flowchart TD\n");
-    for (index, step) in steps.iter().enumerate() {
-        writeln!(mermaid, "  s{index}[\"{step}\"]").expect("writing to a string");
-        if index > 0 {
-            writeln!(mermaid, "  s{} --> s{index}", index - 1).expect("writing to a string");
-        }
-    }
+    let mermaid = match &flow {
+        Some(flow) => connected(&positions, &steps, flow),
+        None => sequence(&steps),
+    };
     let mut items = vec![json!({
         "id":1,"title":title,"tool":"mermaid","diagram_type":"flowchart","category":"methodology",
         "block":"method","description":description,"mermaid_code":mermaid,"status":"completed"
@@ -108,6 +136,59 @@ pub fn plan(recipe_row: &Json, deep_dive_row: &Json, include_html: bool) -> Resu
         }));
     }
     Ok(json!({"total_count":items.len(),"items":items}))
+}
+
+fn sequence(steps: &[String]) -> String {
+    let mut mermaid = String::from("flowchart TD\n");
+    for (index, step) in steps.iter().enumerate() {
+        writeln!(mermaid, "  s{index}[\"{step}\"]").expect("writing to a string");
+        if index > 0 {
+            writeln!(mermaid, "  s{} --> s{index}", index - 1).expect("writing to a string");
+        }
+    }
+    mermaid
+}
+
+/// Draw the reported groups, branches and loops. Steps without a title keep their text.
+fn connected(positions: &[usize], steps: &[String], flow: &Flow) -> String {
+    let index = |step: usize| positions.iter().position(|p| *p == step);
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for (i, (position, step)) in positions.iter().zip(steps).enumerate() {
+        let node = flow.nodes.iter().find(|n| n.step == *position);
+        let title = node.map(|n| label(&n.title)).filter(|t| !t.is_empty());
+        let group = node.map(|n| label(&n.group)).unwrap_or_default();
+        let line = format!("s{i}[\"{}\"]", title.as_ref().unwrap_or(step));
+        match groups.iter_mut().find(|(name, _)| *name == group) {
+            Some((_, lines)) => lines.push(line),
+            None => groups.push((group, vec![line])),
+        }
+    }
+    let mut out = vec!["flowchart TD".to_owned()];
+    for (g, (name, lines)) in groups.iter().enumerate() {
+        if name.is_empty() {
+            out.extend(lines.iter().map(|l| format!("  {l}")));
+        } else {
+            out.push(format!("  subgraph g{g}[\"{name}\"]"));
+            out.extend(lines.iter().map(|l| format!("    {l}")));
+            out.push("  end".into());
+        }
+    }
+    for edge in &flow.edges {
+        let (Some(from), Some(to)) = (index(edge.from), index(edge.to)) else {
+            continue;
+        };
+        let arrow = if edge.kind == "feedback" {
+            "-.->"
+        } else {
+            "-->"
+        };
+        let text = match label(&edge.label) {
+            text if text.is_empty() => text,
+            text => format!("|\"{text}\"|"),
+        };
+        out.push(format!("  s{from} {arrow}{text} s{to}"));
+    }
+    out.join("\n") + "\n"
 }
 
 // Rebuild from a bounded sequence of labels. Generated syntax and scripts never enter the renderer.
@@ -168,7 +249,7 @@ fn method_explorer(steps: &[String]) -> String {
 }
 
 pub fn image_enabled(config: &ConfigSnapshot) -> bool {
-    enabled(config) && config.snapshot().limits.get(IMAGE_LIMIT) == Some(&1)
+    enabled(config) && replayed(config) && config.snapshot().limits.get(IMAGE_LIMIT) == Some(&1)
 }
 
 pub fn image_request(plan: &Json, source: Hash256) -> Result<NewRequestSpec> {
@@ -350,6 +431,36 @@ mod tests {
             r#"<li aria-current="step">A &lt; B &amp; &lt;script&gt;source&lt;/script&gt;</li>"#
         ));
         assert!(!html.contains(r#"type="range""#));
+    }
+
+    #[test]
+    fn flowchart_draws_reported_branches_groups_and_loops() {
+        let node = |step: i64, title: &str, group: &str| json!({"step":step,"title":title,"group":group,"inputs":[],"outputs":[]});
+        let recipe = json!({"steps":["나눠","  ","학습해","평가해"],"flow":{
+            "nodes":[node(1,"데이터 나누기","준비"),node(3,"학습\"] x","모델"),node(4,"","모델")],
+            "edges":[{"from":1,"to":3,"label":"학습 (80%)","kind":"flow"},{"from":1,"to":4,"label":"","kind":"flow"},
+                {"from":4,"to":3,"label":"손실","kind":"feedback"},{"from":2,"to":3,"label":"","kind":"flow"}]}});
+        let row = json!({"result":recipe.to_string()});
+        let output = plan(&row, &Json::Null, true).unwrap();
+        assert!(valid_plan(&output));
+        assert_eq!(
+            output["items"][0]["mermaid_code"],
+            "flowchart TD\n  subgraph g0[\"준비\"]\n    s0[\"데이터 나누기\"]\n  end\n  \
+             subgraph g1[\"모델\"]\n    s1[\"학습 x\"]\n    s2[\"평가해\"]\n  end\n  \
+             s0 -->|\"학습 (80%)\"| s1\n  s0 --> s2\n  s2 -.->|\"손실\"| s1\n"
+        );
+    }
+
+    #[test]
+    fn a_recipe_without_steps_or_deep_dive_still_gets_a_diagram() {
+        let recipe = json!({"result":json!({"title":"t","objective":"정렬 오차 측정","steps":[]}).to_string()});
+        let deep = json!({"result":json!({"skipped":true}).to_string()});
+        let output = plan(&recipe, &deep, true).unwrap();
+        assert!(valid_plan(&output));
+        assert_eq!(
+            output["items"][0]["mermaid_code"],
+            "flowchart TD\n  s0[\"정렬 오차 측정\"]\n"
+        );
     }
 
     #[test]
