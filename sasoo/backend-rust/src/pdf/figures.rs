@@ -327,6 +327,11 @@ pub(super) fn height(b: &Bounds) -> f64 {
 pub(super) fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
     (a1.min(b1) - a0.max(b0)).max(0.)
 }
+/// `outer` holds at least half of `inner`, also when `inner` is a line without an area.
+fn covers(outer: &Bounds, inner: &Bounds) -> bool {
+    overlap(outer[0], outer[2], inner[0], inner[2]) >= 0.5 * width(inner)
+        && overlap(outer[1], outer[3], inner[1], inner[3]) >= 0.5 * height(inner)
+}
 fn contains(outer: &Bounds, inner: &Bounds) -> bool {
     outer[0] - 2. <= inner[0]
         && outer[1] - 2. <= inner[1]
@@ -390,7 +395,11 @@ fn segments(page: &Layout) -> Vec<Segment> {
         for i in 1..=words.len() {
             let split = i == words.len() || {
                 let gap = words[i].1[0] - words[i - 1].1[2];
-                gap > (0.95 * height(&line.bounds)).max(7.)
+                // Justified text can set "Figure" and "13:" wide apart.
+                let label = LABEL_WORD.is_match(&words[i - 1].0)
+                    && LABEL_NUMBER.is_match(&words[i].0)
+                    && gap < 1.6 * height(&line.bounds);
+                !label && gap > (0.95 * height(&line.bounds)).max(7.)
                     || gap > 3. && column(words[i].1[0]) && LABEL_START.is_match(&words[i].0)
                     || LABEL_WORD.is_match(&words[i].0)
                         && words.get(i + 1).is_some_and(|next| {
@@ -660,6 +669,18 @@ fn analyse(page: &Layout) -> Analysis {
             .iter()
             .any(|g| contains(g, p) && width(g) * height(g) > 4. * width(p) * height(p))
     });
+    // The text below one panel, "(a) ...", is a part of the figure when its type is smaller.
+    for panel in &segments {
+        if !PANEL.is_match(&panel.text) || panel.size > 0.92 * body {
+            continue;
+        }
+        let mut last = panel.bounds;
+        while let Some(i) = paragraphs.iter().position(|p| {
+            (p[0] - last[0]).abs() < 4. && p[3] <= last[3] + 1. && last[1] - p[3] < 0.6 * panel.size
+        }) {
+            last = paragraphs.swap_remove(i);
+        }
+    }
     for _ in 0..3 {
         for s in &segments {
             let b = s.bounds;
@@ -811,22 +832,8 @@ impl Analysis {
                 .map(|b| [b[0], band.bottom, b[2], b[3]])
                 .collect();
         }
-        let mut found = band.drawing()?;
-        // Axis labels and legends are text that touches the drawing.
-        for _ in 0..3 {
-            let touching = self.segments.iter().map(|s| s.bounds).filter(|b| {
-                b[1] >= band.bottom - 1.
-                    && b[3] <= band.top + 2.
-                    && b[0] >= band.left - 2.
-                    && b[2] <= band.right + 2.
-                    && b[0] < found[2] + 14.
-                    && b[2] > found[0] - 14.
-                    && b[1] < found[3] + 14.
-                    && b[3] > found[1] - 16.
-                    && !self.paragraphs.contains(b)
-            });
-            found = union_all(touching).map_or(found, |t| union(found, t));
-        }
+        let found = band.drawing()?;
+        let found = self.with_labels(found, [band.left, band.bottom, band.right, band.top]);
         let (bottom, top) = if above {
             (band.bottom, band.top)
         } else {
@@ -839,6 +846,125 @@ impl Analysis {
             (found[2] + 3.).min(sides.1),
             (found[3] + 3.).min(page[3]).min(top),
         ])
+    }
+
+    /// A short caption can stand under one panel of its figure. Add the drawings beside that panel,
+    /// unless they belong to another caption or text stands between them.
+    fn widen(&self, caption: usize, regions: &[Option<Bounds>]) -> Option<Bounds> {
+        let region = regions[caption]?;
+        let own = &self.captions[caption];
+        let below = region[1] > own.first[1];
+        let others = || {
+            let others = regions.iter().enumerate().filter(|(i, _)| *i != caption);
+            others.filter_map(|(_, r)| r.as_ref())
+        };
+        let mut found = region;
+        loop {
+            let beside: Vec<Bounds> = self
+                .shapes
+                .iter()
+                .map(|b| {
+                    // The part of an image that a clip path hides can reach over the caption.
+                    let hidden = below && overlap(own.first[0], own.first[2], b[0], b[2]) > 0.;
+                    let bottom = if hidden { b[1].max(region[1]) } else { b[1] };
+                    [b[0], bottom, b[2], b[3]]
+                })
+                .filter(|b| {
+                    b[1] < found[3].min(b[3])
+                        // A panel can also stand beside the caption. A line there is a part of a formula.
+                        && (b[3] > found[1] || b[3] > own.bounds[1] && height(b) >= 18.)
+                        && overlap(region[0], region[2], b[0], b[2]) < 0.5 * width(b)
+                        && !covers(&found, b)
+                        && !covers(&own.bounds, b)
+                        && !others().any(|o| covers(o, b))
+                })
+                .collect();
+            // A frame around the figure has lines on both sides, but no drawing.
+            let (left, right): (Vec<_>, Vec<_>) =
+                beside.into_iter().partition(|b| b[0] < region[0]);
+            let before = found;
+            for side in [left, right] {
+                let side = union_all(side).filter(|b| width(b) >= 25. && height(b) >= 18.);
+                found = side.map_or(found, |b| union(found, b));
+            }
+            if found == before {
+                break;
+            }
+        }
+        if found == region {
+            return Some(region);
+        }
+        let floor = if below {
+            found[1].min(own.first[3])
+        } else {
+            self.page[1]
+        };
+        found = self.with_labels(found, [self.page[0], floor, self.page[2], self.page[3]]);
+        let captions = self.captions.iter().enumerate();
+        let crossed = captions
+            .filter(|(i, _)| *i != caption)
+            .flat_map(|(_, c)| &c.lines)
+            .chain(self.paragraphs.iter().filter(|p| !covers(&own.bounds, p)))
+            .map(|b| (b, 2.))
+            // The region of another figure can include a label of this one.
+            .chain(others().map(|b| (b, 0.25 * height(b))))
+            .any(|(b, limit)| {
+                overlap(found[0], found[2], b[0], b[2]) > 2.
+                    && overlap(found[1], found[3], b[1], b[3]) > limit
+            });
+        Some(if crossed { region } else { found })
+    }
+
+    /// Axis labels and legends are text that touches the drawing.
+    fn with_labels(&self, mut found: Bounds, within: Bounds) -> Bounds {
+        for round in 0..12 {
+            let touching = self.segments.iter().map(|s| s.bounds).filter(|b| {
+                // The text below a panel can have many lines. Above the drawing stands the title.
+                (round < 3 || b[1] < found[1])
+                    && b[1] >= within[1] - 1.
+                    && b[3] <= within[3] + 2.
+                    && b[0] >= within[0] - 2.
+                    && b[2] <= within[2] + 2.
+                    && b[0] < found[2] + 14.
+                    && b[2] > found[0] - 14.
+                    && b[1] < found[3] + 14.
+                    && b[3] > found[1] - 16.
+                    && !self.paragraphs.contains(b)
+            });
+            found = union_all(touching).map_or(found, |t| union(found, t));
+        }
+        found
+    }
+
+    /// The drawing of every caption on the page.
+    fn regions(&self) -> Vec<Option<Bounds>> {
+        let count = self.captions.len();
+        let above: Vec<_> = (0..count).map(|i| self.region(i, true)).collect();
+        // A drawing below this caption can belong to the next caption.
+        let taken = |b: &Bounds| {
+            let mut above = above.iter().flatten();
+            above.any(|a| covers(a, b) || covers(b, a))
+        };
+        let first: Vec<_> = (0..count)
+            .map(|i| above[i].or_else(|| self.region(i, false).filter(|b| !taken(b))))
+            .collect();
+        let mut out: Vec<_> = (0..count).map(|i| self.widen(i, &first)).collect();
+        for i in 0..count {
+            let Some(wide) = out[i].filter(|b| Some(*b) != first[i]) else {
+                continue;
+            };
+            for (j, other) in out.iter_mut().enumerate() {
+                // Give back the strip that the other figure took from this one.
+                if let Some(b) = other
+                    && j != i
+                    && overlap(b[0], b[2], wide[0], wide[2]) > 2.
+                    && b[1] < wide[1]
+                {
+                    b[3] = b[3].min(wide[1]);
+                }
+            }
+        }
+        out
     }
 }
 
@@ -888,21 +1014,12 @@ pub(super) fn analyse_pages(mut pages: Vec<Layout>) -> Vec<Analysis> {
 pub(super) fn locate(pages: &[Analysis]) -> Vec<Figure> {
     let mut best: std::collections::BTreeMap<u32, ((bool, bool, f64), Figure)> = Default::default();
     for (page_index, analysis) in pages.iter().enumerate() {
-        let above: Vec<_> = (0..analysis.captions.len())
-            .map(|i| analysis.region(i, true))
-            .collect();
+        let regions = analysis.regions();
         for (i, caption) in analysis.captions.iter().enumerate() {
             let Some(number) = caption.number else {
                 continue;
             };
-            // A drawing below this caption can belong to the next caption.
-            let taken = |b: &Bounds| {
-                above.iter().flatten().any(|a| {
-                    overlap(a[0], a[2], b[0], b[2]) * overlap(a[1], a[3], b[1], b[3])
-                        > 0.5 * width(b) * height(b)
-                })
-            };
-            let region = above[i].or_else(|| analysis.region(i, false).filter(|b| !taken(b)));
+            let region = regions[i];
             let score = (
                 region.is_some(),
                 caption.separated,
@@ -1155,6 +1272,94 @@ pub(super) mod tests {
             found.iter().map(|i| i.whole_page).collect::<Vec<_>>(),
             [true, false]
         );
+    }
+
+    #[test]
+    fn panels_beside_a_short_caption_belong_to_it_unless_they_have_their_own() {
+        let bars = "1 0 0 rg 80 550 180 100 re f 0 0 1 rg 340 550 180 100 re f 0 g\n";
+        // Centred, and at the left margin of a page with one column.
+        for x in [290, 80] {
+            let one = images(&[format!("{bars}{}", text(x, 530, "Figure 1"))]);
+            assert!(one[0].bbox[0] < 82. && one[0].bbox[2] > 518., "{x}");
+        }
+        let two = images(&[format!(
+            "{bars}{}{}",
+            text(80, 530, "Figure 1. Left"),
+            text(340, 530, "Figure 2. Right")
+        )]);
+        assert!(two[0].bbox[2] < 300. && two[1].bbox[0] > 300.);
+        // Body text beside the left bar: the right bar is not a part of Figure 1.
+        let body: String = (0..4)
+            .map(|i| {
+                text(
+                    300,
+                    640 - 20 * i,
+                    "Body text that runs along the whole right column",
+                )
+            })
+            .collect();
+        let alone = images(&[format!("{bars}{body}{}", text(80, 530, "Figure 1"))]);
+        assert!(alone[0].bbox[2] < 300.);
+    }
+
+    #[test]
+    fn caption_beside_its_figure_does_not_lose_panels_to_the_next_figure() {
+        // Two bars at the left. The caption stands at the right, below the third bar.
+        let page = format!(
+            "1 0 0 rg 80 600 180 100 re f 80 450 180 100 re f 340 560 180 100 re f\n\
+             0 0 1 rg 80 250 440 100 re f 0 g\n\
+             BT /F1 10 Tf 340 540 Td (Figure) Tj 42 0 Td (13: Counts) Tj ET\n{}",
+            text(
+                80,
+                230,
+                "Figure 14: One wide bar below the three bars of the last figure"
+            ),
+        );
+        let found = images(&[page]);
+        assert_eq!(
+            found.iter().map(|i| i.number).collect::<Vec<_>>(),
+            [Some(13), Some(14)]
+        );
+        assert!(found[0].bbox[0] < 82. && found[0].bbox[1] < 452.);
+        assert!(found[1].bbox[3] <= found[0].bbox[1]);
+    }
+
+    #[test]
+    fn small_text_below_a_panel_is_not_body_text() {
+        let small =
+            |x: u32, y: u32, value: &str| format!("BT /F1 7 Tf {x} {y} Td ({value}) Tj ET\n");
+        let page = format!(
+            "1 0 0 rg 80 550 440 100 re f 0 g\n{}{}{}{}{}{}",
+            small(
+                80,
+                535,
+                "(a) The first line of the text below this panel, which is as wide as a line of body text."
+            ),
+            small(
+                80,
+                527,
+                "The second line of the text below this panel, which is also as wide as a line of body text."
+            ),
+            text(80, 505, "Figure 7. A wide panel with its own text"),
+            text(
+                80,
+                400,
+                "Body text in a larger type, which is long enough to be a paragraph line."
+            ),
+            text(
+                80,
+                388,
+                "Body text in a larger type, which is long enough to be a paragraph line."
+            ),
+            text(
+                80,
+                376,
+                "Body text in a larger type, which is long enough to be a paragraph line."
+            ),
+        );
+        let found = images(&[page]);
+        assert!(!found[0].whole_page);
+        assert!(found[0].bbox[3] > 645.);
     }
 
     #[test]
