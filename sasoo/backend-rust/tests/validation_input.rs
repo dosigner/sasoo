@@ -3,7 +3,7 @@ mod synthetic;
 use sasoo_backend::{
     analysis::{
         config::resolve_config, pipeline::run_pipeline, pipeline_driver::RealDriver,
-        stage::ChainSource,
+        stage::ChainSource, visualization,
     },
     error::{Result, SasooError},
     providers::transport::{BoxFuture, HttpRequest, HttpResponse, ResponseStream, Transport},
@@ -194,6 +194,9 @@ async fn verify_saved_pdf(complete: bool) {
     let mut input = synthetic::config().snapshot().clone();
     input.pdf_identity.source_sha256 = Sha256::digest(source).into();
     input.limits.insert("single_attempt".into(), 1);
+    if complete {
+        visualization::enable(&mut input.limits);
+    }
     let config = resolve_config(&input).unwrap();
     let config_bytes = config.canonical_bytes().to_vec();
     let config_hash = config.sha256();
@@ -323,7 +326,12 @@ async fn verify_saved_pdf(complete: bool) {
         response(&synth, "synthesis", "synth_openai_continue", "synthesis-1"),
     ];
     for (index, fields) in [
-        (2, json!({"safety_notes":"fixture"})),
+        (
+            2,
+            json!({"safety_notes":"fixture","steps":["Split 80% of the data","Train","Test"],"flow":{
+                "nodes":[{"step":1,"title":"Split","group":"Data","inputs":[],"outputs":["training set"],"source_tag":"explicit","evidence_quote":"not in the paper","evidence_page":1}],
+                "edges":[{"from":1,"to":2,"label":"80%","kind":"flow"},{"from":1,"to":3,"label":"","kind":"flow"}]}}),
+        ),
         (
             3,
             json!({"solution":"fixture","strengths":["fixture"],"weaknesses":["fixture"],"comparison_scope":"in_paper_only","novelty_assessment":"fixture","comparison_to_prior_work":"fixture","suggested_improvements":["fixture"],"follow_up_questions":["fixture"],"practical_applications":["fixture"]}),
@@ -378,7 +386,8 @@ async fn verify_saved_pdf(complete: bool) {
     })
     .unwrap();
     let result = run_pipeline(&driver, &cancel, true, true).await.unwrap();
-    assert_eq!(result.stages.len(), 6);
+    // The diagram is a seventh stage without a sixth provider call.
+    assert_eq!(result.stages.len(), if complete { 7 } else { 6 });
     assert_eq!(fake.calls.lock().unwrap().len(), 5);
     let versions = result
         .stages
@@ -407,7 +416,16 @@ async fn verify_saved_pdf(complete: bool) {
                 .analysis(sasoo_backend::types::PaperId(1), "results")
                 .unwrap();
             assert_eq!(saved["status"]["runtime_state"], "completed");
+            assert_eq!(saved["status"]["overall_status"], "completed");
             assert!(saved["current_results"]["synthesis"]["problem_sentence"].is_string());
+            assert_eq!(
+                saved["current_results"]["recipe"]["flow"]["nodes"][0]["evidence_status"],
+                "unverified"
+            );
+            assert_eq!(
+                saved["current_results"]["visualization"]["items"][0]["mermaid_code"],
+                "flowchart TD\n  subgraph g0[\"Data\"]\n    s0[\"Split\"]\n  end\n  s1[\"Train\"]\n  s2[\"Test\"]\n  s0 -->|\"80%\"| s1\n  s0 --> s2\n"
+            );
         }
         return;
     }

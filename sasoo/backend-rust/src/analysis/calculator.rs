@@ -67,6 +67,7 @@ fn candidates(text: &str) -> Vec<&str> {
 
 pub fn enabled(config: &ConfigSnapshot, text: &str) -> bool {
     visualization::html_enabled(config)
+        && visualization::replayed(config)
         && config.snapshot().limits.get(MODE_LIMIT) == Some(&1)
         && !candidates(text).is_empty()
 }

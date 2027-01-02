@@ -403,13 +403,10 @@ pub fn verify_source_evidence(
     } else {
         "parameters"
     };
-    let Some(items) = data
-        .get_mut(field)
-        .and_then(Json::as_array_mut)
-        .filter(|a| !a.is_empty())
-    else {
+    let filled = |list: &Json| list.as_array().is_some_and(|a| !a.is_empty());
+    if !filled(&data[field]) && !filled(&data["flow"]["nodes"]) {
         return Ok(());
-    };
+    }
     let mut pages = Vec::new();
     let mut current = None;
     let mut text = String::new();
@@ -432,7 +429,21 @@ pub fn verify_source_evidence(
     if let Some(page) = current {
         pages.push((page, evidence_text(&text)));
     }
-    for item in items.iter_mut().filter(|v| v.is_object()) {
+    for node in data
+        .pointer_mut("/flow/nodes")
+        .and_then(Json::as_array_mut)
+        .into_iter()
+        .flatten()
+    {
+        node["evidence_status"] = Json::from(super::recipe::step_status(node, &pages));
+    }
+    for item in data
+        .get_mut(field)
+        .and_then(Json::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter(|v| v.is_object())
+    {
         if phase == Citation {
             super::citation::verify_contexts(item, &pages);
         } else {

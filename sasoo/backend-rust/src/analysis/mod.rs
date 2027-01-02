@@ -2,6 +2,7 @@ pub mod cache;
 pub mod calculator;
 pub mod config;
 pub mod decisions;
+pub mod flow;
 pub mod model_registry;
 pub mod pricing;
 pub mod prompts;
