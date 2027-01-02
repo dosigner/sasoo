@@ -54,7 +54,7 @@ pub fn brief_schema() -> Json {
 pub struct Brief {
     pub subject: String,
     scene: String,
-    labels: Vec<String>,
+    pub labels: Vec<String>,
 }
 
 fn numbers(text: &str) -> impl Iterator<Item = &str> {
