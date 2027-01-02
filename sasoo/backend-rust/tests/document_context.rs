@@ -1,11 +1,10 @@
-//! Document context against values recorded from the shipped Python builder
-//! (tests/document_context_oracle.py).
+//! Document context against values recorded from the Python builder
+//! before its removal.
 use sasoo_backend::analysis::screening::document_context::{
     CONTEXT_BUILDER_VERSION, SectionSplitter, Sections, build_document_context, input_coverage,
     select_visual_source, source_signature,
 };
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 fn load(path: &PathBuf) -> Value {
@@ -195,31 +194,4 @@ fn only_headings_start_a_section() {
             assert_eq!(starts(line, kind), None, "{line}");
         }
     }
-}
-
-#[test]
-#[ignore = "Requires the local M1 corpus oracle"]
-fn corpus_cases_match_python() {
-    let path = std::env::var_os("SASOO_M1_CORPUS_ORACLE")
-        .expect("set SASOO_M1_CORPUS_ORACLE to the corpus oracle JSON");
-    let oracle = load(&PathBuf::from(path));
-    let mut failures = Vec::new();
-    let cases = oracle["cases"].as_array().unwrap();
-    for case in cases {
-        let bytes = std::fs::read(case["full_text_path"].as_str().unwrap()).unwrap();
-        let sha: String = Sha256::digest(&bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        assert_eq!(
-            sha,
-            case["sha256"].as_str().unwrap(),
-            "{} changed since the oracle ran",
-            case["name"]
-        );
-        check_case(case, std::str::from_utf8(&bytes).unwrap(), &mut failures);
-    }
-    assert!(!cases.is_empty());
-    assert!(failures.is_empty(), "mismatches: {failures:?}");
-    eprintln!("corpus: {} cases match", cases.len());
 }

@@ -23,15 +23,11 @@ Validate these before packaging:
 
 - `node` is installed
 - `pnpm` is installed
-- `backend/.venv` exists
-- preferred backend Python for release-quality packaging is `3.12`
+- `rustup` is installed (the version is pinned in `rust-toolchain.toml`)
 
 Current known local state on the macOS ARM machine used for this plan:
 
 - platform: `Darwin arm64`
-- backend venv Python: `3.14.3`
-
-Python `3.14.x` is acceptable for local development, but it is not the release baseline. Final release packaging should stay on Python `3.12`.
 
 ### Frontend validation
 
@@ -47,9 +43,9 @@ pnpm build
 Run:
 
 ```bash
-cd /Users/dongj/Documents/논문/sasoo/backend
-./.venv/bin/python -m unittest discover -s services -p 'test*.py'
-./.venv/bin/python -m unittest discover -s api -p 'test*.py'
+cd /Users/dongj/Documents/논문/sasoo/backend-rust
+cargo test --locked
+cargo test --locked --features pdf-xberg-native
 ```
 
 ### macOS package build
@@ -104,9 +100,8 @@ On Windows:
 
 1. Check out the repo or target tag.
 2. Install Node and pnpm.
-3. Install Python `3.12`.
-4. Install backend requirements and `pyinstaller`.
-5. Run:
+3. Install rustup.
+4. Run:
 
 ```powershell
 cd <repo>\sasoo
@@ -136,7 +131,7 @@ Run at least these checks:
 Use the existing GitHub Actions release workflow for final packaging. The current v0.7.0 public matrix is macOS only:
 
 - mac build on `macos-14`
-- Python pinned to `3.12`
+- Rust pinned in `rust-toolchain.toml`
 
 Trigger paths:
 
@@ -155,8 +150,6 @@ Expected release assets:
 - Do not add mac-to-Windows cross-build logic unless the platform-guard design is intentionally changed in:
   - [prepare-mac-build.js](/Users/dongj/Documents/논문/sasoo/scripts/prepare-mac-build.js)
   - [prepare-win-build.js](/Users/dongj/Documents/논문/sasoo/scripts/prepare-win-build.js)
-- Do not treat local Python `3.14.x` packaging as release-equivalent.
-- Keep CI and release runners on Python `3.12`.
 
 ## Artifact Contracts
 
@@ -169,16 +162,15 @@ Expected artifact contracts remain:
 
 Backend bundle contract remains:
 
-- packaged backend exists under `backend/dist/sasoo-backend`
-- Electron `extraResources` copies that bundle into the app package from [package.json](/Users/dongj/Documents/논문/sasoo/package.json)
+- the release backend binary exists under `backend-rust/target/release-stage`
+- Electron `extraResources` copies that binary into the app package from [package.json](/Users/dongj/Documents/논문/sasoo/package.json)
 
 ## Test Plan
 
 ### Pre-build checks
 
 - frontend build succeeds
-- backend services tests pass
-- backend API tests pass
+- backend tests pass
 
 ### macOS artifact checks
 
@@ -203,5 +195,4 @@ Backend bundle contract remains:
 
 - The current development machine is `macOS ARM`, so only the macOS local build path is directly executable there.
 - Windows packaging uses CI or a real Windows machine, not macOS emulation.
-- Release-quality packaging uses Python `3.12` even if local development uses a different Python version.
 - Unsigned artifacts are acceptable for internal verification, but production distribution may still show OS trust warnings.

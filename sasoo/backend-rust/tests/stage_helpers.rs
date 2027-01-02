@@ -1,4 +1,4 @@
-//! Shared stage helpers against Python outputs (tests/stage_helpers_oracle.py).
+//! Shared stage helpers against recorded Python values.
 use sasoo_backend::analysis::stage;
 use serde_json::Value;
 

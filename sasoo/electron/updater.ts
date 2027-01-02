@@ -62,7 +62,7 @@ export function initAutoUpdater(win: BrowserWindow, onBeforeQuit?: () => Promise
   });
 
   ipcMain.handle('updater:install', async () => {
-    // Stop Python backend before quit to prevent NSIS "cannot be closed" error
+    // Stop the backend before quit to prevent NSIS "cannot be closed" error
     if (cleanupBeforeQuit) {
       try {
         await cleanupBeforeQuit();

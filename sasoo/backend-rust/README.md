@@ -1,6 +1,6 @@
 # Sasoo Rust backend implementation milestone
 
-이 crate는 Rust 전환을 위한 격리 개발 모드를 제공한다. Workbench 분석은 격리 개발 보관함에서 실행할 수 있다. 현재 배포 앱의 운영 백엔드는 Python이다. 초기 구현 범위는 [현재 기준점 기록](../../docs/validation/rust-backend/m1-baseline-20261116.md)에 기록한다.
+이 crate는 Sasoo 앱의 유일한 백엔드다. Python 백엔드는 2027-01-02에 제거했다. 마지막 Python 소스는 커밋 `67eced73`에 있고, 공개판으로는 v1.3.0이 마지막이다. `tests/fixtures`와 `contract-fixtures`의 기대값은 그 소스의 출력을 기록한 것이며 다시 만들 수 없다. 아래 절은 전환 도중의 기록이라 "미연결", "후보" 같은 상태 표시는 당시 기준이다. 초기 구현 범위는 [현재 기준점 기록](../../docs/validation/rust-backend/m1-baseline-20261116.md)에 기록한다.
 
 ## Gemini Helium 개발 설정
 

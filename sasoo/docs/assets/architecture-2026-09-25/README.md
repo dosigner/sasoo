@@ -12,11 +12,13 @@ Archify 2.17로 만든 README용 시각 자료입니다. SVG는 README에 표시
 
 ## 근거와 범위
 
+도식은 v1.3.0의 Python 백엔드를 기준으로 그렸습니다. 백엔드 링크는 v1.3.0 태그를 가리킵니다.
+
 - Electron과 프런트엔드 구성: [main.ts](../../../electron/main.ts), [package.json](../../../frontend/package.json).
-- 로컬 API와 논문 분석: [analysis_routes.py](../../../backend/api/analysis_routes.py), [analysis_execution.py](../../../backend/services/analysis_execution.py).
-- PDF 문맥과 추출: [odl_parser.py](../../../backend/services/odl_parser.py).
-- 로컬 저장: [database.py](../../../backend/models/database.py).
-- 외부 공급사 배정: [model_registry.py](../../../backend/services/model_registry.py).
+- 로컬 API와 논문 분석: [analysis_routes.py](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/api/analysis_routes.py), [analysis_execution.py](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/analysis_execution.py).
+- PDF 문맥과 추출: [odl_parser.py](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/odl_parser.py).
+- 로컬 저장: [database.py](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/models/database.py).
+- 외부 공급사 배정: [model_registry.py](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/model_registry.py).
 
 선은 구성 요소 사이의 주요 관계를 요약합니다. 생략한 응답 경로, 오류 분기, 캐시 조회와 내부 호출이 있으므로 완전한 호출 그래프나 런타임 실행 증거로 해석하지 않습니다. 분석 단계 사이의 무표기 화살표는 실행 순서를 나타내며, 개별 단계의 성공을 보장하지 않습니다.
 

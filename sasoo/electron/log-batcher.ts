@@ -3,7 +3,7 @@ export type LogLevel = 'info' | 'error';
 /**
  * Batches backend stdout/stderr lines before they cross the IPC boundary.
  *
- * The Python backend logs one line per request (more under load), and each
+ * The backend logs one line per request (more under load), and each
  * line used to become its own `webContents.send` — main-to-renderer traffic
  * that grows with request volume. Collecting lines for a short interval and
  * joining consecutive same-level ones keeps the `(level, message)` contract

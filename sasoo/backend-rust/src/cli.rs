@@ -12,7 +12,6 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mode {
-    PreparePythonRollback,
     SetLibrary(String),
     Server {
         host: IpAddr,
@@ -31,9 +30,6 @@ fn invalid(message: &str) -> SasooError {
 
 /// Parse arguments after the executable name. Secret values belong in the environment.
 pub fn parse_cli(args: &[OsString]) -> Result<Mode> {
-    if args == [OsString::from("--prepare-python-rollback")] {
-        return Ok(Mode::PreparePythonRollback);
-    }
     if let [flag, folder] = args
         && flag == "--set-library"
     {

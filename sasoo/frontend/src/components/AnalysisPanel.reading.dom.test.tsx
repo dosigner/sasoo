@@ -684,7 +684,7 @@ describe('AnalysisPanel summary reading', () => {
     ['pending', 'pending', 'pending', '분석 전'],
     ['running', 'running', 'pending', '분석 중'],
     ['cancelled', 'cancelled', 'cancelled', '취소됨'],
-    [undefined, 'cancelled', 'cancelled', '취소됨'], // the Python server sends no runtime_state
+    [undefined, 'cancelled', 'cancelled', '취소됨'], // no runtime_state
     ['recovery_pending', 'unknown', 'pending', '복구 필요'],
     ['needs_reconciliation', 'unknown', 'pending', '상태 확인 필요'],
     ['failed', 'error', 'missing', '분석 실패'],

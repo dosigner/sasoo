@@ -1,5 +1,5 @@
-//! Rust adapters against bytes recorded from the shipped Python adapters
-//! (tests/provider_wire_oracle.py). Network: none.
+//! Rust adapters against bytes recorded from the Python adapters
+//! before their removal. Network: none.
 use sasoo_backend::{
     error::Result,
     providers::{

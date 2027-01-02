@@ -1,4 +1,4 @@
-//! F04/F05 and chain system instructions against Python (tests/agents_oracle.py).
+//! F04/F05 and chain system instructions against recorded Python values.
 use sasoo_backend::analysis::{
     agents::{parse_agent_md, persona_prompt},
     config::FrozenAgent,

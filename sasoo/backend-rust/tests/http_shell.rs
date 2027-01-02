@@ -195,10 +195,7 @@ async fn docs_schema_route_coverage_redirect_and_head_contract() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_slice::<Value>(&body).unwrap(),
-        serde_json::from_str::<Value>(include_str!(
-            "../../backend/api/fixtures/openapi_snapshot.json"
-        ))
-        .unwrap()
+        serde_json::from_str::<Value>(include_str!("../resources/openapi_snapshot.json")).unwrap()
     );
     for path in ["/docs", "/redoc"] {
         let (status, h, b) = call("GET", path, &auth, state()).await;
@@ -225,10 +222,8 @@ async fn docs_schema_route_coverage_redirect_and_head_contract() {
 
 #[tokio::test]
 async fn every_declared_operation_has_a_deliberate_milestone_response() {
-    let schema: Value = serde_json::from_str(include_str!(
-        "../../backend/api/fixtures/openapi_snapshot.json"
-    ))
-    .unwrap();
+    let schema: Value =
+        serde_json::from_str(include_str!("../resources/openapi_snapshot.json")).unwrap();
     let mut count = 0;
     for (template, operations) in schema["paths"].as_object().unwrap() {
         let mut path = template.to_string();

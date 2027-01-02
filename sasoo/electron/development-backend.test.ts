@@ -9,11 +9,10 @@ describe('development backend', () => {
     expect(developmentBackend({}, true)).toBe('rust');
     expect(developmentBackend({ SASOO_DEV_BACKEND: 'rust' }, false)).toBeUndefined();
     expect(developmentBackend({}, false)).toBeUndefined();
-    expect(developmentBackend({ SASOO_BACKEND: 'python' }, true)).toBeUndefined();
-    for (const mode of ['python', 'rust', 'rust-synthetic', 'rust-validation-results', 'rust-upload-preflight', 'rust-upload-once']) {
+    for (const mode of ['rust', 'rust-synthetic', 'rust-validation-results', 'rust-upload-preflight', 'rust-upload-once']) {
       expect(developmentBackend({ SASOO_DEV_BACKEND: mode }, true)).toBe(mode);
     }
-    expect(() => developmentBackend({ SASOO_DEV_BACKEND: 'ruts' }, true)).toThrow();
+    for (const mode of ['ruts', 'python']) expect(() => developmentBackend({ SASOO_DEV_BACKEND: mode }, true)).toThrow();
   });
 
   it('creates only a new private root and never adopts an unmarked library', () => {

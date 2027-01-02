@@ -192,16 +192,13 @@ pub fn compat_bytes(case: &CompatibilityCase) -> Result<Vec<u8>> {
             Ok(format!("sasoo-asset-v1:{path}").into_bytes())
         }
         Some("original_bytes") => match case.id.as_str() {
-            "report_markdown" => {
-                Ok(include_bytes!("../../../backend/api/fixtures/report_snapshot.md").to_vec())
-            }
+            "report_markdown" => Ok(include_bytes!("../../resources/report_snapshot.md").to_vec()),
             "hmac_vectors" => {
                 Ok(include_bytes!("../../../contract-fixtures/hmac-vectors.json").to_vec())
             }
-            "viz_plan_snapshot" => Ok(include_bytes!(
-                "../../../backend/services/fixtures/viz_plan_snapshot.json"
-            )
-            .to_vec()),
+            "viz_plan_snapshot" => {
+                Ok(include_bytes!("../../resources/viz_plan_snapshot.json").to_vec())
+            }
             _ => Err(SasooError::Unsupported(
                 "Unknown original byte artifact".into(),
             )),

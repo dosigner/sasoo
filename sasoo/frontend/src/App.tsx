@@ -75,7 +75,7 @@ function App() {
     fetchAllAgents().catch(() => {});
   }, []);
 
-  // Forward Python backend logs to DevTools console
+  // Forward backend logs to DevTools console
   useEffect(() => {
     if (!window.electronAPI?.on) return;
     const unsub = window.electronAPI.on('backend:log', (...args: unknown[]) => {

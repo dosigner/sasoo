@@ -4,23 +4,13 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 
 import {
-  candidateEnabled,
-  handlePublicStartupFailure,
-  LibraryUnavailableError,
-  readNextBackend,
-  saveNextBackend,
-  internalBackend,
   internalRoot,
-  preparePythonRollback,
-  publicRustEnabled,
-  resolvePublicBackend,
   productionRustEnvironment,
-  prepareProductionPythonRollback,
   recoverLibraryFolder,
   saveProductionLibrary,
 } from './internal-backend';
 
-describe('internal backend switch', () => {
+describe('isolated root', () => {
   const roots: string[] = [];
   afterEach(() => {
     for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -34,42 +24,6 @@ describe('internal backend switch', () => {
     return dir;
   }
 
-  it('leaves public builds and legacy dev modes unchanged', () => {
-    expect(internalBackend({ SASOO_BACKEND: 'rust' }, false, false)).toBeUndefined();
-    expect(internalBackend({}, true, false)).toBeUndefined();
-    expect(internalBackend({ SASOO_DEV_BACKEND: 'rust', SASOO_RUST_ISOLATED_ROOT: 'fixture' }, true, false)).toBeUndefined();
-  });
-
-  it('defaults to Python in private builds and rejects ambiguous choices', () => {
-    expect(internalBackend({}, false, true)).toBe('python');
-    expect(internalBackend({ SASOO_RUST_ISOLATED_ROOT: 'fixture' }, true, false)).toBe('python');
-    expect(internalBackend({ SASOO_BACKEND: 'rust' }, false, true)).toBe('rust');
-    expect(internalBackend({ SASOO_BACKEND: 'python' }, false, true)).toBe('python');
-    expect(() => internalBackend({ SASOO_BACKEND: 'rust2' }, false, true)).toThrow();
-    expect(() => internalBackend({ SASOO_BACKEND: 'python', SASOO_DEV_BACKEND: 'rust' }, true, false)).toThrow();
-  });
-
-  it('requires both private build flags before offering a Rust default', () => {
-    expect(candidateEnabled({})).toBe(false);
-    expect(candidateEnabled({ sasooInternal: true })).toBe(false);
-    expect(candidateEnabled({ sasooRustDefault: true })).toBe(false);
-    expect(candidateEnabled({ sasooInternal: true, sasooRustDefault: true })).toBe(true);
-  });
-
-  it('persists the selected backend only in the candidate profile', () => {
-    const profile = fixture();
-    expect(readNextBackend(profile)).toBe('rust');
-    saveNextBackend(profile, 'python');
-    expect(readNextBackend(profile)).toBe('python');
-    expect(readNextBackend(fixture())).toBe('rust');
-    expect(() => saveNextBackend(profile, 'python2')).toThrow();
-    expect(readNextBackend(profile)).toBe('python');
-    saveNextBackend(profile, 'rust');
-    expect(readNextBackend(profile)).toBe('rust');
-    fs.writeFileSync(path.join(profile, 'next-backend'), 'other');
-    expect(() => readNextBackend(profile)).toThrow();
-  });
-
   it('requires both isolation markers and rejects shared databases', () => {
     expect(() => internalRoot(undefined)).toThrow();
     expect(() => internalRoot('relative')).toThrow();
@@ -81,17 +35,9 @@ describe('internal backend switch', () => {
     fs.writeFileSync(path.join(other, '.sasoo-rust-isolated-fixture'), 'invalid');
     expect(() => internalRoot(other)).toThrow();
   });
-
-  it('requires the rollback command to succeed before opening existing data with Python', async () => {
-    const root = fixture();
-    const binary = path.join(root, 'missing');
-    await expect(preparePythonRollback(binary, root)).resolves.toBeUndefined();
-    fs.writeFileSync(path.join(root, 'sasoo.db'), '');
-    await expect(preparePythonRollback(binary, root)).rejects.toThrow('Python 복귀');
-  });
 });
 
-describe('public stage 2 backend switch', () => {
+describe('production backend', () => {
   const roots: string[] = [];
   afterEach(() => {
     for (const dir of roots.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -102,26 +48,6 @@ describe('public stage 2 backend switch', () => {
     roots.push(dir);
     return dir;
   }
-
-  it('enables public Rust default only for non-internal builds', () => {
-    expect(publicRustEnabled({})).toBe(false);
-    expect(publicRustEnabled({ sasooRustPublicDefault: true })).toBe(true);
-    expect(publicRustEnabled({ sasooInternal: true, sasooRustPublicDefault: true })).toBe(false);
-    expect(publicRustEnabled({ sasooInternal: false, sasooRustPublicDefault: true })).toBe(true);
-  });
-
-  it('defaults to rust, persists python selection, and honors SASOO_BACKEND override', () => {
-    const profile = profileDir();
-    expect(resolvePublicBackend({}, profile)).toBe('rust');
-    saveNextBackend(profile, 'python');
-    expect(resolvePublicBackend({}, profile)).toBe('python');
-    expect(resolvePublicBackend({ SASOO_BACKEND: 'rust' }, profile)).toBe('rust');
-    expect(() => resolvePublicBackend({ SASOO_BACKEND: 'invalid' }, profile)).toThrow('SASOO_BACKEND');
-
-    const nested = path.join(profile, 'new', 'profile');
-    saveNextBackend(nested, 'python');
-    expect(readNextBackend(nested)).toBe('python');
-  });
 
   it('sets production Rust flags and strips all dev/isolated env vars', () => {
     const env = productionRustEnvironment({
@@ -143,32 +69,6 @@ describe('public stage 2 backend switch', () => {
     expect(env).not.toHaveProperty('SASOO_RUST_SYNTHETIC_REPLAY');
     expect(env).not.toHaveProperty('SASOO_RUST_VALIDATION_RESULTS');
     expect(env).not.toHaveProperty('SASOO_RUST_PDF_CANDIDATE');
-  });
-
-  it('skips rollback backup on fresh install and fails closed when sasoo.db exists', async () => {
-    const root = profileDir();
-    const binary = path.join(root, 'missing');
-    await expect(prepareProductionPythonRollback(binary, root)).resolves.toBeUndefined();
-    fs.writeFileSync(path.join(root, 'sasoo.db'), '');
-    await expect(prepareProductionPythonRollback(binary, root)).rejects.toThrow('Python 복귀');
-  });
-
-  it.runIf(process.platform !== 'win32')('shows why the Python switch was refused', async () => {
-    const root = profileDir();
-    const binary = path.join(root, 'refuse');
-    fs.writeFileSync(binary, '#!/bin/sh\necho "보관함 폴더를 찾을 수 없습니다" >&2\nexit 1\n', { mode: 0o700 });
-    fs.writeFileSync(path.join(root, 'sasoo.db'), '');
-    await expect(prepareProductionPythonRollback(binary, root)).rejects.toThrow('보관함 폴더를 찾을 수 없습니다');
-  });
-
-  it.runIf(process.platform !== 'win32')('tells a missing library folder apart from other refusals', async () => {
-    const root = profileDir();
-    const binary = path.join(root, 'backend');
-    fs.writeFileSync(path.join(root, 'sasoo.db'), '');
-    fs.writeFileSync(binary, '#!/bin/sh\necho "폴더 없음" >&2\nexit 78\n', { mode: 0o700 });
-    const missing = prepareProductionPythonRollback(binary, root);
-    await expect(missing).rejects.toBeInstanceOf(LibraryUnavailableError);
-    await expect(missing).rejects.toThrow(/^폴더 없음$/);
   });
 
   it.runIf(process.platform !== 'win32')('passes the selected folder to the backend unchanged', async () => {
@@ -196,24 +96,4 @@ describe('public stage 2 backend switch', () => {
       again: true, asked: ['폴더 없음', '폴더 없음', '저장 실패'], saved: ['/bad', '/good'],
     });
   });
-
-  it.each([['rust', 'python'], ['python', 'rust']] as const)(
-    'switches from a failed %s server to %s only when the user asks',
-    (failed, target) => {
-      const profile = profileDir();
-      saveNextBackend(profile, failed);
-      const actions = { relaunch: vi.fn(), exit: vi.fn(), quit: vi.fn() };
-
-      expect(handlePublicStartupFailure(1, profile, target, actions)).toBe('closed');
-      expect(readNextBackend(profile)).toBe(failed);
-      expect(actions.relaunch).not.toHaveBeenCalled();
-      expect(actions.quit).toHaveBeenCalledOnce();
-
-      expect(handlePublicStartupFailure(0, profile, target, actions)).toBe('switched');
-      expect(readNextBackend(profile)).toBe(target);
-      expect(actions.relaunch).toHaveBeenCalledOnce();
-      expect(actions.exit).toHaveBeenCalledWith(0);
-      expect(actions.quit).toHaveBeenCalledOnce();
-    },
-  );
 });

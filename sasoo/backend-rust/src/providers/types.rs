@@ -104,7 +104,7 @@ pub enum ProviderEvent {
 }
 
 /// Python adapter retry delays in seconds (`_RETRY_DELAYS`, 3 attempts per call).
-/// Measured with tests/provider_wire_oracle.py: the SDKs retry inside each attempt too,
+/// Measured on the Python SDKs: they retry inside each attempt too,
 /// so Python sends up to 9 OpenAI or 12 Gemini HTTP requests for one call.
 pub const RETRY_DELAYS_SECS: [u64; 2] = [2, 8];
 

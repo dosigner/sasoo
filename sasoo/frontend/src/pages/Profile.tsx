@@ -26,8 +26,7 @@ import '@/styles/forms-controls.css';
 // AreaPicker의 max prop으로 넘긴다 - 상한 값을 두 곳에 따로 박지 않는다.
 const MAX_RESEARCH_AREAS = 3;
 
-// 아래 세 표의 key는 backend/api/analysis_context.py의 표와 집합이 같아야 한다
-// (test_analysis_context.py가 고정). 라벨은 S.profile이 단일 출처다.
+// 아래 세 표의 key는 백엔드 설정이 받는 값과 집합이 같아야 한다. 라벨은 S.profile이 단일 출처다.
 const toOptions = (labels: Record<string, string>) =>
   Object.entries(labels).map(([key, label]) => ({ key, label }));
 
@@ -63,7 +62,7 @@ export default function Profile() {
     field_expertise: string;
     reading_experience: string;
     research_role: string;
-    // Python 서버는 이 값을 주지 않는다. 그때는 입력란을 숨긴다.
+    // 설정을 읽기 전에는 값이 없다. 그때는 입력란을 숨긴다.
     research_topics?: string;
   }>({
     research_context: '',

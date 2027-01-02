@@ -273,11 +273,11 @@ mod development {
     use std::{collections::BTreeMap, fs, io::Read, path::Path};
 
     const BUILTINS: [&str; 5] = [
-        include_str!("../../../backend/agents/cell.md"),
-        include_str!("../../../backend/agents/circuit.md"),
-        include_str!("../../../backend/agents/general.md"),
-        include_str!("../../../backend/agents/neural.md"),
-        include_str!("../../../backend/agents/photon.md"),
+        include_str!("../../resources/agents/cell.md"),
+        include_str!("../../resources/agents/circuit.md"),
+        include_str!("../../resources/agents/general.md"),
+        include_str!("../../resources/agents/neural.md"),
+        include_str!("../../resources/agents/photon.md"),
     ];
 
     pub(crate) struct CatalogEntry {

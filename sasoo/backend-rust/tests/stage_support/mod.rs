@@ -1,4 +1,4 @@
-//! Shared harness for stage executors against tests/stage_oracle.py recordings.
+//! Shared harness for stage executors against recorded Python values.
 #![allow(dead_code)]
 use sasoo_backend::{
     analysis::{

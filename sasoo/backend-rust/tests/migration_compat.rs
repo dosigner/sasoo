@@ -1,10 +1,9 @@
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use sasoo_backend::storage::{
     db::{DbAccess, open_db},
     migrations::{create_backup, ensure_credential_providers, inspect_schema, migrate_owned_db},
     paths::RuntimePaths,
 };
-use std::process::Command;
 use tempfile::TempDir;
 
 fn fixture() -> (TempDir, RuntimePaths) {
@@ -103,48 +102,29 @@ fn stale_or_tampered_backup_and_runtime_name_collision_are_rejected() {
     assert!(migrate_owned_db(&db, &collision).is_err());
 }
 
+/// v1.3.0 and earlier can open a database that Rust migrated, with these statements.
 #[test]
-fn legacy_python_reader_and_writer_preserve_new_audit_rows() {
+fn statements_of_the_python_versions_still_work_and_keep_audit_rows() {
     let (dir, paths) = fixture();
     let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
     let receipt = create_backup(&db, &dir.path().join("before.sqlite")).unwrap();
     migrate_owned_db(&db, &receipt).unwrap();
     let conn = Connection::open(&paths.db_path).unwrap();
-    conn.execute("INSERT INTO runtime_requests(request_id,paper_id,state,spec_json) VALUES('req-preserved',8,'outcome_unknown','{}')",[]).unwrap();
-    let backend = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../backend");
-    let python = if cfg!(windows) {
-        backend.join(".venv/Scripts/python.exe")
-    } else {
-        backend.join(".venv/bin/python")
-    };
-    let output=Command::new(python).arg("-c").arg(r#"
-import asyncio,sys
-from models import database
-async def main():
- c=await database.connect_worker_db()
- try:
-  r=await database.fetch_one('SELECT * FROM papers WHERE id=?',(8,))
-  assert r['authors'] is None and r['status']=='completed'
-  await database.execute_update('UPDATE papers SET notes=? WHERE id=?',('Python edit',8))
-  await database.execute_insert('INSERT INTO analysis_results(paper_id,phase,result,cost_usd) VALUES(?,?,?,?)',(8,'recipe','{}',None))
-  r=await database.fetch_one("SELECT state FROM runtime_requests WHERE request_id='req-preserved'")
-  assert r['state']=='outcome_unknown'
- finally:
-  await database.close_db()
-asyncio.run(main())
-"#).current_dir(&backend).env("SASOO_APP_DATA_ROOT",dir.path()).env("SASOO_ENV","production").output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        conn.query_row("SELECT notes FROM papers WHERE id=?", params![8], |r| {
-            r.get::<_, String>(0)
-        })
-        .unwrap(),
-        "Python edit"
-    );
+    conn.execute_batch(
+        "INSERT INTO runtime_requests(request_id,paper_id,state,spec_json) VALUES('req-preserved',8,'outcome_unknown','{}');
+         UPDATE papers SET notes='Python edit' WHERE id=8;
+         INSERT INTO analysis_results(paper_id,phase,result,cost_usd) VALUES(8,'recipe','{}',NULL);",
+    )
+    .unwrap();
+    let kept: bool = conn
+        .query_row(
+            "SELECT p.authors IS NULL AND p.status='completed' AND p.notes='Python edit' AND r.state='outcome_unknown'
+             FROM papers p JOIN runtime_requests r ON r.paper_id=p.id WHERE p.id=8",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(kept);
 }
 
 #[test]

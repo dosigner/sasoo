@@ -429,42 +429,6 @@ async fn development_upload_completes_and_survives_normal_restart() {
     );
 
     stop(&http, &base, server).await;
-    for _ in 0..2 {
-        let rollback = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"))
-            .arg("--prepare-python-rollback")
-            .env("SASOO_RUST_ISOLATED_ROOT", &root_path)
-            .env("SASOO_APP_DATA_ROOT", &root_path)
-            .env("SASOO_ENV", "development")
-            .status()
-            .unwrap();
-        assert!(rollback.success());
-        let db = rusqlite::Connection::open(root_path.join("sasoo.db")).unwrap();
-        let (count, summary): (i64, String) = db
-            .query_row(
-                "SELECT count(*), max(CASE WHEN phase='synthesis' THEN result END)
-             FROM analysis_results WHERE paper_id=?1 AND input_hash LIKE 'rust-export:%'",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(count, 7);
-        let raw: String = db
-            .query_row(
-                "SELECT result FROM analysis_results WHERE paper_id=?1 AND phase='visualization'",
-                [id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        let exported: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(exported["planned_items"].as_array().unwrap().len(), 4);
-        let image_path = Path::new(exported["items"][1]["image_path"].as_str().unwrap());
-        assert!(image_path.starts_with(root_path.join("library")));
-        assert_eq!(fs::read(image_path).unwrap(), FIXTURE_PNG);
-        assert_eq!(
-            serde_json::from_str::<Value>(&summary).unwrap(),
-            before["current_results"]["synthesis"]
-        );
-    }
     let (server, base) = start(&root_path, &http).await;
     let (status, after) = request(http.get(format!("{base}{api}/results"))).await;
     assert_eq!(status, StatusCode::OK);
@@ -749,7 +713,7 @@ async fn development_agents_merge_markdown_and_saved_stage_prompts() {
     assert_eq!(photon["openalex_subfields"], json!([3107]));
     assert_eq!(
         photon["raw_md"],
-        include_str!("../../backend/agents/photon.md")
+        include_str!("../resources/agents/photon.md")
     );
     assert_eq!(
         request(http.get(format!("{api}/unknown"))).await.0,

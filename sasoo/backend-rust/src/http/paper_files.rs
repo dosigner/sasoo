@@ -192,10 +192,8 @@ fn title(raw: &str, fallback: &str) -> String {
 fn openalex(id: Option<i64>) -> Option<String> {
     static MAPPING: OnceLock<Value> = OnceLock::new();
     let map = MAPPING.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../../backend/agents/openalex_subfields.json"
-        ))
-        .expect("Bundled OpenAlex mapping")
+        serde_json::from_str(include_str!("../../resources/openalex_subfields.json"))
+            .expect("Bundled OpenAlex mapping")
     });
     id.and_then(|id| {
         map["subfields"][id.to_string()]["field"]

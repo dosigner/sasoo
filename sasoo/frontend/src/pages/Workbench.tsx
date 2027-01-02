@@ -436,7 +436,7 @@ export default function Workbench() {
     visual_ready: paper.visual_ready,
     visual_state: paper.visual_state,
   };
-  // Legacy Python responses predate capability flags. Rust must explicitly opt in.
+  // A backend that names its mode must opt in explicitly.
   const interactiveCapability = paper.generation_supported === false
     ? false : paper.interactive_supported ?? (paper.backend_mode ? false : undefined);
   const interactiveSupported = interactiveCapability !== false;

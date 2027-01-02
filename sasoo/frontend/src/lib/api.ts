@@ -1,7 +1,7 @@
 import { markUnreachedStages } from '@/lib/analysisRuntime';
 import type { ChatSelection } from '@/lib/selectionExplain';
 // Sasoo API Client
-// Communicates with FastAPI backend
+// Communicates with the local backend server
 
 const BACKEND_PORT = 8000;
 const NETWORK_RETRY_DELAYS_MS = [300, 900, 1800];
@@ -813,8 +813,7 @@ export async function updatePaper(
 // Analysis endpoints
 // ---------------------------------------------------------------------------
 
-// 백엔드 /run은 본문을 받지 않는다(analysis_routes.run_analysis 시그니처에 body 인자가 없다).
-// 본문을 실어 보내면 FastAPI가 조용히 버리므로, 보내는 쪽에서 아예 만들지 않는다.
+// 백엔드 /run은 본문을 읽지 않는다. 그래서 보내는 쪽에서 아예 만들지 않는다.
 export async function runAnalysis(paperId: string): Promise<AnalysisStatus> {
   return request<AnalysisStatus>(`/analysis/${paperId}/run`, { method: 'POST' });
 }

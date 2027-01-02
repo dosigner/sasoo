@@ -14,7 +14,7 @@ type ErrorEmitter = {
  *
  * 가드가 없으면 그 EPIPE가 uncaughtException으로 메인 프로세스를 죽인다. 하필 그 시점은
  * app-quit-handler가 before-quit을 preventDefault()로 막아둔 구간이라, 메인이 죽으면
- * 뒤따라야 할 app.quit()이 영영 실행되지 않고 Python 백엔드와 분석 워커가 고아로 남는다.
+ * 뒤따라야 할 app.quit()이 영영 실행되지 않고 백엔드와 분석 워커가 고아로 남는다.
  *
  * EPIPE만 삼키고 나머지 stdio 오류는 그대로 던진다 — 진짜 오류를 숨기지 않기 위해서다.
  */

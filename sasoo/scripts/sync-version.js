@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Sync version from root VERSION file to package.json files, Python backend,
- * OpenAPI snapshots, and Rust crate manifest/lockfile.
+ * Sync version from root VERSION file to package.json files, OpenAPI snapshots,
+ * and Rust crate manifest/lockfile.
  *
  * Usage: node scripts/sync-version.js
  */
@@ -58,19 +58,9 @@ for (const filePath of packageJsonFiles) {
   }
 }
 
-// 2. backend/main.py version strings
-const mainPy = path.join(ROOT, 'backend', 'main.py');
-if (fs.existsSync(mainPy)) {
-  const content = fs.readFileSync(mainPy, 'utf-8');
-  const newContent = content
-    .replace(/version="[\d.]+"/g, `version="${version}"`)
-    .replace(/("version":\s*)"[\d.]+"/g, `$1"${version}"`);
-  writeIfChanged(mainPy, content, newContent, 'backend/main.py');
-}
-
-// 3. OpenAPI snapshots (preserve exact formatting, validate parsed info.version)
+// 2. OpenAPI snapshots (preserve exact formatting, validate parsed info.version)
 const openApiFiles = [
-  path.join(ROOT, 'backend', 'api', 'fixtures', 'openapi_snapshot.json'),
+  path.join(ROOT, 'backend-rust', 'resources', 'openapi_snapshot.json'),
   path.join(ROOT, 'backend-rust', 'resources', 'openapi-wire.json'),
 ];
 
@@ -99,7 +89,7 @@ for (const filePath of openApiFiles) {
   writeIfChanged(filePath, content, newContent, label);
 }
 
-// 4. Rust Cargo.toml ([package] version)
+// 3. Rust Cargo.toml ([package] version)
 const cargoToml = path.join(ROOT, 'backend-rust', 'Cargo.toml');
 if (fs.existsSync(cargoToml)) {
   const content = fs.readFileSync(cargoToml, 'utf-8');
@@ -114,7 +104,7 @@ if (fs.existsSync(cargoToml)) {
   writeIfChanged(cargoToml, content, newContent, 'backend-rust/Cargo.toml');
 }
 
-// 5. Rust Cargo.lock (sasoo-backend package entry)
+// 4. Rust Cargo.lock (sasoo-backend package entry)
 const cargoLock = path.join(ROOT, 'backend-rust', 'Cargo.lock');
 if (fs.existsSync(cargoLock)) {
   const content = fs.readFileSync(cargoLock, 'utf-8');

@@ -2,12 +2,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { internalRoot } from './internal-backend';
 
-export function developmentBackend(env: NodeJS.ProcessEnv, isDev: boolean) {
-  if (!isDev || env.SASOO_BACKEND !== undefined) return undefined;
-  const mode = env.SASOO_DEV_BACKEND ?? 'rust';
-  if (!['rust', 'python', 'rust-synthetic', 'rust-validation-results', 'rust-upload-once', 'rust-upload-preflight'].includes(mode)) {
-    throw new Error('SASOO_DEV_BACKEND 설정을 확인해 주세요.');
-  }
+const modes = ['rust', 'rust-synthetic', 'rust-validation-results', 'rust-upload-once', 'rust-upload-preflight'] as const;
+export type BackendMode = typeof modes[number];
+
+export function developmentBackend(env: NodeJS.ProcessEnv, isDev: boolean): BackendMode | undefined {
+  if (!isDev) return undefined;
+  const mode = modes.find((name) => name === (env.SASOO_DEV_BACKEND ?? 'rust'));
+  if (!mode) throw new Error('SASOO_DEV_BACKEND 설정을 확인해 주세요.');
   return mode;
 }
 
