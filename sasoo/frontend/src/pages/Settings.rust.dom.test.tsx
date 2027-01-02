@@ -8,7 +8,6 @@ import Settings from './Settings';
 
 const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 vi.mock('@/lib/api', async (actual) => ({ ...await actual<object>(), ...api }));
-vi.mock('@/lib/agents', () => ({ fetchAllAgents: async () => [{ key: 'photon', enabled: true }] }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ toast: { info: vi.fn(), error: vi.fn() } }) }));
 vi.mock('@/components/CostDashboard', () => ({ default: () => null }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -60,14 +59,13 @@ it('keeps masked keys out of inputs and sends deletion only after an explicit ch
   expect(payload).not.toHaveProperty('gemini_api_key');
 });
 
-it('preserves other agents and restores a default stage by removing its override', async () => {
-  edit('prompt-photon-recipe', '');
-  edit('prompt-photon-deep_dive', 'new instructions');
+it('does not show agent instructions and leaves stored ones untouched on save', async () => {
+  expect(container.textContent).not.toContain('에이전트 지침');
+  edit('settings-gemini-key', 'fixture-value');
   await save();
   const payload = api.updateSettings.mock.calls[0][0];
-  expect(payload.agent_overrides).toEqual({ photon: { deep_dive: 'new instructions' }, other: { visual: 'preserve' } });
+  expect(payload).not.toHaveProperty('agent_overrides');
   expect(payload).not.toHaveProperty('openai_api_key');
-  expect(payload).not.toHaveProperty('gemini_api_key');
 });
 
 it('keeps edits after a conflict until the user discards them and never renders server diagnostics', async () => {

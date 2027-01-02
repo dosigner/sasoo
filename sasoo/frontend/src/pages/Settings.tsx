@@ -2,13 +2,11 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, Link } from 'react-router';
 import {
   ApiError,
-  type AgentOverrides,
   getSettings,
   updateSettings,
   type Settings as SettingsType,
 } from '@/lib/api';
 import { BackendSelector } from '@/components/settings/BackendSelector';
-import { AgentPrompts } from '@/components/settings/AgentPrompts';
 import CostDashboard from '@/components/CostDashboard';
 import { useToast } from '@/components/Toast';
 import { ProviderCards, type Provider } from '@/components/settings/ProviderCards';
@@ -65,7 +63,6 @@ export default function Settings() {
   const [openaiKey, setOpenaiKey] = useState('');
   const [deleteOpenai, setDeleteOpenai] = useState(false);
   const [deleteGemini, setDeleteGemini] = useState(false);
-  const [overrides, setOverrides] = useState<AgentOverrides>({});
   const [conflict, setConflict] = useState(false);
   const nativeSettings = baselineSettings.settings_revision !== undefined;
   const libraryPathLocked = nativeSettings && baselineSettings.backend_mode !== 'rust';
@@ -101,7 +98,6 @@ export default function Settings() {
   }, []);
 
   const applySettingsToForm = useCallback((data: SettingsType) => {
-    setOverrides(data.agent_overrides ?? {});
     setLibraryPath(data.library_path || '');
     // Theme is already initialized from localStorage (the live, instantly-applied
     // preference) and kept in sync by the effect below. Only fall back to the
@@ -206,9 +202,6 @@ export default function Settings() {
 
       if (deleteOpenai) payload.openai_api_key = '';
       if (deleteGemini) payload.gemini_api_key = '';
-      if (overrides !== baselineSettings.agent_overrides && baselineSettings.agent_overrides) {
-        payload.agent_overrides = overrides;
-      }
       const updated = await updateSettings(payload);
       setBaselineSettings(updated);
       applySettingsToForm(updated);
@@ -240,7 +233,7 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
-  }, [baselineSettings, deleteOpenai, deleteGemini, overrides, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
+  }, [baselineSettings, deleteOpenai, deleteGemini, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
 
   const handleBrowseDirectory = useCallback(async () => {
     if (!window.electronAPI?.openDirectory) {
@@ -281,7 +274,6 @@ export default function Settings() {
     clearApiKeyInputs();
     setError(null);
     if (conflict) setLoadAttempt((attempt) => attempt + 1);
-    setOverrides(baselineSettings.agent_overrides ?? {});
     setLibraryPath(baselineSettings.library_path || '');
     setTheme((baselineSettings.theme || 'light') as 'dark' | 'light');
     setAutoAnalyze(baselineSettings.auto_analyze ?? false);
@@ -302,7 +294,6 @@ export default function Settings() {
   const changedFields = baselineSettings.mutation_supported === false ? 0 : [
     deleteGemini || geminiKey.trim() !== '',
     deleteOpenai || openaiKey.trim() !== '',
-    JSON.stringify(overrides) !== JSON.stringify(baselineSettings.agent_overrides ?? {}),
     aiProvider !== (baselineSettings.active_provider || baselineSettings.ai_provider || 'openai'),
     libraryPath !== (baselineSettings.library_path || ''),
     theme !== (baselineSettings.theme || 'light'),
@@ -592,10 +583,6 @@ export default function Settings() {
             </SettingRow>
           </div>
         </SettingSection>
-
-        {baselineSettings.agent_overrides && (
-          <AgentPrompts value={overrides} onChange={setOverrides} />
-        )}
 
         {/* 2. 분석 */}
         <SettingSection
