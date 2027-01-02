@@ -777,8 +777,11 @@ impl LibraryReader {
                             .and_then(|n| n.strip_prefix("Table "))
                         && let Some(folder) = paper["folder_name"].as_str()
                     {
-                        let path = json!(crate::pdf::enrichment::table_image(folder, label));
+                        // The folder of a later extraction, not a displayable resolver version.
+                        let batch = row["resolver_version"].as_str().unwrap_or("");
+                        let path = json!(crate::pdf::enrichment::table_image(folder, batch, label));
                         row.insert("image_path".into(), self.asset_url(&path)?);
+                        row.insert("resolver_version".into(), Value::Null);
                     }
                 }
             }

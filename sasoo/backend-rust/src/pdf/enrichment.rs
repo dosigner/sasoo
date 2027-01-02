@@ -509,14 +509,16 @@ impl Image {
         super::artifacts::write_new(path, &bytes)
     }
 
+    /// `folder` is the paper folder inside the library. `batch` is empty for the first import.
     pub(super) fn insert(
         &self,
         tx: &rusqlite::Transaction<'_>,
         id: i64,
         folder: &str,
+        batch: &str,
         index: usize,
     ) -> crate::error::Result<()> {
-        let path = format!("{folder}/figures/{}", self.name(index));
+        let path = format!("{folder}/figures/{batch}{}", self.name(index));
         let label = self
             .number
             .map_or_else(|| format!("Image {}", index + 1), |n| format!("Fig. {n}"));
@@ -536,8 +538,22 @@ impl Image {
 
 /// The path of a table image inside the library. Readers derive it from the printed number,
 /// because the table row has no column for an image.
-pub(crate) fn table_image(folder: &str, label: &str) -> String {
-    format!("{folder}/tables/table-{label}.png")
+pub(crate) fn table_image(folder: &str, batch: &str, label: &str) -> String {
+    format!("{folder}/tables/{batch}table-{label}.png")
+}
+
+/// The path below the paper folder of a figure that the native import wrote: "figures/" and a
+/// file, or a folder of a later extraction and a file. None for any other path.
+pub(crate) fn native_figure<'a>(folder: &str, path: &'a str) -> Option<&'a str> {
+    let relative = path.strip_prefix(folder)?.strip_prefix('/')?;
+    let name = relative.strip_prefix("figures/")?;
+    let name = match name.split_once('/') {
+        Some((batch, name)) if uuid::Uuid::parse_str(batch).is_ok() => name,
+        Some(_) => return None,
+        None => name,
+    };
+    let number = name.strip_prefix("embedded-")?.strip_suffix(".png")?;
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then_some(relative)
 }
 
 impl Table {
@@ -564,13 +580,14 @@ impl Table {
         tx: &rusqlite::Transaction<'_>,
         id: i64,
         folder: &str,
+        batch: &str,
     ) -> crate::error::Result<()> {
         let read = !self.rows.is_empty();
-        let csv = read.then(|| format!("{folder}/tables/table-{}.csv", self.label));
+        let csv = read.then(|| format!("{folder}/tables/{batch}table-{}.csv", self.label));
         let review = self.image.whole_page || !read;
-        tx.execute("INSERT INTO tables(paper_id,table_num,caption,page_number,bbox_json,csv_path,markdown_text,parse_method,extraction_status,review_required)
-            VALUES(?1,?2,?3,?4,?5,?6,?7,'xberg-native',?8,?9)",
-            rusqlite::params![id,format!("Table {}",self.label),self.image.caption,self.image.page,serde_json::json!(self.image.bbox).to_string(),csv,read.then(||self.markdown()),if review {"uncertain"} else {"partial"},review])
+        tx.execute("INSERT INTO tables(paper_id,table_num,caption,page_number,bbox_json,csv_path,markdown_text,parse_method,extraction_status,review_required,resolver_version)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,'xberg-native',?8,?9,?10)",
+            rusqlite::params![id,format!("Table {}",self.label),self.image.caption,self.image.page,serde_json::json!(self.image.bbox).to_string(),csv,read.then(||self.markdown()),if review {"uncertain"} else {"partial"},review,(!batch.is_empty()).then_some(batch)])
             .map_err(crate::storage::db::db_sql_error)?;
         Ok(())
     }

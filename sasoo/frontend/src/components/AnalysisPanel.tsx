@@ -91,6 +91,7 @@ interface AnalysisPanelProps {
   onRefreshSynthesis?: () => Promise<void>;
   onRetryStage?: (stage: StageCompletion['stage']) => Promise<void>;
   onReconcile?: (executionId: string) => Promise<void>;
+  onReextractVisuals?: () => Promise<void>;
   isRunning: boolean;
   paperId?: string;
   interactiveSupported?: boolean;
@@ -948,6 +949,7 @@ export default function AnalysisPanel({
   onRefreshSynthesis,
   onRetryStage,
   onReconcile,
+  onReextractVisuals,
   isRunning,
   paperId,
   interactiveSupported,
@@ -1004,6 +1006,14 @@ export default function AnalysisPanel({
   const extensions = deepDiveData ? readSummaryExtensions(deepDiveData) : null;
   const status = getSummaryDisplayStatus(backendStatus, deepDiveData);
   const [retryId, setRetryId] = useState<string | null>(null);
+  const [reextracting, setReextracting] = useState(false);
+  const reextractVisuals = async () => {
+    if (!onReextractVisuals || !window.confirm(
+      'PDF에서 그림과 표를 다시 추출할까요? 지금 목록은 새 목록으로 바뀌어요. 번호가 같은 그림의 설명은 그대로 남아요. 분석 결과는 바뀌지 않고 비용도 들지 않아요.',
+    )) return;
+    setReextracting(true);
+    try { await onReextractVisuals(); } finally { setReextracting(false); }
+  };
   const canInteract = interactiveSupported ?? status?.interactive_supported ?? (status?.runtime_state === undefined);
   const generationSupported = canInteract && chatModel !== null;
   const generationUnavailableReason = !canInteract
@@ -1975,15 +1985,27 @@ export default function AnalysisPanel({
               activeKey={visualsSubTab}
               onSelect={selectVisualsSubTab}
               ariaLabel="시각자료 하위 탭"
-              rightSlot={showReturnToSummaryInVisuals ? (
-                <button
-                  type="button"
-                  className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
-                  onClick={() => selectTab('summary')}
-                >
-                  요약으로 돌아가기
-                </button>
-              ) : undefined}
+              rightSlot={<>
+                {onReextractVisuals && status?.saved_visuals_supported && (
+                  <button
+                    type="button"
+                    className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
+                    disabled={isRunning || reextracting}
+                    onClick={() => void reextractVisuals()}
+                  >
+                    {reextracting ? '다시 추출하는 중' : '그림과 표 다시 추출'}
+                  </button>
+                )}
+                {showReturnToSummaryInVisuals && (
+                  <button
+                    type="button"
+                    className="btn-ghost shrink-0 px-2.5 py-1 text-xs"
+                    onClick={() => selectTab('summary')}
+                  >
+                    요약으로 돌아가기
+                  </button>
+                )}
+              </>}
             />
 
             {visualsSubTab === 'figures' ? (

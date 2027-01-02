@@ -537,6 +537,42 @@ async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation(
             .contains("API 키가 설정되지 않았습니다")
     );
 
+    // 4. Extracting again replaces figures that have a successor and keeps the saved results.
+    let new_res = http
+        .post(format!("{base}/api/papers/1/visuals"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(new_res.status(), StatusCode::OK);
+    let list: Value = http
+        .get(format!("{base}/api/analysis/1/figures"))
+        .bearer_auth(API_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        list["figures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["detailed_explanation"] == "Saved legacy explanation."),
+        "{list}"
+    );
+    let conn = Connection::open(&db_path).unwrap();
+    let saved: (String, i64) = conn
+        .query_row(
+            "SELECT status,(SELECT COUNT(*) FROM analysis_results WHERE paper_id=1) FROM papers WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(saved, ("completed".into(), 1));
+    drop(conn);
+
     shutdown(server, &http, &base).await;
 }
 

@@ -882,6 +882,11 @@ export async function getTables(paperId: string): Promise<TableListResponse> {
   return request<TableListResponse>(`/analysis/${paperId}/tables`);
 }
 
+/** PDF에서 그림과 표를 다시 뽑는다. 본문과 분석 결과는 그대로 둔다. */
+export async function reextractVisuals(paperId: string): Promise<void> {
+  await request(`/papers/${paperId}/visuals`, { method: 'POST' });
+}
+
 export async function cancelFigureExplanation(paperId: string, figureId: number): Promise<boolean> {
   const result = await request<{ cancel_requested: boolean; paper_id: number; figure_id: number }>(
     `/analysis/${paperId}/figures/${figureId}/explain/cancel`, { method: 'POST' },

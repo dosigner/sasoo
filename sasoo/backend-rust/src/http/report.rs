@@ -358,16 +358,13 @@ fn figure_png(root: &std::path::Path, folder: &str, path: &str, digest: &str) ->
     if std::path::Path::new(folder).file_name()?.to_str()? != folder || folder.starts_with('.') {
         return None;
     }
-    let name = path.strip_prefix(&format!("{folder}/figures/"))?;
-    let number = name.strip_prefix("embedded-")?.strip_suffix(".png")?;
-    if !number.bytes().all(|b| b.is_ascii_digit()) || number.is_empty() {
-        return None;
-    }
-    let dir = root.join("library").join(folder).join("figures");
+    let relative = crate::pdf::enrichment::native_figure(folder, path)?;
+    let file = root.join("library").join(folder).join(relative);
+    let dir = file.parent()?;
     if dir.canonicalize().ok()? != dir || !dir.starts_with(root.join("library")) {
         return None;
     }
-    let bytes = crate::pdf::artifacts::read_bounded(&dir.join(name), 4 * 1024 * 1024).ok()?;
+    let bytes = crate::pdf::artifacts::read_bounded(&file, 4 * 1024 * 1024).ok()?;
     if crate::pdf::artifacts::hash(&bytes) != digest || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return None;
     }
