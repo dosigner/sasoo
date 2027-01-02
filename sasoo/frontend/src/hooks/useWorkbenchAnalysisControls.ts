@@ -78,18 +78,21 @@ export function useWorkbenchAnalysisControls({
       paper?.status === 'cancelled');
 
   useEffect(() => {
+    // Rust reports a pending status even before the first run. Its upload panel already applied
+    // the auto-analysis setting, so this screen only asks and never starts a run by itself.
+    const uploadDecided = Boolean(paper?.backend_mode);
+    const notStarted = !status
+      || (uploadDecided && status.overall_status === 'pending' && !status.execution_id);
     if (
       paper &&
       !paper.read_only &&
       paper.status === 'pending' &&
       !isRunning &&
-      !status &&
+      notStarted &&
       !autoStartedRef.current
     ) {
       autoStartedRef.current = true;
       const openedId = String(paper.id);
-      // The native upload flow already applied the user's auto-analysis setting.
-      const uploadDecided = paper.backend_mode === 'rust-development';
       const decide = async () => {
         let autoStart = false;
         let ask = false;
