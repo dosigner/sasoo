@@ -14,16 +14,15 @@ PDF 원문 옆에서 논문의 흐름을 이해하고, 그림과 표를 확인�
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 6" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&amp;logo=vite&amp;logoColor=white" alt="Vite 8" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/Tailwind%20CSS-4-0F766E?style=for-the-badge&amp;logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS 4" /></a>
-  <a href=".github/workflows/release.yml"><img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.12" /></a>
+  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/Rust-1.94-B7410E?style=for-the-badge&amp;logo=rust&amp;logoColor=white" alt="Rust 1.94" /></a>
 </p>
 
 <p align="center">
-  <a href="sasoo/backend/requirements.txt"><img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&amp;logo=fastapi&amp;logoColor=white" alt="FastAPI" /></a>
-  <a href="sasoo/backend/requirements.txt"><img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&amp;logo=sqlite&amp;logoColor=white" alt="SQLite" /></a>
+  <a href="sasoo/backend-rust/Cargo.toml"><img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&amp;logo=sqlite&amp;logoColor=white" alt="SQLite" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/PDF.js-C43D2D?style=for-the-badge" alt="PDF.js" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/Mermaid-C43778?style=for-the-badge&amp;logo=mermaid&amp;logoColor=white" alt="Mermaid" /></a>
-  <a href="sasoo/backend/services/model_registry.py"><img src="https://img.shields.io/badge/OpenAI-412991?style=for-the-badge" alt="OpenAI" /></a>
-  <a href="sasoo/backend/services/model_registry.py"><img src="https://img.shields.io/badge/Gemini-8861DD?style=for-the-badge&amp;logo=googlegemini&amp;logoColor=white" alt="Gemini" /></a>
+  <a href="sasoo/backend-rust/src/analysis/model_registry.rs"><img src="https://img.shields.io/badge/OpenAI-412991?style=for-the-badge" alt="OpenAI" /></a>
+  <a href="sasoo/backend-rust/src/analysis/model_registry.rs"><img src="https://img.shields.io/badge/Gemini-8861DD?style=for-the-badge&amp;logo=googlegemini&amp;logoColor=white" alt="Gemini" /></a>
 </p>
 
 <sub>개발 소스의 기술 스택. 배지를 누르면 실제 의존성 또는 모델 설정으로 이동합니다.</sub>
@@ -113,7 +112,7 @@ Sasoo는 논문의 결과와 실험 조건을 PDF 원문에서 다시 확인할 
 | macOS Apple Silicon | [DMG](https://github.com/dosigner/sasoo/releases/download/v1.3.0/Sasoo-1.3.0-arm64.dmg) / [ZIP](https://github.com/dosigner/sasoo/releases/download/v1.3.0/Sasoo-1.3.0-arm64-mac.zip) | 미서명, 미공증 |
 | Windows x64 | [설치 EXE](https://github.com/dosigner/sasoo/releases/download/v1.3.0/Sasoo-Setup-1.3.0.exe) | 미서명, SmartScreen 경고 가능 |
 
-Linux와 Intel Mac용 공식 설치 파일은 없습니다. Linux 소스 빌드 명령은 있지만, 위 배포 지원 범위에는 포함되지 않습니다.
+Linux와 Intel Mac용 공식 설치 파일은 없습니다.
 
 ### v1.3.0 변경 내용
 
@@ -158,7 +157,7 @@ OpenAI와 Gemini 중 사용할 공급사를 설정에서 선택합니다. 한 �
 | OpenAI | [OpenAI API 키](https://platform.openai.com/api-keys) | 논문 분석, 채팅, 그림 해설, 개념도 생성 |
 | Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | 논문 분석, 채팅, 그림 해설 |
 
-v1.3.0의 기본 분석 공급사는 OpenAI이며 텍스트 분석 모델은 `gpt-6-luna`입니다. 혼합 시각화의 이미지 생성에는 분석 공급사와 관계없이 OpenAI `gpt-image-2.5-flare`와 `gpt-image-2.5-sunburst`를 사용하므로 OpenAI API 키가 필요합니다. 단계별 모델과 추론 수준은 [모델 레지스트리](sasoo/backend/services/model_registry.py), 정확한 모델 ID는 [모델 ID](sasoo/backend/services/models.py)에서 확인할 수 있습니다.
+v1.3.0의 기본 분석 공급사는 OpenAI이며 텍스트 분석 모델은 `gpt-6-luna`입니다. 혼합 시각화의 이미지 생성에는 분석 공급사와 관계없이 OpenAI `gpt-image-2.5-flare`와 `gpt-image-2.5-sunburst`를 사용하므로 OpenAI API 키가 필요합니다. 단계별 모델과 추론 수준은 [모델 레지스트리](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/model_registry.py), 정확한 모델 ID는 [모델 ID](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/models.py)에서 확인할 수 있습니다.
 
 설정 화면의 비용은 보고된 사용량과 앱에 등록된 단가로 계산한 **추정치**입니다. 공급사의 청구액과 다를 수 있으며, 사용량을 확인하지 못한 요청이 무료라는 뜻은 아닙니다.
 
@@ -172,17 +171,17 @@ v1.3.0의 기본 분석 공급사는 OpenAI이며 텍스트 분석 모델은 `gp
 | 채팅 / 그림 해설 | 질문, 관련 원문과 분석 내용, 대상 이미지 |
 | 개념도 생성 | 분석을 바탕으로 만든 설명과 생성 요청 |
 
-개발 소스의 OpenAI 분석은 원본 PDF를 `input_file`로 첨부하며, Gemini 분석도 PDF를 공급사에 업로드할 수 있습니다. 로컬 Java 파서로 추출하더라도 이후 AI 처리에서 외부 전송이 일어날 수 있습니다. 생성 개념도는 논문 원본 그림과 구분합니다.
+개발 소스의 OpenAI 분석은 원본 PDF를 `input_file`로 첨부하며, Gemini 분석도 PDF를 공급사에 업로드할 수 있습니다. 로컬에서 텍스트를 추출하더라도 이후 AI 처리에서 외부 전송이 일어날 수 있습니다. 생성 개념도는 논문 원본 그림과 구분합니다.
 
 전송할 권한이 있는 문서를 사용하고 공급사의 데이터 정책을 확인하세요. API 키는 로컬에서 암호화해 저장하고, 암호화 키는 macOS Keychain 또는 Windows Credential Manager 등 OS 자격 증명 저장소에 보관합니다. 구형 `.sasoo_key`는 가능한 경우 자동 이전하며, 이전할 수 없거나 폐기한 API 키는 다시 입력해야 합니다.
 
 ## 개발
 
-앱 코드는 `sasoo/`에 있습니다. Electron이 React/Vite 화면과 로컬 FastAPI 백엔드를 실행하며, SQLite와 파일시스템에 데이터를 보관합니다. PDF 추출에는 Java 기반 OpenDataLoader를 사용합니다.
+앱 코드는 `sasoo/`에 있습니다. Electron이 React/Vite 화면과 로컬 Rust 백엔드(`sasoo/backend-rust`)를 실행하며, SQLite와 파일시스템에 데이터를 보관합니다. PDF 추출도 같은 Rust 백엔드가 처리하므로 Python과 Java는 필요하지 않습니다. v1.3.0까지의 Python 백엔드는 [v1.3.0 태그](https://github.com/dosigner/sasoo/tree/v1.3.0/sasoo/backend)에 남아 있습니다.
 
 ### 시스템 구성
 
-로컬 앱의 화면, 분석 엔진, 저장소와 외부 AI 공급사의 관계입니다. 문서는 로컬에 저장되며, AI 기능을 실행하면 필요한 내용이 외부 API로 전달됩니다.
+로컬 앱의 화면, 분석 엔진, 저장소와 외부 AI 공급사의 관계입니다. 문서는 로컬에 저장되며, AI 기능을 실행하면 필요한 내용이 외부 API로 전달됩니다. 이 도식은 v1.3.0을 기준으로 그려 백엔드가 FastAPI와 OpenDataLoader로 표시됩니다. 현재 소스에서는 Rust 백엔드가 두 역할을 맡습니다.
 
 <p align="center">
   <a href="sasoo/docs/assets/architecture-2026-09-25/system-architecture.ko.svg"><img src="sasoo/docs/assets/architecture-2026-09-25/system-architecture.ko.svg" alt="Electron 화면과 React, FastAPI, PDF 추출, 로컬 저장소, 외부 AI 공급사의 기술 구성도" width="1000" /></a>
@@ -200,11 +199,11 @@ PDF 문맥을 준비한 뒤 다음 순서로 주요 분석을 수행합니다. �
 
 [확대 보기](sasoo/docs/assets/architecture-2026-09-25/analysis-pipeline.ko.svg) | [탐색용 HTML](sasoo/docs/assets/architecture-2026-09-25/analysis-pipeline.ko.html)
 
-이 도식은 주요 단계의 순서를 보여줍니다. 논문 내용과 실행 상태에 따라 단계가 건너뛰어지거나 중단될 수 있습니다. 종합 결과와 추가 시각화는 별도로 생성됩니다. 실제 실행 로직은 [analysis_execution.py](sasoo/backend/services/analysis_execution.py)에 있습니다.
+이 도식은 주요 단계의 순서를 보여줍니다. 논문 내용과 실행 상태에 따라 단계가 건너뛰어지거나 중단될 수 있습니다. 종합 결과와 추가 시각화는 별도로 생성됩니다. 실제 실행 로직은 [pipeline.rs](sasoo/backend-rust/src/analysis/pipeline.rs)에 있습니다.
 
 ### 코드 관계 지도
 
-[Graphify 탐색용 HTML](graphify-out/graph.html)과 [추출 보고서](graphify-out/GRAPH_REPORT.md)에서 함수와 모듈의 연결을 확인할 수 있습니다. 앱 소스 294개와 문서 16개를 대상으로 했으며, 생성된 도식과 번들 Java 문서는 제외했습니다. 추출 누락과 무방향 그래프 병합의 한계는 보고서에 기록했습니다.
+[Graphify 탐색용 HTML](graphify-out/graph.html)과 [추출 보고서](graphify-out/GRAPH_REPORT.md)에서 함수와 모듈의 연결을 확인할 수 있습니다. 앱 소스 294개와 문서 16개를 대상으로 했으며, 생성된 도식과 번들 Java 문서는 제외했습니다. 이 지도도 Python 백엔드를 제거하기 전의 소스를 기준으로 합니다. 추출 누락과 무방향 그래프 병합의 한계는 보고서에 기록했습니다.
 
 ### 로컬 실행
 
@@ -219,17 +218,6 @@ pnpm dev
 
 개발 보관함은 운영 데이터와 분리된 앱 데이터 폴더의 `Sasoo-Rust-Development`에 유지됩니다. 기존 격리 보관함은 `SASOO_RUST_ISOLATED_ROOT`로 지정할 수 있습니다. Rust 시작에 실패하면 실행을 중단합니다. PDF 업로드와 추출은 로컬에서 가능하며, 모델 분석에는 해당 PDF의 재생 자료 또는 별도 호출 승인이 필요합니다.
 
-기존 Python 서버를 직접 선택하거나 Python 테스트와 패키징을 실행하려면 다음 환경을 추가로 준비합니다. Python 백엔드에서 PDF 추출에 쓸 Java 21은 `JAVA_HOME` 또는 `SASOO_JAVA_HOME`으로 지정할 수 있습니다.
-
-```bash
-python3.12 -m venv backend/.venv
-source backend/.venv/bin/activate
-python -m pip install -r backend/requirements.txt -r backend/requirements-test.txt pyinstaller
-SASOO_DEV_BACKEND=python pnpm dev
-```
-
-위 명령은 macOS/Linux 셸 기준입니다. Windows PowerShell에서는 가상환경 생성에 `py -3.12 -m venv backend/.venv`, 활성화에 `.\backend\.venv\Scripts\Activate.ps1`을 사용합니다.
-
 <details>
 <summary>테스트와 패키징 명령</summary>
 
@@ -242,12 +230,11 @@ pnpm --dir=frontend lint
 pnpm test:unit
 ```
 
-활성화한 Python 가상환경에서 백엔드 테스트를 실행합니다.
+백엔드 테스트는 기본 구성과 네이티브 PDF 구성을 각각 실행합니다.
 
 ```bash
-cd backend
-python -m pytest services api models
-cd ..
+cargo test --locked --manifest-path backend-rust/Cargo.toml
+cargo test --locked --manifest-path backend-rust/Cargo.toml --features pdf-xberg-native
 ```
 
 ```bash

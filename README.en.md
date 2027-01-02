@@ -14,16 +14,15 @@ An AI research workbench for understanding a paper, checking its figures and tab
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 6" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&amp;logo=vite&amp;logoColor=white" alt="Vite 8" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/Tailwind%20CSS-4-0F766E?style=for-the-badge&amp;logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS 4" /></a>
-  <a href=".github/workflows/release.yml"><img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&amp;logo=python&amp;logoColor=white" alt="Python 3.12" /></a>
+  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/Rust-1.94-B7410E?style=for-the-badge&amp;logo=rust&amp;logoColor=white" alt="Rust 1.94" /></a>
 </p>
 
 <p align="center">
-  <a href="sasoo/backend/requirements.txt"><img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&amp;logo=fastapi&amp;logoColor=white" alt="FastAPI" /></a>
-  <a href="sasoo/backend/requirements.txt"><img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&amp;logo=sqlite&amp;logoColor=white" alt="SQLite" /></a>
+  <a href="sasoo/backend-rust/Cargo.toml"><img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&amp;logo=sqlite&amp;logoColor=white" alt="SQLite" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/PDF.js-C43D2D?style=for-the-badge" alt="PDF.js" /></a>
   <a href="sasoo/frontend/package.json"><img src="https://img.shields.io/badge/Mermaid-C43778?style=for-the-badge&amp;logo=mermaid&amp;logoColor=white" alt="Mermaid" /></a>
-  <a href="sasoo/backend/services/model_registry.py"><img src="https://img.shields.io/badge/OpenAI-412991?style=for-the-badge" alt="OpenAI" /></a>
-  <a href="sasoo/backend/services/model_registry.py"><img src="https://img.shields.io/badge/Gemini-8861DD?style=for-the-badge&amp;logo=googlegemini&amp;logoColor=white" alt="Gemini" /></a>
+  <a href="sasoo/backend-rust/src/analysis/model_registry.rs"><img src="https://img.shields.io/badge/OpenAI-412991?style=for-the-badge" alt="OpenAI" /></a>
+  <a href="sasoo/backend-rust/src/analysis/model_registry.rs"><img src="https://img.shields.io/badge/Gemini-8861DD?style=for-the-badge&amp;logo=googlegemini&amp;logoColor=white" alt="Gemini" /></a>
 </p>
 
 <sub>Development stack. Each badge links to its dependency or model configuration.</sub>
@@ -113,7 +112,7 @@ The distribution version is **v1.3.0**. See the [release notes and all files](ht
 | macOS Apple Silicon | [DMG](https://github.com/dosigner/sasoo/releases/download/v1.3.0/Sasoo-1.3.0-arm64.dmg) / [ZIP](https://github.com/dosigner/sasoo/releases/download/v1.3.0/Sasoo-1.3.0-arm64-mac.zip) | Unsigned and unnotarized |
 | Windows x64 | [Installer EXE](https://github.com/dosigner/sasoo/releases/download/v1.3.0/Sasoo-Setup-1.3.0.exe) | Unsigned; SmartScreen may warn |
 
-Official Linux and Intel Mac binaries are not available. A Linux source build command exists, but Linux is outside the distribution support listed above.
+Official Linux and Intel Mac binaries are not available.
 
 ### Changes in v1.3.0
 
@@ -158,7 +157,7 @@ Choose OpenAI or Gemini in Settings. If only one provider has a saved key, the a
 | OpenAI | [OpenAI API keys](https://platform.openai.com/api-keys) | Paper analysis, chat, figure explanations, concept illustrations |
 | Gemini | [Google AI Studio](https://aistudio.google.com/apikey) | Paper analysis, chat, figure explanations |
 
-v1.3.0 defaults to OpenAI with `gpt-6-luna` for text analysis. Images in mixed visualizations use OpenAI `gpt-image-2.5-flare` and `gpt-image-2.5-sunburst` regardless of the analysis provider, so an OpenAI API key is required. See the [model registry](sasoo/backend/services/model_registry.py) for stage assignments and reasoning levels, and [model IDs](sasoo/backend/services/models.py) for the exact configuration.
+v1.3.0 defaults to OpenAI with `gpt-6-luna` for text analysis. Images in mixed visualizations use OpenAI `gpt-image-2.5-flare` and `gpt-image-2.5-sunburst` regardless of the analysis provider, so an OpenAI API key is required. See the [model registry](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/model_registry.py) for stage assignments and reasoning levels, and [model IDs](https://github.com/dosigner/sasoo/blob/v1.3.0/sasoo/backend/services/models.py) for the exact configuration.
 
 Costs shown in Settings are **estimates** based on reported usage and the rates registered in the app. They may differ from provider invoices. Missing usage does not mean a request was free.
 
@@ -172,17 +171,17 @@ Costs shown in Settings are **estimates** based on reported usage and the rates 
 | Chat / figure explanations | Questions, relevant source and analysis content, target images |
 | Concept illustrations | Descriptions derived from analysis and generation requests |
 
-OpenAI analysis in the development source attaches the original PDF as `input_file`; Gemini analysis can also upload PDFs to the provider. Local Java extraction may be followed by external transmission for AI processing. Generated concept illustrations are distinct from original paper figures.
+OpenAI analysis in the development source attaches the original PDF as `input_file`; Gemini analysis can also upload PDFs to the provider. Local text extraction may be followed by external transmission for AI processing. Generated concept illustrations are distinct from original paper figures.
 
 Use documents you are allowed to transmit and review the provider's data policy. API keys are encrypted locally, with the encryption key held in the OS credential store, such as macOS Keychain or Windows Credential Manager. Legacy `.sasoo_key` values migrate when possible. Keys that cannot migrate or have been revoked must be entered again.
 
 ## Development
 
-The app lives in `sasoo/`. Electron runs the React/Vite interface and a local FastAPI backend, with SQLite and filesystem storage. PDF extraction uses the Java-based OpenDataLoader.
+The app lives in `sasoo/`. Electron runs the React/Vite interface and a local Rust backend (`sasoo/backend-rust`), with SQLite and filesystem storage. The same Rust backend extracts PDFs, so Python and Java are not required. The Python backend used through v1.3.0 remains in the [v1.3.0 tag](https://github.com/dosigner/sasoo/tree/v1.3.0/sasoo/backend).
 
 ### System architecture
 
-The diagram connects the local interface, analysis engine, storage, and external AI providers. Documents are stored locally; AI features send the required content to external APIs.
+The diagram connects the local interface, analysis engine, storage, and external AI providers. Documents are stored locally; AI features send the required content to external APIs. The diagram was drawn for v1.3.0 and shows FastAPI and OpenDataLoader. In the current source, the Rust backend does both jobs.
 
 <p align="center">
   <a href="sasoo/docs/assets/architecture-2026-09-25/system-architecture.en.svg"><img src="sasoo/docs/assets/architecture-2026-09-25/system-architecture.en.svg" alt="Architecture connecting Electron, React, FastAPI, PDF extraction, local storage, and external AI providers" width="1000" /></a>
@@ -200,11 +199,11 @@ After preparing the PDF context, the app runs the main analysis stages in this o
 
 [Full-size diagram](sasoo/docs/assets/architecture-2026-09-25/analysis-pipeline.en.svg) | [Explorable HTML](sasoo/docs/assets/architecture-2026-09-25/analysis-pipeline.en.html)
 
-This diagram shows the order of the main stages. Stages may be skipped or interrupted depending on the paper and run state. Synthesis and additional visualizations are generated separately. See [analysis_execution.py](sasoo/backend/services/analysis_execution.py) for the execution logic.
+This diagram shows the order of the main stages. Stages may be skipped or interrupted depending on the paper and run state. Synthesis and additional visualizations are generated separately. See [pipeline.rs](sasoo/backend-rust/src/analysis/pipeline.rs) for the execution logic.
 
 ### Code relationships
 
-Explore functions and modules in the [Graphify HTML graph](graphify-out/graph.html) and [extraction report](graphify-out/GRAPH_REPORT.md). The scan covers 294 source files and 16 documents, excluding generated diagrams and bundled Java documentation. The report records extraction gaps and the limits of merging relationships into an undirected graph.
+Explore functions and modules in the [Graphify HTML graph](graphify-out/graph.html) and [extraction report](graphify-out/GRAPH_REPORT.md). The scan covers 294 source files and 16 documents, excluding generated diagrams and bundled Java documentation. It predates the removal of the Python backend. The report records extraction gaps and the limits of merging relationships into an undirected graph.
 
 ### Run locally
 
@@ -219,17 +218,6 @@ pnpm dev
 
 Development data persists in `Sasoo-Rust-Development` under the app data directory. Set `SASOO_RUST_ISOLATED_ROOT` to reuse an existing marked development library. Startup stops on Rust errors. PDF upload and extraction run locally. Model analysis requires a matching replay bundle or explicit approval for that PDF.
 
-For the Python backend, Python tests or packaging, also prepare the environment below. Set `JAVA_HOME` or `SASOO_JAVA_HOME` to select Java 21 for Python PDF extraction.
-
-```bash
-python3.12 -m venv backend/.venv
-source backend/.venv/bin/activate
-python -m pip install -r backend/requirements.txt -r backend/requirements-test.txt pyinstaller
-SASOO_DEV_BACKEND=python pnpm dev
-```
-
-These commands use a macOS/Linux shell. In Windows PowerShell, create the environment with `py -3.12 -m venv backend/.venv` and activate it with `.\backend\.venv\Scripts\Activate.ps1`.
-
 <details>
 <summary>Tests and packaging</summary>
 
@@ -242,12 +230,11 @@ pnpm --dir=frontend lint
 pnpm test:unit
 ```
 
-Run backend tests with the Python virtual environment activated:
+Run the backend tests for the default build and the native PDF build:
 
 ```bash
-cd backend
-python -m pytest services api models
-cd ..
+cargo test --locked --manifest-path backend-rust/Cargo.toml
+cargo test --locked --manifest-path backend-rust/Cargo.toml --features pdf-xberg-native
 ```
 
 ```bash

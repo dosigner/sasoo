@@ -26,30 +26,28 @@ Current local artifact verifiers:
    - [VERSION](../../VERSION)
    - [package.json](../../package.json)
    - [frontend/package.json](../../frontend/package.json)
-   - [backend/main.py](../../backend/main.py)
+   - [backend-rust/Cargo.toml](../../backend-rust/Cargo.toml)
 2. Confirm the local build machine matches the intended path:
    - macOS local validation is for `Darwin arm64`
    - Windows packaging must run on `windows-latest` CI or a real Windows machine
 3. Confirm toolchain availability before packaging:
    - `node`
    - `pnpm`
-   - `backend/.venv`
-   - backend Python version
-4. Preferred release packaging Python is `3.12`.
-   - local Python `3.14.x` is acceptable for development validation, but not the release baseline
-5. Confirm local-only data is ignored by git:
+   - `rustup` (the version is pinned in [rust-toolchain.toml](../../../rust-toolchain.toml))
+4. Confirm local-only data is ignored by git:
    - [sasoo/.gitignore](../../.gitignore)
-6. Run the frontend validation:
+5. Run the frontend validation:
    - `cd sasoo/frontend && pnpm tsc --noEmit`
    - `cd sasoo/frontend && pnpm test`
    - `cd sasoo/frontend && pnpm build`
    - `cd sasoo/frontend && pnpm lint`
-7. Run backend test validation:
-   - `cd sasoo/backend && ./.venv/bin/python -m pytest services api models`
-8. Confirm both previously exposed Google API keys are disabled or deleted at the provider, and review usage, billing, and audit logs.
-9. Confirm the exact release commit passed the Windows `Build Check` workflow.
-10. Immutable releases are optional. To publish immutable releases, enable GitHub's **Immutable Releases** setting and configure `IMMUTABLE_RELEASES_TOKEN` with repository Administration read permission. Without the token the release is published as a mutable release.
-12. Confirm the active `Release` workflow builds and publishes both macOS and Windows artifacts. Windows publishes unsigned by default (SmartScreen warning); the workflow's `Detect Windows signing capability` step switches automatically to a signed build when `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` are both configured.
+6. Run backend test validation:
+   - `cd sasoo/backend-rust && cargo test --locked`
+   - `cd sasoo/backend-rust && cargo test --locked --features pdf-xberg-native`
+7. Confirm both previously exposed Google API keys are disabled or deleted at the provider, and review usage, billing, and audit logs.
+8. Confirm the exact release commit passed the Windows `Build Check` workflow.
+9. Immutable releases are optional. To publish immutable releases, enable GitHub's **Immutable Releases** setting and configure `IMMUTABLE_RELEASES_TOKEN` with repository Administration read permission. Without the token the release is published as a mutable release.
+10. Confirm the active `Release` workflow builds and publishes both macOS and Windows artifacts. Windows publishes unsigned by default (SmartScreen warning); the workflow's `Detect Windows signing capability` step switches automatically to a signed build when `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` are both configured.
 
 ## Local Smoke Checks
 
@@ -88,7 +86,7 @@ Current v0.8.0 tagged release:
 3. GitHub Actions will:
    - build macOS ARM on `macos-14` and Windows on `windows-latest`
    - publish the Windows build unsigned by default (SmartScreen warning); if `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` are both configured, it builds and publishes a signed Windows release instead
-   - use Python `3.12`
+   - run the Rust backend tests
    - verify generated artifacts
    - upload assets to the matching GitHub draft release
 
@@ -130,4 +128,4 @@ The current release workflow verifies macOS ZIP extraction and update-manifest i
 
 ## Known Risk
 
-The backend packaging step can warn on Python 3.14+ because release packaging is validated on Python 3.12. Keep the release runners on Python 3.12 unless backend dependencies are upgraded.
+The app has no Python fallback. If the Rust backend does not start, the app shows the error and closes. To go back, the user installs v1.3.0 and restores the `before-rust-*` copy from the Sasoo data folder. That copy holds `sasoo.db` and the default library folder only.
