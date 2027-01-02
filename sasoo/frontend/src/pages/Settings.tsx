@@ -350,6 +350,7 @@ export default function Settings() {
     : hasSavedGeminiKey && (baselineSettings.image_provider === 'gemini' || !hasSavedOpenAIKey)
       ? 'gemini'
       : 'openai';
+  const imageKeyReady = hasSavedOpenAIKey || hasSavedGeminiKey;
   const savedLibraryPath = Boolean(baselineSettings.library_path);
 
   if (loading) {
@@ -542,15 +543,19 @@ export default function Settings() {
         {/* 3. 이미지 생성 */}
         <SettingSection
           title={S.settings.imageSection}
-          description={imageProvider === 'openai' ? S.settings.imageSectionDescOpenAI : S.settings.imageSectionDescGemini}
+          description={!imageKeyReady ? S.settings.imageSectionDesc : imageProvider === 'openai' ? S.settings.imageSectionDescOpenAI : S.settings.imageSectionDescGemini}
         >
           <SettingRow
             label={S.settings.imageProvider}
             description={aiProvider === 'anthropic' ? S.settings.imageProviderAnthropicHelp : undefined}
           >
-            <span className="text-sm text-fg-secondary">
-              {imageProvider === 'openai' ? S.settings.imageProviderOpenai : S.settings.imageProviderGemini}
-            </span>
+            {imageKeyReady ? (
+              <span className="text-sm text-fg-secondary">
+                {imageProvider === 'openai' ? S.settings.imageProviderOpenai : S.settings.imageProviderGemini}
+              </span>
+            ) : (
+              <span className="archive-inline-status archive-inline-status-warning">{S.settings.imageKeyRequired}</span>
+            )}
           </SettingRow>
 
           <SettingRow

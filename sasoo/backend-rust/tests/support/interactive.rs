@@ -407,3 +407,32 @@ fn incomplete_usage_in_spool_cannot_release_a_reservation() {
     assert_eq!(state(&db).0, "reserved");
     assert_eq!(state(&db).2, "");
 }
+
+#[test]
+fn anthropic_images_need_an_openai_or_google_key() {
+    let (dir, db, _) = setup();
+    let root = dir.path().canonicalize().unwrap();
+    let sql = |sql: &'static str| {
+        db.blocking_call(move |c| c.execute_batch(sql).map_err(db_sql_error))
+            .unwrap();
+    };
+    sql(
+        "INSERT INTO settings VALUES('ai_provider','anthropic'),('anthropic_api_key','fixture');
+         INSERT INTO runtime_credential_epochs VALUES('anthropic',1);",
+    );
+    let image = || policy_for(&db, &root, true, 1, "image");
+    assert_eq!(
+        policy_for(&db, &root, true, 1, "chat").unwrap().provider,
+        ProviderId::Anthropic
+    );
+    let Err(SasooError::CredentialUnavailable(message)) = image() else {
+        panic!("an image key must be required");
+    };
+    assert!(message.contains("OpenAI 또는 Google API 키"));
+    sql("INSERT INTO settings VALUES('gemini_api_key','fixture');");
+    assert_eq!(image().unwrap().provider, ProviderId::Gemini);
+    sql(
+        "DELETE FROM settings WHERE key='gemini_api_key'; INSERT INTO settings VALUES('openai_api_key','fixture');",
+    );
+    assert_eq!(image().unwrap().provider, ProviderId::OpenAi);
+}

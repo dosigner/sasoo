@@ -190,8 +190,12 @@ fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Resu
     let choice = crate::analysis::model_registry::resolve_role(role, &model_settings)?;
     if credentials.read_secret(choice.provider)?.is_none() {
         return Err(SasooError::CredentialUnavailable(
-            "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
-                .into(),
+            if purpose == "image" {
+                "이미지 생성에는 OpenAI 또는 Google API 키가 필요합니다. 설정에서 키를 입력해 주세요."
+            } else {
+                "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
+            }
+            .into(),
         ));
     }
     let epoch = credentials.epoch(choice.provider)?;
@@ -224,7 +228,7 @@ fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Resu
     Ok(policy)
 }
 
-fn policy_for(
+pub(crate) fn policy_for(
     db: &Db,
     root: &Path,
     production: bool,

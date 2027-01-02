@@ -127,13 +127,17 @@ fn snapshot(reader: &LibraryReader, paper: PaperId) -> Result<Option<Snapshot>> 
                 "visualization"
             )
     );
-    let model = interactive::approved_model_for(
+    let policy = interactive::policy_for(
         &reader.db,
         &reader.root,
         reader.production,
         paper.0,
         "image",
     );
+    if matches!(policy, Err(SasooError::CredentialUnavailable(_))) {
+        plan["image_key_missing"] = json!(true);
+    }
+    let model = policy.ok().map(|policy| policy.model);
     plan["can_generate_image"] = json!(writable && model.is_some());
     plan["image_model"] = json!(model);
     Ok(Some(Snapshot {

@@ -414,6 +414,8 @@ export interface VisualizationPlan {
   image_model?: string | null;
   can_edit_html?: boolean;
   can_generate_image?: boolean;
+  /** OpenAI와 Google 키가 모두 없어 이미지를 만들 수 없다. */
+  image_key_missing?: boolean;
   can_regenerate?: boolean;
   paper_id: number;
   items: VisualizationItem[];
