@@ -85,6 +85,9 @@ jobs:
           echo "$DENY_SHA256  $name.tar.gz" | shasum -a 256 --check
           tar -xzf "$name.tar.gz"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+          # 고정한 Rust 도구를 여기서 설치한다. 설치 실패를 취약점으로 잘못 알리지 않는다.
+          cd "$GITHUB_WORKSPACE/sasoo/backend-rust"
+          cargo --version
 
       - name: Audit backend Rust dependencies
         id: rust
