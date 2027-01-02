@@ -13,7 +13,8 @@ export function analysisIsActive(status: AnalysisStatus): boolean {
 export function markUnreachedStages(status: AnalysisStatus): AnalysisStatus {
   const unreached = status.overall_status === 'cancelled'
     ? 'cancelled'
-    : status.overall_status === 'pending' || analysisIsActive(status) ? 'pending' : null;
+    : status.overall_status === 'pending' || analysisIsActive(status) || analysisNeedsReconciliation(status)
+      ? 'pending' : null;
   if (!unreached) return status;
   return {
     ...status,

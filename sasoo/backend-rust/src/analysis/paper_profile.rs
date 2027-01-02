@@ -286,7 +286,7 @@ pub fn local_skim(
     let doi = meta_str(doc_metadata, &["doi"]).or_else(|| {
         DOI_RE.find(effective_text).map(|m| {
             m.as_str()
-                .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ')' | ']'))
+                .trim_end_matches(['.', ',', ';', ')', ']'])
                 .to_owned()
         })
     });
