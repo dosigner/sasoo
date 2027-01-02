@@ -2,7 +2,7 @@ import { useState, lazy, Suspense } from 'react';
 import { AppIcon } from '@/components/icons';
 import type { HtmlCheckResult, VisualizationItem } from '@/lib/api';
 import { S } from '@/lib/strings';
-import { PaperBananaViewer } from '../VisualizationGallery';
+import { ImageLabels, PaperBananaViewer } from '../VisualizationGallery';
 import { HtmlVisualization } from '../HtmlVisualization';
 import { CopyButton } from '@/components/ui';
 import '@/styles/tables-figures-audit.css';
@@ -167,6 +167,8 @@ export function DiagramCard({
           )}
         </div>
       )}
+
+      {isConcept && <div className="px-4 pt-1"><ImageLabels item={item} /></div>}
 
       {item.description && (
         // 패딩은 바깥에 둔다. line-clamp 요소에 패딩이 있으면 잘린 세 번째 줄이

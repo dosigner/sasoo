@@ -895,6 +895,9 @@ export const S = {
     generating: '시각화를 만들고 있어요',
     generatingTime: '1~2분 걸릴 수 있어요',
     illustrationFailed: '일러스트를 만들지 못했어요',
+    imageLabels: '요청한 이름표',
+    imageLabelsHint: '그림 속 글자와 비교해 보세요.',
+    imageNoLabels: '글자 없이 그리도록 요청했어요.',
     generationFailed: '만들지 못했어요',
   },
 

@@ -388,6 +388,8 @@ export interface VisualizationItem {
   importance?: number | null;
   image_quality?: string | null;
   image_model?: string | null;
+  /** 이미지 모델에 요청한 이름표. 이 필드가 생기기 전 그림에는 없다. */
+  image_labels?: string[] | null;
   difficulty?: number | null;
   model_used?: string | null;
   provider?: string | null;

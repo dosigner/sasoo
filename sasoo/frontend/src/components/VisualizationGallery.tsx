@@ -89,6 +89,18 @@ export function PaperBananaViewer({ item }: { item: VisualizationItem }) {
   );
 }
 
+/** 그림 속 글자의 오타를 비교할 수 있게, 이미지 모델에 요청한 이름표를 보여준다. */
+export function ImageLabels({ item }: { item: VisualizationItem }) {
+  if (!item.image_url || !item.image_labels) return null;
+  return (
+    <p className="text-xs leading-relaxed text-fg-muted">
+      {item.image_labels.length > 0
+        ? `${S.mermaid.imageLabels}: ${item.image_labels.join(' / ')}. ${S.mermaid.imageLabelsHint}`
+        : S.mermaid.imageNoLabels}
+    </p>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Visualization Gallery (renders multiple items)
 // ---------------------------------------------------------------------------
@@ -367,7 +379,10 @@ export function VisualizationGallery({
                 onCheck={(result) => void handleHtmlCheck(visualizations.paper_id, item, result)}
               />
             ) : item.tool === 'paperbanana' ? (
-              <PaperBananaViewer item={item} />
+              <>
+                <PaperBananaViewer item={item} />
+                <ImageLabels item={item} />
+              </>
             ) : item.status === 'error' ? (
               <div className="text-sm text-danger py-2">
                 {item.error_message || S.mermaid.generationFailed}

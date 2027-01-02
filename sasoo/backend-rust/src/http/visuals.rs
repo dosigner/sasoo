@@ -340,7 +340,13 @@ fn option<'a>(
         .ok_or_else(bad)
 }
 
-fn image_item(reply: &Value, paper: PaperId, id: i64, input: &Value) -> Result<Value> {
+fn image_item(
+    reply: &Value,
+    paper: PaperId,
+    id: i64,
+    input: &Value,
+    brief: &Brief,
+) -> Result<Value> {
     let model = reply["model"].as_str().ok_or_else(bad)?;
     let (provider, quality) = match model {
         visualization::IMAGE_MODEL => ("gemini", "2K"),
@@ -356,7 +362,7 @@ fn image_item(reply: &Value, paper: PaperId, id: i64, input: &Value) -> Result<V
         .map_err(|_| SasooError::ProviderTransport("Invalid image".into()))?;
     Ok(
         json!({"paper_id":paper.0,"id":id,"tool":"paperbanana","title":"논문 개념도","diagram_type":"structure",
-        "category":"methodology","block":"method","status":"completed","description":"저장된 분석에서 생성한 개념도예요.",
+        "category":"methodology","block":"method","status":"completed","description":format!("{}. 저장된 분석에서 생성한 개념도예요.",brief.subject),"image_labels":brief.labels,
         "image_url":format!("data:image/png;base64,{encoded}"),"image_path":null,"width":width,"height":height,
         "image_model":model,"model_used":model,"provider":provider,
         "image_quality":quality,"scientific_validation":"unverified","request_id":reply["request_id"],"cost_usd":reply["cost_usd"],
@@ -490,12 +496,7 @@ async fn generate(
                     .zip(reply["cost_usd"].as_f64())
                     .map(|(text, image)| text + image)
             );
-            let mut item = image_item(&reply, s.paper, id, input)?;
-            item["description"] = json!(format!(
-                "{}. 저장된 분석에서 생성한 개념도예요.",
-                brief.subject
-            ));
-            Ok(item)
+            image_item(&reply, s.paper, id, input, &brief)
         }
         Some("mermaid") => {
             let context = json!({"method":s.source["deep_dive"]["method_summary"],"steps":s.source["recipe"]["steps"],
@@ -741,17 +742,23 @@ mod tests {
     #[test]
     fn bounded_interactive_image_preserves_model_and_rejects_truncation() {
         let data = include_bytes!("../../tests/fixtures/stage/synthetic-method-image.png");
+        let brief = Brief::parse(
+            r#"{"subject":"장치","scene":"A laser.","labels":["레이저","렌즈 99 mm"]}"#,
+            "",
+        )
+        .unwrap();
         for model in [
             visualization::IMAGE_MODEL,
             "gpt-image-2.6-flare",
             "gpt-image-2.6-sunburst",
         ] {
             let mut response = json!({"model":model,"image_base64":STANDARD.encode(data)});
-            let value = image_item(&response, PaperId(7), 2, &json!({})).unwrap();
+            let value = image_item(&response, PaperId(7), 2, &json!({}), &brief).unwrap();
+            assert_eq!(value["image_labels"], json!(["레이저"]));
             assert_eq!(value["image_model"], model);
             assert!(value["width"].as_u64().unwrap() > 0);
             response["image_base64"] = json!(STANDARD.encode(&data[..data.len() / 2]));
-            assert!(image_item(&response, PaperId(7), 2, &json!({})).is_err());
+            assert!(image_item(&response, PaperId(7), 2, &json!({}), &brief).is_err());
         }
         let evidence = image_evidence(
             &json!({"recipe":"recipeEvidence","visual":"visualEvidence"}),
