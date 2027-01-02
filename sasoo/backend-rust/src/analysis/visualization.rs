@@ -13,9 +13,11 @@ pub const MODE_LIMIT: &str = "development_method_diagram";
 pub const HTML_LIMIT: &str = "development_method_html_v1";
 pub const IMAGE_LIMIT: &str = "development_image_renderer";
 pub const IMAGE_MODEL: &str = "gemini-nano-banana-3";
-pub const MAX_IMAGE_BASE64: usize = 8 * 1024 * 1024;
+// The transport accepts 16 MiB responses, so a paid 2K image fits below that.
+pub const MAX_IMAGE_BASE64: usize = 14 * 1024 * 1024;
 const PNG_DATA: &str = "data:image/png;base64,";
-const IMAGE_SIZE: u32 = 1536;
+// Nano Banana 3 returns 2496x1664 for a 3:2 image at 2K.
+const IMAGE_SIZE: u32 = 2560;
 const MAX_STEPS: usize = 16;
 const MAX_LABEL_CHARS: usize = 100;
 
@@ -24,7 +26,7 @@ pub fn enabled(config: &ConfigSnapshot) -> bool {
     limits.get(MODE_LIMIT) == Some(&1) && limits.get("synthetic_pdf_input") == Some(&1)
 }
 
-fn label(text: &str) -> String {
+pub(super) fn label(text: &str) -> String {
     // Input text is data only. Only this module can emit Mermaid syntax.
     let normalized = text
         .chars()

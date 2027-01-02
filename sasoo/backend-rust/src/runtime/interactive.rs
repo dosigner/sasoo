@@ -241,6 +241,17 @@ pub fn approved_model(root: &Path, paper_id: i64, purpose: &str) -> Option<Strin
     approval(root, paper_id, purpose).ok().map(|p| p.model)
 }
 
+/// Return the model, or the reason why this purpose cannot run.
+pub fn model_for(
+    db: &Db,
+    root: &Path,
+    production: bool,
+    paper_id: i64,
+    purpose: &str,
+) -> Result<String> {
+    policy_for(db, root, production, paper_id, purpose).map(|p| p.model)
+}
+
 pub fn approved_model_for(
     db: &Db,
     root: &Path,
@@ -248,9 +259,7 @@ pub fn approved_model_for(
     paper_id: i64,
     purpose: &str,
 ) -> Option<String> {
-    policy_for(db, root, production, paper_id, purpose)
-        .ok()
-        .map(|p| p.model)
+    model_for(db, root, production, paper_id, purpose).ok()
 }
 
 pub fn enabled(root: &Path, paper_id: i64, purpose: &str) -> bool {
@@ -306,6 +315,12 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
     let mut body: Json = serde_json::from_slice(&wire.body).map_err(|_| blocked())?;
     if stream {
         body["stream"] = json!(true);
+    }
+    if p.purpose == "image" {
+        // Match the 3:2 landscape of the GPT Image request.
+        body["response_format"]["aspect_ratio"] = json!("3:2");
+        body["response_format"]["image_size"] = json!("2K");
+        body["generation_config"] = json!({"thinking_level":"high"});
     }
     if !req.images.is_empty() {
         let text = body["input"].take();

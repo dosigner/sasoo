@@ -243,6 +243,24 @@ fn images_bind_provider_and_validate_usage_breakdown() {
         let body: Json = serde_json::from_slice(&req.body).unwrap();
         assert_eq!(body["model"], model);
     }
+    let mut p = policy(ProviderId::Gemini);
+    p.purpose = "image".into();
+    p.model = IMAGE_MODEL.into();
+    p.image_max_usd = Some("1.00".into());
+    let req = wire(
+        InteractiveRequest::new(1, "image", "render".into()),
+        &p,
+        "fixture",
+        false,
+    )
+    .unwrap();
+    let body: Json = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(req.url, gemini::INTERACTIONS_BETA_URL);
+    assert_eq!(
+        body["response_format"],
+        json!({"type":"image","mime_type":"image/png","aspect_ratio":"3:2","image_size":"2K"})
+    );
+    assert_eq!(body["generation_config"]["thinking_level"], "high");
     let mut usage = json!({"input_tokens":100,"output_tokens":1000,"input_tokens_details":{"text_tokens":100,"image_tokens":0}});
     assert_eq!(image_cost(&usage), Some("0.0305".parse().unwrap()));
     usage["input_tokens"] = json!(101);

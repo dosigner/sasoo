@@ -162,7 +162,7 @@ export function useVisualizationActions(
       const item = plan?.items.find((it) => it.id === vizId);
       if (!item || plan?.paper_id !== paperId || !canRegenerate(item)) return;
       if (interactive && item.tool !== 'html' && !window.confirm(
-        `기존 시각화를 교체하려면 ${item.tool === 'paperbanana' ? plan.image_model || '이미지 모델' : 'Mermaid 생성 모델'}을 최대 1회 호출해요. 승인한 한도에서 비용이 발생할 수 있어요. 계속할까요?`,
+        `기존 시각화를 교체하려면 ${item.tool === 'paperbanana' ? `글 모델과 ${plan.image_model || '이미지 모델'}을 각각` : 'Mermaid 생성 모델을'} 최대 1회 호출해요. 승인한 한도에서 비용이 발생할 수 있어요. 계속할까요?`,
       )) return;
       const key = `${runKey}:${vizId}`;
       setRegeneratingIds((prev) => ({ ...prev, [key]: true }));

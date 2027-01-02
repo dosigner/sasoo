@@ -5,6 +5,7 @@ pub mod decisions;
 pub mod model_registry;
 pub mod pricing;
 pub mod prompts;
+pub mod research_visuals;
 pub mod schemas;
 pub mod visualization;
 
