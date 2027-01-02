@@ -926,6 +926,8 @@ export const S = {
     blockTitleMethod: '방법 흐름',
     blockTitleResult: '결과',
     blockTitleRepro: '재현 핵심',
+    flowMap: '방법 지도',
+    flowMapHelp: '상자를 누르면 그 안으로 들어가요. 점선 상자는 원문에서 근거를 찾지 못했거나 추론한 단계예요. 휠로 옮기려면 지도를 먼저 눌러 주세요.',
     exportAll: '전체 다운로드',
     expandAll: '설명 모두 펼치기',
     collapseAll: '설명 모두 접기',

@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import type { Figure, MermaidDiagram, Recipe, SynthesisResult, VisualizationItem, VisualizationPlan } from '@/lib/api';
 import { generatePaperBanana, runSynthesis } from '@/lib/api';
 import { assignBlocks, pickReproRows } from '@/lib/synthesisBlocks';
+import { recipeFlowSpec } from '@/lib/recipeFlow';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
 import { CopyButton } from '@/components/ui';
@@ -18,7 +19,10 @@ import { EquationChain } from './EquationChain';
 import { FigureStrip, resolveResultFigures } from './FigureStrip';
 import { BlockSection, ProblemBlock, ReproductionBlock, SummaryBlock, problemFields } from './blocks';
 
+const FlowExplorer = lazy(() => import('../flow/FlowExplorer'));
 const T = S.synthesis;
+/** The step explorer that the app itself writes. The map replaces it if the recipe has relations. */
+const isStepExplorer = (item: VisualizationItem) => item.tool === 'html' && item.model_used === 'system';
 
 interface SynthesisViewProps {
   paperId: number | null;
@@ -36,6 +40,7 @@ interface SynthesisViewProps {
   onRefreshSynthesis?: () => Promise<void>;
   onOpenFigure: (anchor: string) => void;
   onOpenRecipe: () => void;
+  onJumpToPage?: (page: number) => void;
 }
 
 function SkeletonCard() {
@@ -64,6 +69,7 @@ export function SynthesisView({
   onRefreshSynthesis,
   onOpenFigure,
   onOpenRecipe,
+  onJumpToPage,
 }: SynthesisViewProps) {
   const mode = generationSupported ? 'legacy' : interactiveSupported && !analysisRunning ? 'interactive' : 'readonly';
   const actions = useVisualizationActions(visualizations, mode, onRefreshSynthesis);
@@ -79,14 +85,16 @@ export function SynthesisView({
     [visualizations, actions.itemOverrides]
   );
   const blocks = useMemo(() => assignBlocks(items), [items]);
+  const flowSpec = useMemo(() => recipeFlowSpec(recipe), [recipe]);
 
   const targets = useMemo<LightboxTarget[]>(() => {
     const out: LightboxTarget[] = [];
     if (blocks.concept) out.push({ item: blocks.concept, blockLabel: T.blockTitleMethod });
     for (const it of blocks.method) out.push({ item: it, blockLabel: T.blockTitleMethod });
     for (const it of blocks.result) out.push({ item: it, blockLabel: T.blockTitleResult });
-    return out;
-  }, [blocks]);
+    // The map has its own full-screen view.
+    return flowSpec ? out.filter((t) => !isStepExplorer(t.item)) : out;
+  }, [blocks, flowSpec]);
   const openItem = useCallback(
     (item: VisualizationItem) => {
       const idx = targets.findIndex((t) => t.item.id === item.id);
@@ -118,7 +126,14 @@ export function SynthesisView({
       <p className="text-xs text-fg-muted">{S.settings.imageKeyRequired}</p>
     ) : null;
 
-  const card = (item: VisualizationItem) => (
+  const card = (item: VisualizationItem) => flowSpec && isStepExplorer(item) ? (
+    <section key={item.id} aria-label={T.flowMap}>
+      <p className="mb-2 break-keep text-xs leading-relaxed text-fg-muted">{T.flowMapHelp}</p>
+      <Suspense fallback={<SkeletonCard />}>
+        <FlowExplorer spec={flowSpec} onJumpToPage={onJumpToPage} className="h-[680px]" />
+      </Suspense>
+    </section>
+  ) : (
     <DiagramCard
       key={item.id}
       item={item}

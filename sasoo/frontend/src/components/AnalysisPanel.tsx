@@ -1954,6 +1954,7 @@ export default function AnalysisPanel({
               onRefreshSynthesis={onRefreshSynthesis}
               onOpenFigure={openFigureFromSynthesis}
               onOpenRecipe={() => selectTab('recipe')}
+              onJumpToPage={onGuideJumpToPage}
             />
           </div>
         )}
