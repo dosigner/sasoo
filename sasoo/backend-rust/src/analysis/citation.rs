@@ -616,7 +616,9 @@ impl PhaseExecutor for CitationExecutor {
             } else {
                 let model = if matches!(
                     choice.model.as_str(),
-                    crate::providers::gemini::HYDROGEN | crate::providers::gemini::HELIUM
+                    crate::providers::gemini::HYDROGEN
+                        | crate::providers::gemini::HELIUM
+                        | crate::providers::anthropic::MODEL
                 ) {
                     choice.model.as_str()
                 } else {

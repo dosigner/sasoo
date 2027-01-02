@@ -45,7 +45,7 @@ pub(crate) mod development {
         repository: DbCredentialRepository,
         pub rows: BTreeMap<String, String>,
         pub revision: i64,
-        pub epochs: [(ProviderId, KeyEpoch); 2],
+        pub epochs: [(ProviderId, KeyEpoch); 3],
     }
 
     impl Snapshot {
@@ -53,18 +53,19 @@ pub(crate) mod development {
             let owner = db.owner_id()?.to_owned();
             let (rows,revision,epochs)=db.blocking_call(move|conn|{
                 let tx=conn.transaction().map_err(db_sql_error)?;
-                let (revision,openai,gemini,authorized):(i64,i64,i64,bool)=tx.query_row(
+                let (revision,openai,gemini,anthropic,authorized):(i64,i64,i64,i64,bool)=tx.query_row(
                     "SELECT settings_revision,
                      COALESCE((SELECT epoch FROM runtime_credential_epochs WHERE provider='openai'),0),
                      COALESCE((SELECT epoch FROM runtime_credential_epochs WHERE provider='gemini'),0),
+                     COALESCE((SELECT epoch FROM runtime_credential_epochs WHERE provider='anthropic'),0),
                      owner_id=?1 AND quiescing=0
-                     FROM runtime_server_state WHERE singleton=1",[owner],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).map_err(db_sql_error)?;
+                     FROM runtime_server_state WHERE singleton=1",[owner],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).map_err(db_sql_error)?;
                 if !authorized {return Err(SasooError::Conflict("Server ownership changed or shutdown has begun.".into()));}
                 let rows=tx.prepare("SELECT key,value FROM settings WHERE value IS NOT NULL").map_err(db_sql_error)?
                     .query_map([],|r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(db_sql_error)?
                     .collect::<rusqlite::Result<BTreeMap<_,_>>>().map_err(db_sql_error)?;
                 tx.commit().map_err(db_sql_error)?;
-                Ok((rows,revision,[(ProviderId::OpenAi,KeyEpoch(openai)),(ProviderId::Gemini,KeyEpoch(gemini))]))
+                Ok((rows,revision,[(ProviderId::OpenAi,KeyEpoch(openai)),(ProviderId::Gemini,KeyEpoch(gemini)),(ProviderId::Anthropic,KeyEpoch(anthropic))]))
             })?;
             Ok(Self {
                 repository: DbCredentialRepository { db: db.clone() },
@@ -83,6 +84,7 @@ pub(crate) mod development {
             let (key, epoch) = match provider {
                 ProviderId::OpenAi => ("openai_api_key", self.epochs[0].1),
                 ProviderId::Gemini => ("gemini_api_key", self.epochs[1].1),
+                ProviderId::Anthropic => ("anthropic_api_key", self.epochs[2].1),
             };
             // A replay placeholder is not a credential and must never open the OS key store.
             let stored = self

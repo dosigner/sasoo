@@ -4,6 +4,7 @@ use crate::{
     storage::{
         db::{Db, DbAccess},
         executions::{NewExecution, enqueue_execution},
+        reading_sessions::{ReadingSession, SessionId, SessionState, get_session},
     },
     types::{ExecutionId, Hash256, PaperEpoch, PaperId},
 };
@@ -94,4 +95,39 @@ pub(crate) async fn accept(
         paper_id: input.paper_id,
         execution_id,
     })
+}
+
+/// Validate that a reading session belongs to `owner`, matches `paper_id` and `expected_revision`,
+/// and is in `ReaderReady` state before accepting a session-linked Deep analysis execution.
+pub fn validate_session_for_deep_run(
+    db: &Db,
+    session_id: SessionId,
+    owner: &str,
+    paper_id: PaperId,
+    expected_revision: u64,
+) -> Result<ReadingSession> {
+    if db.access() != DbAccess::ServerOwner {
+        return Err(SasooError::Forbidden(
+            "Only the schema/queue owner may validate a session-linked analysis".into(),
+        ));
+    }
+    let session = get_session(db, session_id, owner)?;
+    if session.paper_id != paper_id.0 {
+        return Err(SasooError::InvalidInput(
+            "Reading session does not belong to the requested paper".into(),
+        ));
+    }
+    if session.revision != expected_revision {
+        return Err(SasooError::Conflict(format!(
+            "Stale reading session revision: expected {expected_revision}, actual {}",
+            session.revision
+        )));
+    }
+    if session.state != SessionState::ReaderReady {
+        return Err(SasooError::Conflict(format!(
+            "Reading session must be in reader_ready state before deep analysis, found {}",
+            session.state
+        )));
+    }
+    Ok(session)
 }

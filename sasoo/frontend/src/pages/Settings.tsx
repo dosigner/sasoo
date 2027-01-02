@@ -2,12 +2,11 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useLocation, Link } from 'react-router';
 import {
   ApiError,
-  type AgentOverrides,
   getSettings,
   updateSettings,
   type Settings as SettingsType,
 } from '@/lib/api';
-import { AgentPrompts } from '@/components/settings/AgentPrompts';
+import { ApiKeyField } from '@/components/settings/ApiKeyField';
 import CostDashboard from '@/components/CostDashboard';
 import { useToast } from '@/components/Toast';
 import { ProviderCards, type Provider } from '@/components/settings/ProviderCards';
@@ -62,11 +61,14 @@ export default function Settings() {
   // Form state
   const [geminiKey, setGeminiKey] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
+  const [anthropicKey, setAnthropicKey] = useState('');
   const [deleteOpenai, setDeleteOpenai] = useState(false);
   const [deleteGemini, setDeleteGemini] = useState(false);
-  const [overrides, setOverrides] = useState<AgentOverrides>({});
+  const [deleteAnthropic, setDeleteAnthropic] = useState(false);
   const [conflict, setConflict] = useState(false);
   const nativeSettings = baselineSettings.settings_revision !== undefined;
+  // Python 서버는 이 필드를 주지 않는다. 그때는 Anthropic을 숨긴다.
+  const supportsAnthropic = baselineSettings.anthropic_api_key !== undefined;
   const libraryPathLocked = nativeSettings && baselineSettings.backend_mode !== 'rust';
   const [libraryPath, setLibraryPath] = useState('');
   const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? 'light');
@@ -81,26 +83,33 @@ export default function Settings() {
   const [geminiKeyUnreadable, setGeminiKeyUnreadable] = useState(false);
   const [openaiKeyStatus, setOpenaiKeyStatus] = useState('');
   const [openaiKeyUnreadable, setOpenaiKeyUnreadable] = useState(false);
+  const [anthropicKeyStatus, setAnthropicKeyStatus] = useState('');
+  const [anthropicKeyUnreadable, setAnthropicKeyUnreadable] = useState(false);
 
   // Visibility toggles
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showOpenaiKey, setShowOpenaiKey] = useState(false);
+  const [showAnthropicKey, setShowAnthropicKey] = useState(false);
   const geminiInputRef = useRef<HTMLInputElement | null>(null);
   const openaiInputRef = useRef<HTMLInputElement | null>(null);
+  const anthropicInputRef = useRef<HTMLInputElement | null>(null);
 
   const clearApiKeyInputs = useCallback(() => {
     setDeleteOpenai(false);
     setDeleteGemini(false);
+    setDeleteAnthropic(false);
     setShowOpenaiKey(false);
     setShowGeminiKey(false);
+    setShowAnthropicKey(false);
     setGeminiKey('');
     if (geminiInputRef.current) geminiInputRef.current.value = '';
     setOpenaiKey('');
     if (openaiInputRef.current) openaiInputRef.current.value = '';
+    setAnthropicKey('');
+    if (anthropicInputRef.current) anthropicInputRef.current.value = '';
   }, []);
 
   const applySettingsToForm = useCallback((data: SettingsType) => {
-    setOverrides(data.agent_overrides ?? {});
     setLibraryPath(data.library_path || '');
     // Theme is already initialized from localStorage (the live, instantly-applied
     // preference) and kept in sync by the effect below. Only fall back to the
@@ -138,6 +147,8 @@ export default function Settings() {
         setGeminiKeyUnreadable(data.gemini_key_unreadable ?? false);
         setOpenaiKeyStatus(data.openai_api_key || '');
         setOpenaiKeyUnreadable(data.openai_key_unreadable ?? false);
+        setAnthropicKeyStatus(data.anthropic_api_key || '');
+        setAnthropicKeyUnreadable(data.anthropic_key_unreadable ?? false);
         // Key inputs start empty — user types new key only when they want to change
         clearApiKeyInputs();
         applySettingsToForm(data);
@@ -196,18 +207,18 @@ export default function Settings() {
         pdf_parser_mode: pdfParserMode,
         extraction_pipeline_version: extractionPipelineVersion,
         // image_provider는 보내지 않는다 — 백엔드가 ai_provider의 미러로
-        // 함께 갱신한다(services/provider_state.mirror_legacy_settings).
+        // 함께 갱신한다(services/provider_state.mirror_legacy_settings). Anthropic은 이미지
+        // 모델이 없어서 저장된 값을 그대로 둔다.
         ai_provider: aiProvider,
         image_quality: imageQuality,
       };
       if (geminiKey.trim()) payload.gemini_api_key = geminiKey.trim();
       if (openaiKey.trim()) payload.openai_api_key = openaiKey.trim();
+      if (anthropicKey.trim()) payload.anthropic_api_key = anthropicKey.trim();
 
       if (deleteOpenai) payload.openai_api_key = '';
       if (deleteGemini) payload.gemini_api_key = '';
-      if (overrides !== baselineSettings.agent_overrides && baselineSettings.agent_overrides) {
-        payload.agent_overrides = overrides;
-      }
+      if (deleteAnthropic) payload.anthropic_api_key = '';
       const updated = await updateSettings(payload);
       setBaselineSettings(updated);
       applySettingsToForm(updated);
@@ -216,6 +227,8 @@ export default function Settings() {
       setGeminiKeyUnreadable(updated.gemini_key_unreadable ?? false);
       setOpenaiKeyStatus(updated.openai_api_key || '');
       setOpenaiKeyUnreadable(updated.openai_key_unreadable ?? false);
+      setAnthropicKeyStatus(updated.anthropic_api_key || '');
+      setAnthropicKeyUnreadable(updated.anthropic_key_unreadable ?? false);
       // Clear key inputs after save. This also fights password-manager autofill
       // that can leave the settings screen permanently "dirty".
       clearApiKeyInputs();
@@ -225,10 +238,11 @@ export default function Settings() {
       // 다만 키가 사라져 공급사가 자동 전환된 것은 사용자가 요청하지 않은
       // 변화이므로 알린다.
       if (updated.switched_to) {
-        const label =
-          updated.switched_to === 'openai'
-            ? S.settings.aiProviderOpenAI
-            : S.settings.aiProviderGemini;
+        const label = {
+          openai: S.settings.aiProviderOpenAI,
+          gemini: S.settings.aiProviderGemini,
+          anthropic: S.settings.aiProviderAnthropic,
+        }[updated.switched_to];
         toast.info(S.settings.aiProviderSwitched(label));
       }
     } catch (err) {
@@ -239,7 +253,7 @@ export default function Settings() {
     } finally {
       setSaving(false);
     }
-  }, [baselineSettings, deleteOpenai, deleteGemini, overrides, geminiKey, openaiKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
+  }, [baselineSettings, deleteOpenai, deleteGemini, deleteAnthropic, geminiKey, openaiKey, anthropicKey, libraryPath, theme, autoAnalyze, pdfParserMode, extractionPipelineVersion, aiProvider, imageQuality, toast, applySettingsToForm, clearApiKeyInputs]);
 
   const handleBrowseDirectory = useCallback(async () => {
     if (!window.electronAPI?.openDirectory) {
@@ -280,7 +294,6 @@ export default function Settings() {
     clearApiKeyInputs();
     setError(null);
     if (conflict) setLoadAttempt((attempt) => attempt + 1);
-    setOverrides(baselineSettings.agent_overrides ?? {});
     setLibraryPath(baselineSettings.library_path || '');
     setTheme((baselineSettings.theme || 'light') as 'dark' | 'light');
     setAutoAnalyze(baselineSettings.auto_analyze ?? false);
@@ -301,7 +314,7 @@ export default function Settings() {
   const changedFields = baselineSettings.mutation_supported === false ? 0 : [
     deleteGemini || geminiKey.trim() !== '',
     deleteOpenai || openaiKey.trim() !== '',
-    JSON.stringify(overrides) !== JSON.stringify(baselineSettings.agent_overrides ?? {}),
+    deleteAnthropic || anthropicKey.trim() !== '',
     aiProvider !== (baselineSettings.active_provider || baselineSettings.ai_provider || 'openai'),
     libraryPath !== (baselineSettings.library_path || ''),
     theme !== (baselineSettings.theme || 'light'),
@@ -315,9 +328,19 @@ export default function Settings() {
   // 글자를 칠 때마다 카드가 깜빡인다.
   const hasSavedOpenAIKey = Boolean(baselineSettings.openai_api_key) && !openaiKeyUnreadable;
   const hasSavedGeminiKey = Boolean(baselineSettings.gemini_api_key) && !geminiKeyUnreadable;
-  const activeKeyReady = aiProvider === 'openai'
-    ? hasSavedOpenAIKey
-    : hasSavedGeminiKey;
+  const hasSavedAnthropicKey = Boolean(baselineSettings.anthropic_api_key) && !anthropicKeyUnreadable;
+  const activeKeyReady = {
+    openai: hasSavedOpenAIKey,
+    gemini: hasSavedGeminiKey,
+    anthropic: hasSavedAnthropicKey,
+  }[aiProvider];
+  // 백엔드 resolve_effective_model_settings와 같은 규칙이다.
+  const imageProvider = aiProvider !== 'anthropic'
+    ? aiProvider
+    : hasSavedGeminiKey && (baselineSettings.image_provider === 'gemini' || !hasSavedOpenAIKey)
+      ? 'gemini'
+      : 'openai';
+  const imageKeyReady = hasSavedOpenAIKey || hasSavedGeminiKey;
   const savedLibraryPath = Boolean(baselineSettings.library_path);
 
   if (loading) {
@@ -416,184 +439,72 @@ export default function Settings() {
               onChange={setAiProvider}
               hasOpenAIKey={hasSavedOpenAIKey}
               hasGeminiKey={hasSavedGeminiKey}
+              hasAnthropicKey={supportsAnthropic ? hasSavedAnthropicKey : undefined}
               geminiModel={baselineSettings.gemini_model}
             />
-            {!hasSavedOpenAIKey && !hasSavedGeminiKey && (
+            {!hasSavedOpenAIKey && !hasSavedGeminiKey && !hasSavedAnthropicKey && (
               <p className="mt-2.5 text-xs text-fg-muted">{S.settings.aiProviderLocked}</p>
             )}
           </div>
           <div className="settings-key-group">
-            <SettingRow
-              full
+            <ApiKeyField
+              provider="openai"
               label={S.settings.openaiKey}
-              labelFor="settings-openai-key"
-              badge={
-                openaiKeyUnreadable ? (
-                  <span className="rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 text-2xs font-medium text-danger-fg">
-                    {S.settings.keyUnreadable}
-                  </span>
-                ) : openaiKeyStatus ? (
-                  <span className="rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-2xs font-medium text-success-fg">
-                    {S.settings.keyConfigured} ({openaiKeyStatus})
-                  </span>
-                ) : (
-                  <span className="rounded-full border border-warning/25 bg-warning/10 px-2 py-0.5 text-2xs font-medium text-warning-fg">
-                    {S.settings.keyNotConfigured}
-                  </span>
-                )
-              }
-            >
-              {openaiKeyUnreadable && (
-                <p className="mb-1.5 text-2xs text-danger-fg">
-                  {S.settings.keyUnreadableHelp}
-                </p>
-              )}
-              <div className="relative">
-                <input
-                  id="settings-openai-key"
-                  disabled={deleteOpenai}
-                  ref={openaiInputRef}
-                  type={showOpenaiKey ? 'text' : 'password'}
-                  value={openaiKey}
-                  onChange={(e) => setOpenaiKey(e.target.value)}
-                  name="sasoo-openai-api-key"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
-                  spellCheck={false}
-                  placeholder={S.settings.enterNewKey}
-                  className="input h-9 py-1.5 pr-10"
-                />
-                <button
-                  onClick={() => setShowOpenaiKey(!showOpenaiKey)}
-                  className="absolute right-0.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-control text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  type="button"
-                  aria-label={`${S.settings.openaiKey} ${showOpenaiKey ? '숨기기' : '보기'}`}
-                >
-                  {showOpenaiKey ? (
-                    <AppIcon name="eye-off" className="h-4 w-4" />
-                  ) : (
-                    <AppIcon name="eye" className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-              {nativeSettings && (openaiKeyStatus || openaiKeyUnreadable) && (
-                <label className="mt-2 inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-danger-fg">
-                  <input
-                    type="checkbox"
-                    className="sasoo-danger-checkbox"
-                    checked={deleteOpenai}
-                    onChange={(event) => {
-                      setDeleteOpenai(event.target.checked);
-                      setOpenaiKey('');
-                    }}
-                  />
-                  저장할 때 OpenAI 키 삭제
-                </label>
-              )}
-              <p className="mt-1.5 text-2xs text-fg-muted">
-                {S.settings.openaiHelp}{' '}
-                <a
-                  href="https://platform.openai.com/api-keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-control text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  OpenAI Platform
-                </a>
-                {S.settings.getKeyAt('')}
-              </p>
-            </SettingRow>
-
-            <SettingRow
-              full
+              help={S.settings.openaiHelp}
+              issuer="OpenAI Platform"
+              issuerUrl="https://platform.openai.com/api-keys"
+              status={openaiKeyStatus}
+              unreadable={openaiKeyUnreadable}
+              inputRef={openaiInputRef}
+              value={openaiKey}
+              onChange={setOpenaiKey}
+              shown={showOpenaiKey}
+              onToggleShown={() => setShowOpenaiKey(!showOpenaiKey)}
+              canDelete={nativeSettings}
+              deleteLabel="저장할 때 OpenAI 키 삭제"
+              deleting={deleteOpenai}
+              onDeletingChange={setDeleteOpenai}
+            />
+            <ApiKeyField
+              provider="gemini"
               label={S.settings.geminiKey}
-              labelFor="settings-gemini-key"
-              badge={
-                geminiKeyUnreadable ? (
-                  <span className="rounded-full border border-danger/25 bg-danger/10 px-2 py-0.5 text-2xs font-medium text-danger-fg">
-                    {S.settings.keyUnreadable}
-                  </span>
-                ) : geminiKeyStatus ? (
-                  <span className="rounded-full border border-success/25 bg-success/10 px-2 py-0.5 text-2xs font-medium text-success-fg">
-                    {S.settings.keyConfigured} ({geminiKeyStatus})
-                  </span>
-                ) : (
-                  <span className="rounded-full border border-warning/25 bg-warning/10 px-2 py-0.5 text-2xs font-medium text-warning-fg">
-                    {S.settings.keyNotConfigured}
-                  </span>
-                )
-              }
-            >
-              {geminiKeyUnreadable && (
-                <p className="mb-1.5 text-2xs text-danger-fg">
-                  {S.settings.keyUnreadableHelp}
-                </p>
-              )}
-              <div className="relative">
-                <input
-                  id="settings-gemini-key"
-                  disabled={deleteGemini}
-                  ref={geminiInputRef}
-                  type={showGeminiKey ? 'text' : 'password'}
-                  value={geminiKey}
-                  onChange={(e) => setGeminiKey(e.target.value)}
-                  name="sasoo-gemini-api-key"
-                  autoComplete="off"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
-                  spellCheck={false}
-                  placeholder={S.settings.enterNewKey}
-                  className="input h-9 py-1.5 pr-10"
-                />
-                <button
-                  onClick={() => setShowGeminiKey(!showGeminiKey)}
-                  className="absolute right-0.5 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-control text-fg-muted transition-colors hover:bg-surface-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  type="button"
-                  aria-label={`${S.settings.geminiKey} ${showGeminiKey ? '숨기기' : '보기'}`}
-                >
-                  {showGeminiKey ? (
-                    <AppIcon name="eye-off" className="h-4 w-4" />
-                  ) : (
-                    <AppIcon name="eye" className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-              {nativeSettings && (geminiKeyStatus || geminiKeyUnreadable) && (
-                <label className="mt-2 inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-danger-fg">
-                  <input
-                    type="checkbox"
-                    className="sasoo-danger-checkbox"
-                    checked={deleteGemini}
-                    onChange={(event) => {
-                      setDeleteGemini(event.target.checked);
-                      setGeminiKey('');
-                    }}
-                  />
-                  저장할 때 Gemini 키 삭제
-                </label>
-              )}
-              <p className="mt-1.5 text-2xs text-fg-muted">
-                {S.settings.geminiHelp}{' '}
-                <a
-                  href="https://aistudio.google.com/api-keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-control text-accent underline underline-offset-2 hover:text-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  Google AI Studio
-                </a>
-                {S.settings.getKeyAt('')}
-              </p>
-            </SettingRow>
+              help={S.settings.geminiHelp}
+              issuer="Google AI Studio"
+              issuerUrl="https://aistudio.google.com/api-keys"
+              status={geminiKeyStatus}
+              unreadable={geminiKeyUnreadable}
+              inputRef={geminiInputRef}
+              value={geminiKey}
+              onChange={setGeminiKey}
+              shown={showGeminiKey}
+              onToggleShown={() => setShowGeminiKey(!showGeminiKey)}
+              canDelete={nativeSettings}
+              deleteLabel="저장할 때 Gemini 키 삭제"
+              deleting={deleteGemini}
+              onDeletingChange={setDeleteGemini}
+            />
+            {supportsAnthropic && (
+              <ApiKeyField
+                provider="anthropic"
+                label={S.settings.claudeKey}
+                help={S.settings.claudeHelp}
+                issuer="Claude Console"
+                issuerUrl="https://platform.claude.com/settings/keys"
+                status={anthropicKeyStatus}
+                unreadable={anthropicKeyUnreadable}
+                inputRef={anthropicInputRef}
+                value={anthropicKey}
+                onChange={setAnthropicKey}
+                shown={showAnthropicKey}
+                onToggleShown={() => setShowAnthropicKey(!showAnthropicKey)}
+                canDelete={nativeSettings}
+                deleteLabel="저장할 때 Anthropic 키 삭제"
+                deleting={deleteAnthropic}
+                onDeletingChange={setDeleteAnthropic}
+              />
+            )}
           </div>
         </SettingSection>
-
-        {baselineSettings.agent_overrides && (
-          <AgentPrompts value={overrides} onChange={setOverrides} />
-        )}
 
         {/* 2. 분석 */}
         <SettingSection
@@ -617,17 +528,24 @@ export default function Settings() {
         {/* 3. 이미지 생성 */}
         <SettingSection
           title={S.settings.imageSection}
-          description={aiProvider === 'openai' ? S.settings.imageSectionDescOpenAI : S.settings.imageSectionDescGemini}
+          description={!imageKeyReady ? S.settings.imageSectionDesc : imageProvider === 'openai' ? S.settings.imageSectionDescOpenAI : S.settings.imageSectionDescGemini}
         >
-          <SettingRow label={S.settings.imageProvider}>
-            <span className="text-sm text-fg-secondary">
-              {aiProvider === 'openai' ? S.settings.imageProviderOpenai : S.settings.imageProviderGemini}
-            </span>
+          <SettingRow
+            label={S.settings.imageProvider}
+            description={aiProvider === 'anthropic' ? S.settings.imageProviderAnthropicHelp : undefined}
+          >
+            {imageKeyReady ? (
+              <span className="text-sm text-fg-secondary">
+                {imageProvider === 'openai' ? S.settings.imageProviderOpenai : S.settings.imageProviderGemini}
+              </span>
+            ) : (
+              <span className="archive-inline-status archive-inline-status-warning">{S.settings.imageKeyRequired}</span>
+            )}
           </SettingRow>
 
           <SettingRow
             label={S.settings.imageQuality}
-            description={aiProvider === 'openai' ? S.settings.imageQualityHelp : S.settings.geminiImageHelp}
+            description={imageProvider === 'openai' ? S.settings.imageQualityHelp : S.settings.geminiImageHelp}
           >
             <SegmentGroup
               value={imageQuality}

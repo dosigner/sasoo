@@ -133,14 +133,18 @@ it('offers PaperBanana only to an approved image role and refreshes after one co
   const refresh = vi.fn().mockResolvedValue(undefined);
   const container = document.createElement('div');
   root = createRoot(container);
-  const show = (enabled: boolean) => act(() => root!.render(
+  const show = (enabled: boolean, keyMissing = false) => act(() => root!.render(
     <SynthesisView paperId={7} synthesis={null} legacyMermaid={null} recipe={null} figures={[]} deepDive={null}
       generationSupported={false} interactiveSupported analysisRunning={false}
-      visualizations={{ ...plan(1, 'A', 'run'), items: [], can_generate_image: enabled }}
+      visualizations={{ ...plan(1, 'A', 'run'), items: [], can_generate_image: enabled, image_key_missing: keyMissing }}
       onOpenFigure={vi.fn()} onOpenRecipe={vi.fn()} onRefreshSynthesis={refresh} />,
   ));
   show(false);
   expect(container.textContent).not.toContain('PaperBanana');
+  expect(container.textContent).not.toContain('OpenAI 또는 Google API 키');
+  show(false, true);
+  expect(container.textContent).not.toContain('PaperBanana');
+  expect(container.textContent).toContain('OpenAI 또는 Google API 키를 등록해야 도해를 생성할 수 있어요.');
   show(true);
   const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('PaperBanana'))!;
   await act(async () => button.click());

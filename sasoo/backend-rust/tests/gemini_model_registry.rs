@@ -262,7 +262,7 @@ fn retired_stored_models_fall_back_to_defaults_so_an_upgrade_keeps_working() {
 
 #[test]
 fn invalid_stored_provider_and_invalid_thinking_levels_are_rejected_at_settings_and_snapshot() {
-    let rows = BTreeMap::from([("ai_provider".into(), "anthropic".into())]);
+    let rows = BTreeMap::from([("ai_provider".into(), "unknown".into())]);
     assert!(ModelSettings::from_stored_rows(&rows).is_err());
 
     // ConfigSnapshot rejects Gemini 4 text with `minimal`, and Nano Banana 3 with `low` or `xhigh`.

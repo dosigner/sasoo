@@ -27,6 +27,8 @@ import {
   type AnalysisPhase,
   type Figure,
   type Table,
+  type PaperSkimView,
+  type ReadingSessionView,
 } from '@/lib/api';
 import { analysisIsActive, analysisNeedsReconciliation } from '@/lib/analysisRuntime';
 import {
@@ -63,6 +65,8 @@ import ProgressTracker from './ProgressTracker';
 import AnalysisRuntimeDetails from './AnalysisRuntimeDetails';
 import Modal from './ui/Modal';
 import AnalysisTabs, { type AnalysisTabItem } from './workbench/AnalysisTabs';
+import PaperProfileBar from './workbench/PaperProfileBar';
+import ReaderPanel from './workbench/ReaderPanel';
 import '@/styles/workbench-tabs-progress.css';
 
 // ---------------------------------------------------------------------------
@@ -104,6 +108,10 @@ interface AnalysisPanelProps {
   /** 요약 탭 페이즈 본문(스크리닝·인용 분석·심층 분석)의 인용 칩 클릭. 채팅과 동일한 그림/표/페이지 이동. */
   onCitationClick?: (target: CitationTarget) => void;
   terminalState?: 'cancelled' | null;
+  paperSkim?: PaperSkimView | null;
+  canMutateReadingSession?: boolean;
+  onReadingSessionUpdated?: (session: ReadingSessionView) => void;
+  onResumeQuickCheck?: () => void;
 }
 
 /** Signal from chat citation click: switch to a gallery tab and scroll to the item. */
@@ -955,6 +963,10 @@ export default function AnalysisPanel({
   citationFocus,
   onCitationClick,
   terminalState,
+  paperSkim = null,
+  canMutateReadingSession = true,
+  onReadingSessionUpdated,
+  onResumeQuickCheck,
 }: AnalysisPanelProps) {
   const stepsRegionId = useId();
   const detailsRegionId = useId();
@@ -1819,7 +1831,23 @@ export default function AnalysisPanel({
           hidden={activeTab !== 'summary'}
           className="reading-panel-content space-y-5"
         >
-          {hasAnySummaryCopy && (
+          {paperSkim && paperId ? (
+            <PaperProfileBar
+              paperId={paperId}
+              skim={paperSkim}
+              canMutate={canMutateReadingSession}
+              onSessionUpdated={onReadingSessionUpdated}
+              headerAction={
+                hasAnySummaryCopy ? (
+                  <CopyButton
+                    text={buildFullSummaryCopyText}
+                    label="요약 전체 복사"
+                    textLabel="전체 복사"
+                  />
+                ) : undefined
+              }
+            />
+          ) : hasAnySummaryCopy ? (
             <div className="flex items-center justify-end">
               <CopyButton
                 text={buildFullSummaryCopyText}
@@ -1827,6 +1855,14 @@ export default function AnalysisPanel({
                 textLabel="전체 복사"
               />
             </div>
+          ) : null}
+          {paperSkim?.latest_session && (
+            <ReaderPanel
+              session={paperSkim.latest_session}
+              canMutate={canMutateReadingSession}
+              onSessionUpdated={onReadingSessionUpdated}
+              onResume={onResumeQuickCheck}
+            />
           )}
 
           <div className="space-y-1">

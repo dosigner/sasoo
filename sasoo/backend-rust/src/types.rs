@@ -26,6 +26,7 @@ id_type!(VersionId, Uuid);
 pub enum ProviderId {
     OpenAi,
     Gemini,
+    Anthropic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

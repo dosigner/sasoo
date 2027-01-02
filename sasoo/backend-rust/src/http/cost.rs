@@ -300,6 +300,7 @@ fn request_rows(conn: &Connection, summary: &mut Summary, period: &Period) -> Re
             let provider = match spec["provider"].as_str() {
                 Some("OpenAi" | "openai") => "openai",
                 Some("Gemini" | "gemini") => "gemini",
+                Some("Anthropic" | "anthropic") => "anthropic",
                 _ => "unknown",
             };
             let usage = (usage["state"] == "reported")

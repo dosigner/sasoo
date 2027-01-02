@@ -153,3 +153,35 @@ impl PhaseExecutor for ScreeningExecutor {
         })
     }
 }
+
+/// Screen-only execution boundary ensuring batch screening stops at Profile ready
+/// without dispatching Quiz or Deep analysis.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ScreenOnlyBoundary {
+    pub stops_at_profile_ready: bool,
+    pub next_allowed_action: String,
+    pub quiz_dispatched: bool,
+    pub deep_analysis_dispatched: bool,
+    pub text_deficient: bool,
+    pub needs_resolve: bool,
+}
+
+pub fn screen_only_boundary(
+    profile: &crate::analysis::paper_profile::PaperProfile,
+) -> ScreenOnlyBoundary {
+    let next_allowed_action = if profile.needs_resolve && profile.resolve_count < 1 {
+        "resolve_once"
+    } else if profile.text_deficient {
+        "inspect_source_or_vision"
+    } else {
+        "await_paper_selection"
+    };
+    ScreenOnlyBoundary {
+        stops_at_profile_ready: profile.screen_stops_at_profile_ready,
+        next_allowed_action: next_allowed_action.to_owned(),
+        quiz_dispatched: false,
+        deep_analysis_dispatched: false,
+        text_deficient: profile.text_deficient,
+        needs_resolve: profile.needs_resolve,
+    }
+}

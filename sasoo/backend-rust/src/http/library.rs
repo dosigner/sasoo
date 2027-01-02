@@ -415,6 +415,11 @@ impl LibraryReader {
                 &mut secrets.gemini_masked,
                 &mut secrets.gemini_unreadable,
             ),
+            (
+                "anthropic_api_key",
+                &mut secrets.anthropic_masked,
+                &mut secrets.anthropic_unreadable,
+            ),
         ] {
             if self.runtime.is_some() {
                 continue;

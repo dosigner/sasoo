@@ -148,6 +148,7 @@ fn requests_match_python_wire_bytes() {
         let req = match spec.provider {
             ProviderId::OpenAi => openai::build_request(&spec, "fixture-openai-key").unwrap(),
             ProviderId::Gemini => gemini::build_request(&spec, "fixture-gemini-key").unwrap(),
+            ProviderId::Anthropic => unreachable!("the Python recordings have no Anthropic calls"),
         };
         // Every recorded attempt is the same request.
         for rec in case["requests"].as_array().unwrap() {
@@ -193,6 +194,9 @@ fn responses_parse_to_the_python_result_dict() {
             match spec.provider {
                 ProviderId::OpenAi => openai::parse_response(&spec.model, status, body, 7),
                 ProviderId::Gemini => gemini::parse_response(&spec.model, status, body, 7),
+                ProviderId::Anthropic => {
+                    unreachable!("the Python recordings have no Anthropic calls")
+                }
             }
         };
         let last = parse(&served[attempts - 1]);

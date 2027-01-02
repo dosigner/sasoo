@@ -2,7 +2,10 @@
 use crate::{
     error::{Result, SasooError},
     runtime::{identity::WorkerIdentity, ledger::Ledger, synthetic_server::child_dir},
-    storage::db::{Db, db_sql_error},
+    storage::{
+        db::{Db, db_sql_error},
+        reading_sessions::now_ms,
+    },
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use std::{fs, path::Path};
@@ -21,6 +24,8 @@ type RecoverableRun = (
 pub struct RecoveryReport {
     pub replayed_outcomes: usize,
     pub recovered_runs: usize,
+    pub recovered_sessions: usize,
+    pub released_reservations: usize,
 }
 
 #[cfg(unix)]
@@ -269,7 +274,7 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
         }
     }
 
-    let recovered_runs = db.blocking_call(move |conn| {
+    let (recovered_runs, recovered_sessions, released_reservations) = db.blocking_call(move |conn| {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db_sql_error)?;
         let state: Option<(String, i64)> = tx.query_row("SELECT owner_id,quiescing FROM runtime_server_state WHERE singleton=1 AND schema_revision=1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional().map_err(db_sql_error)?;
         if state.is_none() { return Err(SasooError::Unsupported("An owned runtime schema is required".into())); }
@@ -322,12 +327,49 @@ pub fn recover_owner(db: &Db, spool_root: &Path) -> Result<RecoveryReport> {
             tx.execute("UPDATE analysis_runs SET status=?1,pid=NULL WHERE paper_id=?2 AND generation=?3 AND status IN ('queued','running','recovery_pending','needs_reconciliation')", params![target,paper,generation]).map_err(db_sql_error)?;
             if target == "cancelled" { tx.execute("UPDATE papers SET status='cancelled' WHERE id=?1 AND status='analyzing'", [paper]).map_err(db_sql_error)?; }
         }
+        let has_reading_sessions: bool = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_sessions')",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(db_sql_error)?;
+        let (recovered_sessions, released_reservations) = if has_reading_sessions {
+            let now = now_ms()?;
+            let has_reservations: bool = tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='reading_session_reservations')",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(db_sql_error)?;
+            let released = if has_reservations {
+                tx.execute(
+                    "UPDATE reading_session_reservations SET status='released_recovery', updated_at_ms=?1 WHERE status='reserved'",
+                    [now],
+                )
+                .map_err(db_sql_error)?
+            } else {
+                0
+            };
+            let recovered = tx
+                .execute(
+                    "UPDATE reading_sessions SET state='reader_ready', revision=revision+1, active_worker_id=NULL, last_error='recovered_after_restart', updated_at_ms=?1 WHERE state='analyzing'",
+                    [now],
+                )
+                .map_err(db_sql_error)?;
+            (recovered, released)
+        } else {
+            (0, 0)
+        };
         tx.commit().map_err(db_sql_error)?;
-        Ok(runs.len())
+        Ok((runs.len(), recovered_sessions, released_reservations))
     })?;
     Ok(RecoveryReport {
         replayed_outcomes,
         recovered_runs,
+        recovered_sessions,
+        released_reservations,
     })
 }
 
