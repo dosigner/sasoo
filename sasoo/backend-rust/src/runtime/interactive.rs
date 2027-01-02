@@ -13,7 +13,7 @@ use crate::{
     },
     error::{Result, SasooError},
     providers::{
-        gemini, openai, sse,
+        anthropic, gemini, openai, sse,
         transport::{HttpRequest, HttpsTransport, Transport},
         types::{
             InputPart, NewRequestSpec, ProviderInput, ProviderOutcome, RequestOutcome, UsageState,
@@ -202,8 +202,12 @@ fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Resu
     let choice = crate::analysis::model_registry::resolve_role(role, &model_settings)?;
     if credentials.read_secret(choice.provider)?.is_none() {
         return Err(SasooError::CredentialUnavailable(
-            "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
-                .into(),
+            if purpose == "image" {
+                "이미지 생성에는 OpenAI 또는 Google API 키가 필요합니다. 설정에서 키를 입력해 주세요."
+            } else {
+                "선택한 AI 공급사의 API 키가 설정되지 않았습니다. 설정에서 API 키를 입력해 주세요."
+            }
+            .into(),
         ));
     }
     let epoch = credentials.epoch(choice.provider)?;
@@ -243,7 +247,7 @@ fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Resu
     Ok(policy)
 }
 
-fn policy_for(
+pub(crate) fn policy_for(
     db: &Db,
     root: &Path,
     production: bool,
@@ -327,17 +331,19 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
     let mut wire = match p.provider {
         ProviderId::OpenAi => openai::build_request(&spec, key)?,
         ProviderId::Gemini => gemini::build_request(&spec, key)?,
+        ProviderId::Anthropic => anthropic::build_request(&spec, key)?,
     };
     let mut body: Json = serde_json::from_slice(&wire.body).map_err(|_| blocked())?;
     if stream {
         body["stream"] = json!(true);
     }
     if !req.images.is_empty() {
-        let text = body["input"].take();
-        let mut content = vec![match p.provider {
-            ProviderId::OpenAi => json!({"type":"input_text","text":text}),
-            ProviderId::Gemini => json!({"type":"text","text":text}),
-        }];
+        let text = body.get_mut("input").map(Json::take);
+        let mut content = match p.provider {
+            ProviderId::OpenAi => vec![json!({"type":"input_text","text":text})],
+            ProviderId::Gemini => vec![json!({"type":"text","text":text})],
+            ProviderId::Anthropic => Vec::new(),
+        };
         let mut size = 0usize;
         for (mime, bytes) in req.images {
             size = size.saturating_add(bytes.len());
@@ -355,12 +361,21 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
                     json!({"type":"input_image","image_url":format!("data:{mime};base64,{data}")})
                 }
                 ProviderId::Gemini => json!({"type":"image","mime_type":mime,"data":data}),
+                ProviderId::Anthropic => {
+                    json!({"type":"image","source":{"type":"base64","media_type":mime,"data":data}})
+                }
             });
         }
-        body["input"] = match p.provider {
-            ProviderId::OpenAi => json!([{"role":"user","content":content}]),
-            ProviderId::Gemini => json!([{"type":"user_input","content":content}]),
-        };
+        match p.provider {
+            ProviderId::OpenAi => body["input"] = json!([{"role":"user","content":content}]),
+            ProviderId::Gemini => body["input"] = json!([{"type":"user_input","content":content}]),
+            // The text block is already in the message; images go before it.
+            ProviderId::Anthropic => body["messages"][0]["content"]
+                .as_array_mut()
+                .ok_or_else(blocked)?
+                .splice(0..0, content)
+                .for_each(drop),
+        }
     }
     wire.body = serde_json::to_vec(&body).map_err(|_| blocked())?;
     Ok(wire)
@@ -389,10 +404,7 @@ fn admit_with_mode(
     let id = LocalRequestId(Uuid::new_v4());
     let p = p.clone();
     let (_, _, _, input, output) = p.limits();
-    let provider = match p.provider {
-        ProviderId::OpenAi => "openai",
-        ProviderId::Gemini => "gemini",
-    };
+    let provider = crate::analysis::stage::provider_name(p.provider);
     let spec = json!({
         "purpose":p.purpose, "approval_hash":hash,
         "spec":{"provider":p.provider, "model":p.model, "single_attempt":true,
@@ -580,6 +592,7 @@ async fn receive(
     let parse = match p.provider {
         ProviderId::OpenAi => openai::parse_response,
         ProviderId::Gemini => gemini::parse_response,
+        ProviderId::Anthropic => anthropic::parse_response,
     };
     Ok(parse(&p.model, response.status, &response.body, now_ms()))
 }

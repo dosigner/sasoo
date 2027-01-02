@@ -8,7 +8,6 @@ import Settings from './Settings';
 
 const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 vi.mock('@/lib/api', async (actual) => ({ ...await actual<object>(), ...api }));
-vi.mock('@/lib/agents', () => ({ fetchAllAgents: async () => [{ key: 'photon', enabled: true }] }));
 vi.mock('@/components/Toast', () => ({ useToast: () => ({ toast: { info: vi.fn(), error: vi.fn() } }) }));
 vi.mock('@/components/CostDashboard', () => ({ default: () => null }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -60,14 +59,13 @@ it('keeps masked keys out of inputs and sends deletion only after an explicit ch
   expect(payload).not.toHaveProperty('gemini_api_key');
 });
 
-it('preserves other agents and restores a default stage by removing its override', async () => {
-  edit('prompt-photon-recipe', '');
-  edit('prompt-photon-deep_dive', 'new instructions');
+it('does not show agent instructions and leaves stored ones untouched on save', async () => {
+  expect(container.textContent).not.toContain('에이전트 지침');
+  edit('settings-gemini-key', 'fixture-value');
   await save();
   const payload = api.updateSettings.mock.calls[0][0];
-  expect(payload.agent_overrides).toEqual({ photon: { deep_dive: 'new instructions' }, other: { visual: 'preserve' } });
+  expect(payload).not.toHaveProperty('agent_overrides');
   expect(payload).not.toHaveProperty('openai_api_key');
-  expect(payload).not.toHaveProperty('gemini_api_key');
 });
 
 it('keeps edits after a conflict until the user discards them and never renders server diagnostics', async () => {
@@ -141,4 +139,44 @@ it('shows Google Nano Banana 3 copy, Korean quality labels, no figure_gen, and s
     image_quality: 'medium',
     auto_analyze: false,
   });
+});
+
+it('hides Anthropic on servers without it, and saves its key and names the image provider otherwise', async () => {
+  expect(container.querySelector('#settings-anthropic-key')).toBeNull();
+  act(() => root.unmount());
+  container.remove();
+  api.getSettings.mockResolvedValue({
+    ...initial, openai_api_key: '', anthropic_api_key: '***', ai_provider: 'anthropic', image_provider: 'openai',
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const router = createMemoryRouter([{ path: '/', element: <Settings /> }]);
+  await act(async () => root.render(<RouterProvider router={router} />));
+
+  expect(container.textContent).toContain('Claude Sonnet 5.6');
+  // OpenAI 키가 없으면 도해는 Google 키로 만든다.
+  expect(container.textContent).toContain('Google · Nano Banana 3');
+  expect(container.textContent).toContain('Anthropic은 이미지 생성 모델이 없어서 OpenAI나 Google 키로 도해를 생성해요.');
+  edit('settings-anthropic-key', 'fixture-value');
+  await save();
+  const payload = api.updateSettings.mock.calls[0][0];
+  expect(payload).toMatchObject({ ai_provider: 'anthropic', anthropic_api_key: 'fixture-value' });
+  expect(payload).not.toHaveProperty('image_provider');
+});
+
+it('asks for an OpenAI or Google key when Anthropic is the only key', async () => {
+  act(() => root.unmount());
+  container.remove();
+  api.getSettings.mockResolvedValue({
+    ...initial, openai_api_key: '', gemini_api_key: '', anthropic_api_key: '***', ai_provider: 'anthropic',
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const router = createMemoryRouter([{ path: '/', element: <Settings /> }]);
+  await act(async () => root.render(<RouterProvider router={router} />));
+
+  expect(container.textContent).toContain('OpenAI 또는 Google API 키를 등록해야 도해를 생성할 수 있어요.');
+  expect(container.textContent).not.toContain('OpenAI · GPT Image');
 });

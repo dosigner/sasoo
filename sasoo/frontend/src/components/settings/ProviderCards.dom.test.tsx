@@ -19,6 +19,14 @@ it.each([
   expect(html).toContain(name);
 });
 
+it('shows the Anthropic card only when the server supports it', () => {
+  const render = (hasAnthropicKey?: boolean) => renderToStaticMarkup(
+    <ProviderCards value="openai" onChange={vi.fn()} hasOpenAIKey hasGeminiKey hasAnthropicKey={hasAnthropicKey} />
+  );
+  expect(render()).not.toContain('Claude Sonnet 5.6');
+  expect(render(true)).toContain('Claude Sonnet 5.6');
+});
+
 it('moves focus together with selection on ArrowRight and ArrowLeft', () => {
   const container = document.createElement('div');
   document.body.appendChild(container);

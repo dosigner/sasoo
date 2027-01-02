@@ -210,6 +210,65 @@ async fn gemini_stream_handles_split_utf8_and_missing_terminal() {
     }
 }
 
+#[tokio::test]
+async fn anthropic_stream_builds_usage_from_parts_and_rejects_a_cut_answer() {
+    for stop in ["end_turn", "max_tokens"] {
+        let (_dir, db, ledger) = setup();
+        db.blocking_call(|conn| {
+            conn.execute(
+                "INSERT INTO runtime_credential_epochs VALUES('anthropic',1)",
+                [],
+            )
+            .map_err(db_sql_error)
+        })
+        .unwrap();
+        let p = policy(ProviderId::Anthropic);
+        let mut req = request(&p);
+        let body: Json = serde_json::from_slice(&req.body).unwrap();
+        assert_eq!(body["output_config"]["effort"], "medium");
+        // The shared fake transport also checks a field of the other providers.
+        let mut fake = body;
+        fake["store"] = json!(false);
+        req.body = serde_json::to_vec(&fake).unwrap();
+        let (tx, rx) = mpsc::channel(8);
+        let (tokens, mut consumer) = mpsc::channel(4);
+        for event in [
+            json!({"type":"message_start","message":{"id":"msg_1","model":p.model,"content":[],"stop_reason":null,"usage":{"input_tokens":8,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}}}),
+            json!({"type":"ping"}),
+            json!({"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"답변"}}),
+            json!({"type":"message_delta","delta":{"stop_reason":stop},"usage":{"output_tokens":5}}),
+            json!({"type":"message_stop"}),
+        ] {
+            tx.try_send(Ok(format!("event: x\ndata: {event}\n\n").into_bytes()))
+                .unwrap();
+        }
+        drop(tx);
+        let result = dispatch(
+            &db,
+            p,
+            req,
+            ledger,
+            Arc::new(Stream(Mutex::new(Some(rx)))),
+            CancellationToken::new(),
+            Some(tokens),
+        )
+        .await;
+        assert_eq!(consumer.recv().await.unwrap(), "답변");
+        if stop == "end_turn" {
+            let value = result.unwrap();
+            assert_eq!(value["text"], "답변");
+            assert_eq!(
+                (&value["tokens_in"], &value["tokens_out"]),
+                (&json!(8), &json!(5))
+            );
+            // 8 input tokens at $2 and 5 output tokens at $10 per million.
+            assert_eq!(value["cost_usd"], 0.000066);
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
 #[test]
 fn images_bind_provider_and_validate_usage_breakdown() {
     for provider in [ProviderId::OpenAi, ProviderId::Gemini] {
@@ -226,6 +285,18 @@ fn images_bind_provider_and_validate_usage_breakdown() {
             assert_eq!(image["data"], "AQID");
         }
     }
+    let mut p = policy(ProviderId::Anthropic);
+    p.purpose = "figure".into();
+    let mut req = InteractiveRequest::new(1, "figure", "describe".into());
+    req.images.push(("image/png".into(), vec![1, 2, 3]));
+    let body: Json =
+        serde_json::from_slice(&wire(req, &p, "fixture", false).unwrap().body).unwrap();
+    assert_eq!(
+        body["messages"][0]["content"],
+        json!([{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},
+               {"type":"text","text":"describe"}])
+    );
+    assert!(body.get("input").is_none());
     let mut p = policy(ProviderId::OpenAi);
     p.purpose = "image".into();
     p.image_max_usd = Some("1.00".into());

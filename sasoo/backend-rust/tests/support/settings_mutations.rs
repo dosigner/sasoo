@@ -114,6 +114,17 @@ fn encrypted_key_replacement_mask_clear_and_profile_share_one_revision() {
     assert_eq!(changed["credential_epochs"]["openai"], 2);
     let ignored = put(&reader, keys.clone(), json!({"openai_api_key":"***"})).unwrap();
     assert_eq!(ignored["credential_epochs"]["openai"], 2);
+    let claude = put(
+        &reader,
+        keys.clone(),
+        json!({"ai_provider":"anthropic","anthropic_api_key":"synthetic-claude-credential","credential_epochs":{"anthropic":0}}),
+    )
+    .unwrap();
+    assert_eq!(claude["active_provider"], "anthropic");
+    assert_eq!(claude["image_provider"], "gemini");
+    assert_eq!(claude["credential_epochs"]["anthropic"], 1);
+    assert!(!claude.to_string().contains("synthetic-claude-credential"));
+    put(&reader, keys.clone(), json!({"anthropic_api_key":""})).unwrap();
     let cleared = put(
         &reader,
         keys,

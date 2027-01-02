@@ -3,7 +3,7 @@ use crate::{
     analysis::graph::ProviderGateway,
     error::{Result, SasooError},
     providers::{
-        gemini, openai,
+        anthropic, gemini, openai,
         transport::{BoxFuture, Transport},
         types::{
             InputPart, NewRequestSpec, ProviderEvent, ProviderInput, ProviderOutcome,
@@ -591,6 +591,7 @@ impl ProviderGateway for LedgerGateway {
                 let request = match spec.provider {
                     ProviderId::OpenAi => openai::build_request(&spec, key.expose_secret())?,
                     ProviderId::Gemini => gemini::build_request(&spec, key.expose_secret())?,
+                    ProviderId::Anthropic => anthropic::build_request(&spec, key.expose_secret())?,
                 };
                 let wire_sha256: [u8; 32] = Sha256::digest(&request.body).into();
                 let prepared = match &live_budget {
@@ -663,6 +664,12 @@ impl ProviderGateway for LedgerGateway {
                             ProviderId::Gemini => {
                                 gemini::parse_response(&model, response.status, &response.body, now)
                             }
+                            ProviderId::Anthropic => anthropic::parse_response(
+                                &model,
+                                response.status,
+                                &response.body,
+                                now,
+                            ),
                         },
                         Err(_) => transport_error_outcome(
                             "Provider transport failed; remote outcome unknown",

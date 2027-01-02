@@ -9,7 +9,7 @@ use sasoo_backend::{
         pricing::{KnownUsage, price},
     },
     providers::{
-        gemini,
+        anthropic, gemini,
         types::{InputPart, NewRequestSpec, ProviderInput},
     },
     types::ProviderId,
@@ -25,6 +25,13 @@ fn settings_for(provider: ProviderId, model: &str) -> ModelSettings {
             ProviderId::OpenAi,
             ProviderId::OpenAi,
             model,
+            gemini::HELIUM,
+        )
+        .unwrap(),
+        ProviderId::Anthropic => ModelSettings::new(
+            ProviderId::Anthropic,
+            ProviderId::OpenAi,
+            "gpt-6-luna",
             gemini::HELIUM,
         )
         .unwrap(),
@@ -57,7 +64,7 @@ fn dummy_spec(
 }
 
 #[test]
-fn all_five_production_models_resolve_all_fifteen_reading_stages() {
+fn all_six_production_models_resolve_all_fifteen_reading_stages() {
     let cases = [
         (
             ProviderId::Gemini,
@@ -93,6 +100,13 @@ fn all_five_production_models_resolve_all_fifteen_reading_stages() {
             "GPT-6.1 Terra",
             2048u32,
             8192u32,
+        ),
+        (
+            ProviderId::Anthropic,
+            anthropic::MODEL,
+            "Claude Sonnet 5.6",
+            4096u32,
+            16384u32,
         ),
     ];
 
@@ -248,6 +262,10 @@ fn strict_reading_pricing_matches_neon_luna_and_rejects_mismatched_models() {
             .unwrap()
             .long_context
     );
+
+    let claude = settings_for(ProviderId::Anthropic, anthropic::MODEL);
+    assert!(reading_stage_rates(&claude, anthropic::MODEL, at, 1_000).is_ok());
+    assert!(model_settings_from_profile_key("anthropic:unknown-model").is_err());
 
     // Mismatched or unknown model rejected with no silent legacy fallback.
     assert!(reading_stage_rates(&neon, "gpt-6-luna", at, 1_000).is_err());

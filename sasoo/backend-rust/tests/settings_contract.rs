@@ -140,6 +140,7 @@ fn response_keeps_unknown_unreadable_and_selected_provider_separate() {
         gemini_unreadable: true,
         openai_available: true,
         gemini_available: false,
+        ..Default::default()
     };
     let dto = settings_from_rows(&rows, "/synthetic/library", secrets).unwrap();
     let wire = serde_json::to_value(dto).unwrap();
@@ -152,10 +153,39 @@ fn response_keeps_unknown_unreadable_and_selected_provider_separate() {
     assert_eq!(wire["extraction_pipeline_version"], "resolver_v1");
     assert_eq!(wire["library_path"], "/synthetic/library");
     assert_eq!(
-        effective_provider(Some("wrong"), true, true),
+        effective_provider(Some("wrong"), true, true, true),
         Some("openai")
     );
-    assert_eq!(effective_provider(Some("gemini"), false, false), None);
+    assert_eq!(
+        effective_provider(Some("gemini"), false, false, false),
+        None
+    );
+}
+
+#[test]
+fn anthropic_is_a_text_provider_and_keeps_the_image_provider() {
+    let prepare = |input| {
+        prepare_settings_patch(
+            serde_json::from_value(input).unwrap(),
+            "library_path_darwin",
+            |_| unreachable!(),
+        )
+    };
+    let prepared =
+        prepare(json!({"ai_provider":"anthropic","anthropic_api_key":"sk-ant-key"})).unwrap();
+    assert_eq!(prepared.stored_updates["ai_provider"], "anthropic");
+    assert!(!prepared.stored_updates.contains_key("image_provider"));
+    assert!(!prepared.stored_updates.contains_key("anthropic_api_key"));
+    assert!(prepared.secret_updates.contains_key("anthropic_api_key"));
+    assert!(prepare(json!({"image_provider":"anthropic"})).is_err());
+    assert_eq!(
+        effective_provider(Some("anthropic"), true, true, true),
+        Some("anthropic")
+    );
+    assert_eq!(
+        effective_provider(Some("anthropic"), false, true, false),
+        Some("gemini")
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Collect the provider's terminal usage even after the UI stops consuming text.
 use super::{
-    gemini, openai,
+    anthropic, gemini, openai,
     transport::ResponseStream,
     types::{ProviderOutcome, now_ms},
 };
@@ -25,6 +25,8 @@ pub(crate) async fn collect(
     let mut line = Vec::new();
     let mut data = Vec::new();
     let mut text = String::new();
+    // Anthropic has no terminal event with the full message, so build it from the parts.
+    let mut message = Json::Null;
     let mut forward = true;
     while let Some(chunk) = stream.recv().await {
         for byte in chunk? {
@@ -52,6 +54,11 @@ pub(crate) async fn collect(
                     (ProviderId::Gemini, "step.delta") if event["delta"]["type"] == "text" => {
                         event["delta"]["text"].as_str()
                     }
+                    (ProviderId::Anthropic, "content_block_delta")
+                        if event["delta"]["type"] == "text_delta" =>
+                    {
+                        event["delta"]["text"].as_str()
+                    }
                     _ => None,
                 };
                 if let Some(piece) = delta {
@@ -65,6 +72,18 @@ pub(crate) async fn collect(
                         };
                     }
                 }
+                match (provider, kind) {
+                    (ProviderId::Anthropic, "message_start") => message = event["message"].clone(),
+                    (ProviderId::Anthropic, "message_delta") if message.is_object() => {
+                        message["stop_reason"] = event["delta"]["stop_reason"].clone();
+                        for (key, value) in event["usage"].as_object().into_iter().flatten() {
+                            if !value.is_null() {
+                                message["usage"][key] = value.clone();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
                 let (key, parse) = match (provider, kind) {
                     (
                         ProviderId::OpenAi,
@@ -77,16 +96,22 @@ pub(crate) async fn collect(
                         "interaction",
                         gemini::parse_response as fn(&str, u16, &[u8], i64) -> ProviderOutcome,
                     ),
+                    (ProviderId::Anthropic, "message_stop") => (
+                        "message",
+                        anthropic::parse_response as fn(&str, u16, &[u8], i64) -> ProviderOutcome,
+                    ),
                     (_, "error" | "interaction.failed") => return Err(invalid()),
                     _ => {
                         line.clear();
                         continue;
                     }
                 };
-                let terminal = event
-                    .get(key)
-                    .filter(|v| v.is_object())
-                    .ok_or_else(invalid)?;
+                let terminal = if provider == ProviderId::Anthropic {
+                    Some(&message)
+                } else {
+                    event.get(key)
+                };
+                let terminal = terminal.filter(|v| v.is_object()).ok_or_else(invalid)?;
                 let mut outcome = parse(
                     model,
                     200,

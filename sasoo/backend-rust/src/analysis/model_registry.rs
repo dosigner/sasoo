@@ -4,7 +4,7 @@ use crate::{
     analysis::{
         config::ConfigInput,
         pricing::{PinnedRates, standard_rates},
-        stage::ModelChoice,
+        stage::{ModelChoice, provider_name},
     },
     error::{Result, SasooError},
     http::settings::{
@@ -120,10 +120,14 @@ impl ModelSettings {
             .map(String::as_str)
             .unwrap_or("openai");
         let ai_provider = parse_provider(ai_raw)?;
-        let image_raw = rows
-            .get("image_provider")
-            .map(String::as_str)
-            .unwrap_or(ai_raw);
+        let image_raw =
+            rows.get("image_provider")
+                .map(String::as_str)
+                .unwrap_or(if ai_raw == "anthropic" {
+                    "openai"
+                } else {
+                    ai_raw
+                });
         let image_provider = parse_provider(image_raw)?;
         let openai_model = stored_model(
             rows,
@@ -159,16 +163,24 @@ pub fn resolve_effective_model_settings(
     };
     let has_openai = has_key(ProviderId::OpenAi);
     let has_gemini = has_key(ProviderId::Gemini);
-    let stored = match settings.ai_provider {
-        ProviderId::OpenAi => "openai",
-        ProviderId::Gemini => "gemini",
+    let has_anthropic = has_key(ProviderId::Anthropic);
+    let effective = |stored, has_anthropic| {
+        crate::http::settings::effective_provider(
+            Some(provider_name(stored)),
+            has_openai,
+            has_gemini,
+            has_anthropic,
+        )
     };
-    if let Some(active) =
-        crate::http::settings::effective_provider(Some(stored), has_openai, has_gemini)
-    {
+    if let Some(active) = effective(settings.ai_provider, has_anthropic) {
         let resolved = parse_provider(active)?;
         settings.ai_provider = resolved;
-        settings.image_provider = resolved;
+        settings.image_provider = if resolved == ProviderId::Anthropic {
+            // Anthropic has no image model, so use whichever other key exists.
+            parse_provider(effective(settings.image_provider, false).unwrap_or("openai"))?
+        } else {
+            resolved
+        };
     }
     Ok(settings)
 }
@@ -177,8 +189,9 @@ fn parse_provider(raw: &str) -> Result<ProviderId> {
     match raw {
         "openai" => Ok(ProviderId::OpenAi),
         "gemini" => Ok(ProviderId::Gemini),
+        "anthropic" => Ok(ProviderId::Anthropic),
         _ => Err(SasooError::InvalidInput(
-            "provider must be 'openai' or 'gemini'.".into(),
+            "provider must be 'openai', 'gemini' or 'anthropic'.".into(),
         )),
     }
 }
@@ -190,6 +203,14 @@ pub fn helium_effort(role: &str) -> &'static str {
         "screening" | "citation" | "figure_resolver" | "table_resolver" | "subfigure" => "low",
         "recipe" | "viz_planning" | "viz_image_plan" | "chat" => "medium",
         _ => "high",
+    }
+}
+
+/// Claude follows the Helium policy but has no `minimal` level.
+pub fn claude_effort(role: &str) -> &'static str {
+    match helium_effort(role) {
+        "minimal" => "low",
+        effort => effort,
     }
 }
 
@@ -243,6 +264,15 @@ pub fn resolve_role_for_provider(
                 )));
             }
         },
+        ProviderId::Anthropic if role != "image" && ALL_ROLES.contains(&role) => (
+            crate::providers::anthropic::MODEL,
+            Some(claude_effort(role)),
+        ),
+        ProviderId::Anthropic => {
+            return Err(SasooError::InvalidInput(format!(
+                "Anthropic has no model for role: {role}"
+            )));
+        }
         ProviderId::OpenAi => match role {
             "image" => (DEFAULT_OPENAI_IMAGE_MODEL, None),
             "screening" | "visual" | "pdf_parse" | "citation" | "chat" | "figure_resolver"
@@ -410,6 +440,7 @@ pub fn display_name_for_model(model: &str) -> &'static str {
         "gemini-4-neon" => "Gemini 4 Neon",
         "gpt-6-luna" => "GPT-6 Luna",
         "gpt-6.1-terra" => "GPT-6.1 Terra",
+        crate::providers::anthropic::MODEL => "Claude Sonnet 5.6",
         _ => "Unknown Model",
     }
 }
@@ -420,17 +451,14 @@ pub fn active_reading_model(settings: &ModelSettings) -> Result<&str> {
     Ok(match settings.ai_provider {
         ProviderId::Gemini => settings.gemini_model.as_str(),
         ProviderId::OpenAi => settings.openai_model.as_str(),
+        ProviderId::Anthropic => crate::providers::anthropic::MODEL,
     })
 }
 
 /// Stable session-pin key (`"provider:model"`) frozen when a reading session starts.
 pub fn provider_profile_key(settings: &ModelSettings) -> Result<String> {
     let model = active_reading_model(settings)?;
-    let provider = match settings.ai_provider {
-        ProviderId::Gemini => "gemini",
-        ProviderId::OpenAi => "openai",
-    };
-    Ok(format!("{provider}:{model}"))
+    Ok(format!("{}:{model}", provider_name(settings.ai_provider)))
 }
 
 /// Reconstruct validated `ModelSettings` from a stored session profile key.
@@ -473,6 +501,17 @@ pub fn model_settings_from_profile_key(key: &str) -> Result<ModelSettings> {
                     model,
                     DEFAULT_GEMINI_MODEL,
                 ),
+                ProviderId::Anthropic if model == crate::providers::anthropic::MODEL => {
+                    ModelSettings::new(
+                        ProviderId::Anthropic,
+                        ProviderId::OpenAi,
+                        DEFAULT_OPENAI_MODEL,
+                        DEFAULT_GEMINI_MODEL,
+                    )
+                }
+                ProviderId::Anthropic => Err(SasooError::InvalidInput(format!(
+                    "Unsupported provider profile: {other}"
+                ))),
             }
         }
     }
@@ -496,30 +535,33 @@ pub fn resolve_reading_stage_for_provider(
     let model = match provider {
         ProviderId::Gemini => settings.gemini_model.as_str(),
         ProviderId::OpenAi => settings.openai_model.as_str(),
+        ProviderId::Anthropic => crate::providers::anthropic::MODEL,
     };
     let (local_only, effort, max_output_tokens): (bool, Option<&str>, u32) = match stage {
         StageKind::Skim => (true, None, 0),
         _ => match provider {
-            // Gemini Helium counts thinking tokens inside max_output_tokens, so
+            // Gemini Helium and Claude count thinking tokens inside max_output_tokens, so
             // keep generous output headroom to prevent truncated JSON.
-            ProviderId::Gemini if model == crate::providers::gemini::HELIUM => match stage {
-                StageKind::Skim => (true, None, 0),
-                StageKind::Screen => (false, Some("low"), 4096),
-                StageKind::Resolve => (false, Some("low"), 2048),
-                StageKind::Quiz => (false, Some("medium"), 8192),
-                StageKind::Grade => (false, Some("low"), 2048),
-                StageKind::Core => (false, Some("high"), 16384),
-                StageKind::Visual => (false, Some("medium"), 12288),
-                StageKind::Citation => (false, Some("medium"), 8192),
-                StageKind::Explain => (false, Some("medium"), 6144),
-                StageKind::Recipe | StageKind::Simulate | StageKind::Experiment => {
-                    (false, Some("high"), 12288)
+            _ if provider == ProviderId::Anthropic || model == crate::providers::gemini::HELIUM => {
+                match stage {
+                    StageKind::Skim => (true, None, 0),
+                    StageKind::Screen => (false, Some("low"), 4096),
+                    StageKind::Resolve => (false, Some("low"), 2048),
+                    StageKind::Quiz => (false, Some("medium"), 8192),
+                    StageKind::Grade => (false, Some("low"), 2048),
+                    StageKind::Core => (false, Some("high"), 16384),
+                    StageKind::Visual => (false, Some("medium"), 12288),
+                    StageKind::Citation => (false, Some("medium"), 8192),
+                    StageKind::Explain => (false, Some("medium"), 6144),
+                    StageKind::Recipe | StageKind::Simulate | StageKind::Experiment => {
+                        (false, Some("high"), 12288)
+                    }
+                    StageKind::Internalize | StageKind::Apply | StageKind::Validate => {
+                        (false, Some("medium"), 4096)
+                    }
                 }
-                StageKind::Internalize | StageKind::Apply | StageKind::Validate => {
-                    (false, Some("medium"), 4096)
-                }
-            },
-            ProviderId::Gemini => match stage {
+            }
+            ProviderId::Gemini | ProviderId::Anthropic => match stage {
                 StageKind::Skim => (true, None, 0),
                 StageKind::Screen => (false, Some("low"), 2048),
                 StageKind::Resolve => (false, Some("low"), 1024),
@@ -586,7 +628,7 @@ pub fn validate_reading_stage_effort(
             "{} reading policy forbids automatic escalation to xhigh",
             display_name_for_model(model)
         ))),
-        (ProviderId::OpenAi, Some("low" | "medium" | "high")) => Ok(()),
+        (ProviderId::OpenAi | ProviderId::Anthropic, Some("low" | "medium" | "high")) => Ok(()),
         (ProviderId::OpenAi, Some("none" | "xhigh" | "max")) => {
             Err(SasooError::InvalidInput(format!(
                 "{} reading policy forbids none, xhigh, and max effort levels",
@@ -731,5 +773,45 @@ mod tests {
         );
         let unchanged = resolve_effective_model_settings(&rows, &no_creds).unwrap();
         assert_eq!(unchanged.ai_provider, ProviderId::OpenAi);
+    }
+
+    #[test]
+    fn anthropic_follows_helium_effort_and_borrows_an_image_provider() {
+        let resolve = |image: &str, keys: &[ProviderId]| {
+            let rows = BTreeMap::from([
+                ("ai_provider".into(), "anthropic".into()),
+                ("image_provider".into(), image.into()),
+            ]);
+            let keys = keys.iter().map(|p| (*p, "plain-key".into())).collect();
+            let creds = CredentialManager::new(Arc::new(NoKeys), Arc::new(StaticRepo(keys)), None);
+            resolve_effective_model_settings(&rows, &creds).unwrap()
+        };
+        use ProviderId::{Anthropic, Gemini, OpenAi};
+        let settings = resolve("gemini", &[Anthropic, OpenAi, Gemini]);
+        assert_eq!(settings.ai_provider, Anthropic);
+        assert_eq!(settings.image_provider, Gemini);
+        assert_eq!(
+            resolve("gemini", &[Anthropic, OpenAi]).image_provider,
+            OpenAi
+        );
+        assert_eq!(
+            resolve("openai", &[Anthropic, Gemini]).image_provider,
+            Gemini
+        );
+        assert_eq!(resolve("openai", &[Anthropic]).image_provider, OpenAi);
+        assert_eq!(resolve("openai", &[Gemini]).ai_provider, Gemini);
+
+        for (role, effort) in [
+            ("naming", "low"),
+            ("screening", "low"),
+            ("recipe", "medium"),
+            ("chat", "medium"),
+            ("deep_dive", "high"),
+        ] {
+            let choice = resolve_role(role, &settings).unwrap();
+            assert_eq!(choice.model, crate::providers::anthropic::MODEL);
+            assert_eq!(choice.effort.as_deref(), Some(effort));
+        }
+        assert!(resolve_role_for_provider("image", Anthropic, &settings).is_err());
     }
 }

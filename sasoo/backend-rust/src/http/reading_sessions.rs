@@ -55,7 +55,7 @@ use crate::{
         },
         settings::read_settings,
     },
-    types::{PaperId, ProviderId},
+    types::PaperId,
 };
 use secrecy::ExposeSecret;
 
@@ -202,12 +202,8 @@ pub(super) fn owner_from_request(req: &Request) -> String {
 fn active_model_view(settings: &ModelSettings, has_api_key: bool) -> Result<ActiveModelView> {
     let model = active_reading_model(settings)?;
     let profile_key = provider_profile_key(settings)?;
-    let provider = match settings.ai_provider {
-        ProviderId::Gemini => "gemini",
-        ProviderId::OpenAi => "openai",
-    };
     Ok(ActiveModelView {
-        provider: provider.to_owned(),
+        provider: crate::analysis::stage::provider_name(settings.ai_provider).to_owned(),
         model: model.to_owned(),
         display_name: display_name_for_model(model).to_owned(),
         profile_key,

@@ -1,7 +1,7 @@
 use rusqlite::{Connection, params};
 use sasoo_backend::storage::{
     db::{DbAccess, open_db},
-    migrations::{create_backup, inspect_schema, migrate_owned_db},
+    migrations::{create_backup, ensure_credential_providers, inspect_schema, migrate_owned_db},
     paths::RuntimePaths,
 };
 use std::process::Command;
@@ -145,6 +145,61 @@ asyncio.run(main())
         .unwrap(),
         "Python edit"
     );
+}
+
+#[test]
+fn old_credential_epochs_accept_anthropic_after_one_backed_up_rebuild() {
+    let (dir, paths) = fixture();
+    let db = open_db(&paths, DbAccess::ServerOwner).unwrap();
+    let before = create_backup(&db, &dir.path().join("before.sqlite")).unwrap();
+    migrate_owned_db(&db, &before).unwrap();
+    let conn = Connection::open(&paths.db_path).unwrap();
+    conn.execute_batch(
+        "DROP TABLE runtime_credential_epochs;
+CREATE TABLE runtime_credential_epochs (
+    provider TEXT PRIMARY KEY CHECK(provider IN ('openai','gemini')),
+    epoch INTEGER NOT NULL DEFAULT 0 CHECK(epoch >= 0)
+);
+INSERT INTO runtime_credential_epochs VALUES('openai',3),('gemini',7);",
+    )
+    .unwrap();
+    // The startup schema check must accept the old table before the rebuild.
+    let old = create_backup(&db, &dir.path().join("old.sqlite")).unwrap();
+    migrate_owned_db(&db, &old).unwrap();
+
+    assert!(ensure_credential_providers(&db, false).unwrap());
+    assert!(!ensure_credential_providers(&db, false).unwrap());
+    let current = create_backup(&db, &dir.path().join("current.sqlite")).unwrap();
+    migrate_owned_db(&db, &current).unwrap();
+    conn.execute(
+        "INSERT INTO runtime_credential_epochs VALUES('anthropic',1)",
+        [],
+    )
+    .unwrap();
+    assert!(
+        conn.execute(
+            "INSERT INTO runtime_credential_epochs VALUES('other',1)",
+            []
+        )
+        .is_err()
+    );
+    let rows: String = conn
+        .query_row(
+            "SELECT group_concat(provider||epoch) FROM (SELECT * FROM runtime_credential_epochs ORDER BY provider)",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, "anthropic1,gemini7,openai3");
+    let backups = std::fs::read_dir(dir.path())
+        .unwrap()
+        .filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy()
+                .starts_with("before-credential-providers-")
+        })
+        .count();
+    assert_eq!(backups, 1);
 }
 
 #[test]

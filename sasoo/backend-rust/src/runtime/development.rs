@@ -8,8 +8,11 @@ use crate::{
     error::{Result, SasooError},
     http::analysis::AnalysisService,
     storage::{
+        credentials::{provider_name, setting_name},
         db::{Db, db_sql_error},
-        migrations::{create_backup, create_backup_in, migrate_owned_db},
+        migrations::{
+            create_backup, create_backup_in, ensure_credential_providers, migrate_owned_db,
+        },
     },
     types::PaperId,
 };
@@ -75,6 +78,7 @@ pub fn open(
         )?;
         migrate_owned_db(&db, &backup)?;
     }
+    ensure_credential_providers(&db, false)?;
     crate::storage::discussion::ensure_discussion_context(&db)?;
     crate::storage::migrations::ensure_reading_sessions_schema(&db)?;
     let prepare_pdf = pdf.clone();
@@ -221,10 +225,7 @@ pub fn open(
             if current != version { return Err(SasooError::Conflict("Extraction changed before analysis admission".into())); }
             tx.execute("INSERT OR IGNORE INTO runtime_paper_epochs(paper_id,paper_epoch,source_sha256) VALUES(?1,0,?2)", params![paper.0,sha.as_slice()]).map_err(db_sql_error)?;
             for reference in refs {
-                let (provider, setting) = match reference.provider {
-                    crate::types::ProviderId::OpenAi => ("openai", "openai_api_key"),
-                    crate::types::ProviderId::Gemini => ("gemini", "gemini_api_key"),
-                };
+                let (provider, setting) = (provider_name(reference.provider), setting_name(reference.provider));
                 tx.execute("INSERT OR IGNORE INTO runtime_credential_epochs(provider,epoch) VALUES(?1,?2)", params![provider,reference.epoch.0]).map_err(db_sql_error)?;
                 tx.execute("INSERT OR IGNORE INTO settings(key,value) VALUES(?1,'enc:v1:synthetic')", [setting]).map_err(db_sql_error)?;
             }
@@ -271,6 +272,7 @@ pub fn open_production(
         )?;
         migrate_owned_db(&db, &backup)?;
     }
+    ensure_credential_providers(&db, true)?;
     crate::storage::discussion::ensure_discussion_context_in(&db, true)?;
     crate::storage::migrations::ensure_reading_sessions_schema(&db)?;
     if let Err(error) = crate::storage::credentials::CredentialManager::for_db(
@@ -287,8 +289,8 @@ pub fn open_production(
     db.blocking_call(|conn| {
         conn.execute(
             "INSERT OR IGNORE INTO runtime_credential_epochs(provider,epoch)
-             SELECT CASE key WHEN 'openai_api_key' THEN 'openai' ELSE 'gemini' END,1 FROM settings
-             WHERE key IN ('openai_api_key','gemini_api_key') AND value LIKE 'enc:v1:%'",
+             SELECT replace(key,'_api_key',''),1 FROM settings
+             WHERE key IN ('openai_api_key','gemini_api_key','anthropic_api_key') AND value LIKE 'enc:v1:%'",
             [],
         )
         .map_err(db_sql_error)
