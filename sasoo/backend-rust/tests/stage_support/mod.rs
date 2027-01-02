@@ -203,11 +203,9 @@ impl ProviderGateway for OracleGateway {
     }
 }
 
+/// Recorded rows carry the intro rates that ended 2026-12-31, so price at a fixed 2026 time.
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    1_796_083_200_000 // 2026-12-01T00:00:00Z
 }
 
 use sasoo_backend::{analysis::screening::stage::ChainSource, providers::types::ProviderFileRef};
