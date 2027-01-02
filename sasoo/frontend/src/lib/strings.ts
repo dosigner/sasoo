@@ -536,7 +536,7 @@ export const S = {
     analysisSection: '분석',
     analysisSectionDesc: '논문을 보관함에 추가했을 때의 자동 분석 동작을 정해요.',
     autoAnalyze: '업로드 후 자동 분석',
-    autoAnalyzeHelp: '논문을 보관함에 추가한 뒤 곧바로 분석을 시작해요.',
+    autoAnalyzeHelp: '논문을 보관함에 추가한 뒤 곧바로 분석을 시작해요. 프로필에 없는 분야면 시작하기 전에 물어봐요.',
     pdfParser: 'PDF 문서 파서',
     pdfParserHelp: '기본 배포에는 로컬 Java 기반 문서 파서를 사용해요. 용량이 큰 OCR 엔진은 제외돼 있어요.',
     pdfParserJava: '로컬 기본 파서 (Java)',

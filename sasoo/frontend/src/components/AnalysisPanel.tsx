@@ -66,6 +66,7 @@ import AnalysisRuntimeDetails from './AnalysisRuntimeDetails';
 import Modal from './ui/Modal';
 import AnalysisTabs, { type AnalysisTabItem } from './workbench/AnalysisTabs';
 import PaperProfileBar from './workbench/PaperProfileBar';
+import ReaderPanel from './workbench/ReaderPanel';
 import '@/styles/workbench-tabs-progress.css';
 
 // ---------------------------------------------------------------------------
@@ -109,6 +110,7 @@ interface AnalysisPanelProps {
   paperSkim?: PaperSkimView | null;
   canMutateReadingSession?: boolean;
   onReadingSessionUpdated?: (session: ReadingSessionView) => void;
+  onResumeQuickCheck?: () => void;
 }
 
 /** Signal from chat citation click: switch to a gallery tab and scroll to the item. */
@@ -962,6 +964,7 @@ export default function AnalysisPanel({
   paperSkim = null,
   canMutateReadingSession = true,
   onReadingSessionUpdated,
+  onResumeQuickCheck,
 }: AnalysisPanelProps) {
   const stepsRegionId = useId();
   const detailsRegionId = useId();
@@ -1843,6 +1846,14 @@ export default function AnalysisPanel({
               />
             </div>
           ) : null}
+          {paperSkim?.latest_session && (
+            <ReaderPanel
+              session={paperSkim.latest_session}
+              canMutate={canMutateReadingSession}
+              onSessionUpdated={onReadingSessionUpdated}
+              onResume={onResumeQuickCheck}
+            />
+          )}
 
           <div className="space-y-1">
             <PhaseSection

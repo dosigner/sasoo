@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     analysis::{
-        model_registry::{claude_effort, helium_effort},
+        model_registry::StageKind,
         pricing::{price, rates_for_model},
         visualization::IMAGE_MODEL,
     },
@@ -83,6 +83,16 @@ pub struct Approval {
     pub image_max_usd: Option<String>,
 }
 
+/// Reader purposes take model, output cap and effort from the reading stage policy.
+fn reading_stage(purpose: &str) -> Option<StageKind> {
+    match purpose {
+        "quiz" => Some(StageKind::Quiz),
+        "grade" => Some(StageKind::Grade),
+        "explain" => Some(StageKind::Explain),
+        _ => None,
+    }
+}
+
 fn blocked() -> SasooError {
     SasooError::BudgetBlocked("Interactive approval is absent, invalid or exhausted".into())
 }
@@ -115,7 +125,7 @@ impl Approval {
             || !matches!(
                 self.purpose.as_str(),
                 "chat" | "figure" | "visualization" | "image" | "experiment"
-            )
+            ) && reading_stage(&self.purpose).is_none()
         {
             return Err(blocked());
         }
@@ -175,6 +185,8 @@ fn approval(root: &Path, paper_id: i64, purpose: &str) -> Result<Approval> {
 
 fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Result<Approval> {
     let role = match purpose {
+        // Same provider and text model as chat; cap and effort come from the stage below.
+        "quiz" | "grade" | "explain" => "chat",
         "chat" => "chat",
         "figure" => "figure_explain",
         "visualization" => "mermaid",
@@ -204,7 +216,14 @@ fn production_policy(db: &Db, root: &Path, paper_id: i64, purpose: &str) -> Resu
     } else {
         let (context, limit, input_rate, output_rate, _) =
             super::validation_input::model_budget_spec(choice.provider, &choice.model)?;
-        let out = 16_000.min(limit);
+        let out = match reading_stage(purpose) {
+            Some(stage) => {
+                crate::analysis::model_registry::resolve_reading_stage(stage, &model_settings)?
+                    .max_output_tokens
+                    .min(limit)
+            }
+            None => 16_000.min(limit),
+        };
         let reserve = (Decimal::from(context)
             * input_rate.parse::<Decimal>().map_err(|_| blocked())?
             + Decimal::from(out) * output_rate.parse::<Decimal>().map_err(|_| blocked())?)
@@ -296,11 +315,13 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
         instructions: req.instructions,
         schema: req.schema,
         strict_schema: true,
-        effort: match p.provider {
-            ProviderId::Anthropic => Some(claude_effort(&p.purpose)),
-            _ => (p.model == gemini::HELIUM).then(|| helium_effort(&p.purpose)),
-        }
-        .map(str::to_owned),
+        // Every provider's stage table agrees on these three efforts.
+        effort: match reading_stage(&p.purpose) {
+            Some(StageKind::Grade) => Some("low".to_owned()),
+            Some(_) => Some("medium".to_owned()),
+            None => (p.model == gemini::HELIUM)
+                .then(|| crate::analysis::model_registry::helium_effort(&p.purpose).to_owned()),
+        },
         previous_id: req.previous_id,
         store: false,
         max_output_tokens: Some(p.max_output_tokens),

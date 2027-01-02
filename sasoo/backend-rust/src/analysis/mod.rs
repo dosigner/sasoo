@@ -29,5 +29,8 @@ pub mod visual;
 
 pub mod completion;
 pub mod core_inputs;
+pub mod diagnostic;
 pub mod pipeline;
 pub mod pipeline_driver;
+pub mod reader_plan;
+pub mod reading_prompts;

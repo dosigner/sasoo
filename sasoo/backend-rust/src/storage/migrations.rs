@@ -11,6 +11,7 @@ use std::{
 
 const RUNTIME_SQL: &str = include_str!("../../migrations/0001_runtime.sql");
 const READING_SESSIONS_SQL: &str = include_str!("../../migrations/0003_reading_sessions.sql");
+const READING_RECORD_SQL: &str = include_str!("../../migrations/0004_reading_record.sql");
 const ISOLATION_MARKER: &str = "synthetic-only\n";
 
 #[derive(Debug)]
@@ -831,6 +832,7 @@ pub fn ensure_reading_sessions_schema(db: &Db) -> Result<()> {
             .map_err(db_sql_error)?;
         tx.execute_batch(READING_SESSIONS_SQL)
             .map_err(db_sql_error)?;
+        tx.execute_batch(READING_RECORD_SQL).map_err(db_sql_error)?;
         tx.commit().map_err(db_sql_error)
     })
 }

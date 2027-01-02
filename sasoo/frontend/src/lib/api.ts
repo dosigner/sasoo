@@ -1413,6 +1413,48 @@ export interface ReadingSessionView {
   familiarity: FamiliarityAssessmentView;
   paper_profile: Record<string, unknown> | null;
   effective_classification: EffectiveClassificationView | null;
+  quiz?: PublicQuiz | null;
+  quiz_waiting?: boolean;
+  reader_plan?: ReaderPlan | null;
+  core_execution_id?: string | null;
+  explanation?: ReaderExplanation | null;
+}
+
+export interface QuizItemView {
+  item_id: string;
+  stage: string;
+  concept_id: string;
+  prompt: string;
+  choices: string[];
+  allow_short_answer: boolean;
+}
+
+export interface PublicQuiz {
+  items: QuizItemView[];
+}
+
+export interface QuizAnswer {
+  item_id: string;
+  selected_index?: number;
+  dont_know?: boolean;
+  short_answer?: string;
+}
+
+export interface ReaderPlan {
+  source: 'quick_check' | 'profile';
+  known_concepts: string[];
+  focus_concepts: string[];
+  reading_order: string[];
+}
+
+export interface ReaderExplanation {
+  core_ref: string;
+  content: {
+    headline: string;
+    summary_ko: string;
+    concept_notes: { concept_id: string; explanation_ko: string }[];
+    next_step_ko: string;
+  };
 }
 
 export interface PaperSkimView {
@@ -1456,6 +1498,63 @@ export async function overrideReadingSession(
     method: 'POST',
     body: JSON.stringify(body),
   });
+}
+
+export async function getReadingSession(sessionId: string): Promise<ReadingSessionView> {
+  return request<ReadingSessionView>(`/reading-sessions/${sessionId}`);
+}
+
+/** One reader-flow step. Each click is a new request id; the revision guards stale screens. */
+export async function stepReadingSession(
+  session: ReadingSessionView,
+  step: 'quiz' | 'submit' | 'reuse' | 'deep' | 'explain',
+  extra: { answers?: QuizAnswer[] } = {},
+): Promise<ReadingSessionView> {
+  return request<ReadingSessionView>(`/reading-sessions/${session.session.session_id}/${step}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      request_id: `${step}-${crypto.randomUUID()}`,
+      expected_revision: session.session.revision,
+      ...extra,
+    }),
+  });
+}
+
+export type ConceptMasteryState = 'demonstrated' | 'partial' | 'needs_support' | 'unknown';
+
+export interface ReadingRecordView {
+  enabled: boolean;
+  concepts: {
+    concept_id: string;
+    state: ConceptMasteryState;
+    evidence_count: number;
+    updated_at_ms: number;
+  }[];
+}
+
+export async function getReadingRecord(): Promise<ReadingRecordView> {
+  return request<ReadingRecordView>('/reading-record');
+}
+
+export async function setReadingRecordEnabled(enabled: boolean): Promise<ReadingRecordView> {
+  return request<ReadingRecordView>('/reading-record', {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function editReadingConcept(
+  concept_id: string,
+  state: ConceptMasteryState,
+): Promise<ReadingRecordView> {
+  return request<ReadingRecordView>('/reading-record/concept', {
+    method: 'PUT',
+    body: JSON.stringify({ concept_id, state }),
+  });
+}
+
+export async function resetReadingRecord(): Promise<ReadingRecordView> {
+  return request<ReadingRecordView>('/reading-record', { method: 'DELETE' });
 }
 
 // ---------------------------------------------------------------------------
