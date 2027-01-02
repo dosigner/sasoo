@@ -250,19 +250,19 @@ button{cursor:pointer}
 .st.inferred,.st.missing{border-style:dashed}
 .st.inferred{background:var(--inferred-s);border-color:var(--inferred-d)}
 .st.missing{background:var(--danger-bg);border-color:var(--danger-d)}
-.bg{display:inline-flex;font-family:var(--mono);font-size:12px;background:var(--paper);border:1.5px solid var(--d);border-left-width:7px;border-radius:6px;padding:2px 7px}
+.bg{display:inline-flex;font-family:var(--mono);font-size:11.5px;background:var(--paper);border:1px solid var(--d);color:var(--d);border-radius:6px;padding:2px 7px;font-weight:500}
 .lab{position:absolute;z-index:5;transform:translate(-50%,-50%);background:var(--paper);border:1px solid var(--hair);border-radius:7px;padding:3px 9px;font-size:13px;white-space:nowrap;pointer-events:none;box-shadow:0 1px 2px rgb(0 0 0/.06)}
 .tband{position:absolute;background:var(--band-bg);border:1px solid var(--hair);border-radius:16px}
 .thead{display:flex;align-items:center;gap:10px;padding:13px 22px 0;font-size:14px;font-weight:700;color:var(--ink)}
 .tpill{display:inline-flex;align-items:center;border-radius:9999px;background:var(--note-gray);color:var(--ink2);font-size:11.5px;font-weight:500;padding:2px 9px}
-.tcard{position:absolute;z-index:2;display:flex;flex-direction:column;gap:8px;background:var(--paper);border:1px solid var(--hair);border-top:3.5px solid var(--d);border-radius:11px;padding:12px 14px 13px;font-size:13.5px;line-height:1.5}
-.tcard.dashed{border-style:dashed;border-color:var(--danger-d);border-top-width:3.5px;border-top-style:dashed}
+.tcard{position:absolute;z-index:2;display:flex;flex-direction:column;gap:8px;background:var(--paper);border:1px solid var(--hair);border-radius:11px;padding:13px 14px;font-size:13.5px;line-height:1.5}
+.tcard.dashed{border-style:dashed;border-color:var(--danger-d)}
 .tcard-h{display:flex;align-items:center;gap:8px}
 .tstep{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 6px;border-radius:6px;background:var(--c);color:var(--d);font-family:var(--mono);font-size:11.5px;font-weight:700}
 .tcard h3{margin:0;font-size:14.5px;font-weight:700;color:var(--ink)}
 .thl{background:var(--s);border:1px solid var(--hair);border-radius:8px;padding:6px 10px;font-size:13.5px;color:var(--ink);overflow-x:auto}
 .tcard p{margin:0;color:var(--ink2);font-size:13px;line-height:1.48}
-.lcard{position:absolute;display:flex;align-items:baseline;gap:12px;background:var(--paper);border:1px solid var(--hair);border-radius:10px;padding:12px 16px;font-size:13px;line-height:1.5;color:var(--ink2)}
+.lcard{position:absolute;display:flex;align-items:center;gap:12px;background:var(--paper);border:1px solid var(--hair);border-radius:10px;padding:10px 16px;font-size:13px;line-height:1.48;color:var(--ink2)}
 .lcard h3{margin:0;flex-shrink:0;font-size:13px;font-weight:700;color:var(--ink);padding:2px 8px;border-radius:6px;background:var(--note-gray)}
 .lcard p{margin:0}
 .note{background:var(--note-yellow);padding:14px 16px;border:1px solid var(--hair);border-radius:10px;font-size:14px;line-height:1.56}
@@ -398,7 +398,7 @@ function renderWidget(w,host){
   let sel=null;
   const paint=()=>{
    const p=sel!==null?w.options[sel]:null;
-   host.innerHTML='<div class="fig"><svg viewBox="0 0 460 280"><rect x="34" y="24" width="392" height="232" rx="14" fill="var(--paper)" stroke="var(--hair)"/><circle cx="230" cy="118" r="44" fill="'+(p===null?"var(--c)":p.correct?"var(--output-c)":"var(--danger-bg)")+'" stroke="'+(p===null?"var(--d)":p.correct?"var(--output-d)":"var(--danger-d)")+'" stroke-width="3"/><text x="230" y="130" text-anchor="middle" font-size="34" font-weight="700" fill="'+(p===null?"var(--d)":p.correct?"var(--output-d)":"var(--danger-d)")+'">'+(p===null?"?":p.correct?"✓":"✕")+'</text><text x="230" y="204" text-anchor="middle" font-size="14.5" fill="var(--ink)">'+(p===null?"오른쪽에서 답을 골라 보세요":p.correct?"정확해요!":"다른 보기를 눌러 비교해 보세요")+'</text></svg></div><div class="say"><h2>'+w.heading+'</h2><p>'+w.prompt+'</p><div class="chips">'+w.options.map((o,i)=>'<button type="button" data-q="'+i+'" aria-pressed="'+(sel===i)+'">'+o.label+'</button>').join("")+'</div><div class="res '+(p&&!p.correct?"bad":"")+'"><b>'+(p?(p.correct?"맞아요":"다시 생각해 보세요"):"답을 골라 보세요")+'</b>'+(p?p.explanation:"틀려도 이유를 알려 드려요.")+'</div></div>';
+   host.innerHTML='<div class="fig"><svg viewBox="0 0 460 280"><rect x="34" y="24" width="392" height="232" rx="14" fill="var(--paper)" stroke="var(--hair)"/><circle cx="230" cy="118" r="44" fill="'+(p===null?"var(--c)":p.correct?"var(--output-c)":"var(--danger-bg)")+'" stroke="'+(p===null?"var(--d)":p.correct?"var(--output-d)":"var(--danger-d)")+'" stroke-width="3"/><text x="230" y="130" text-anchor="middle" font-size="34" font-weight="700" fill="'+(p===null?"var(--d)":p.correct?"var(--output-d)":"var(--danger-d)")+'">'+(p===null?"?":p.correct?"✓":"✕")+'</text><text x="230" y="204" text-anchor="middle" font-size="14.5" fill="var(--ink)">'+(p===null?"우측 보기 선택":p.correct?"정답 확인 완료":"오답 — 해설 비교")+'</text></svg></div><div class="say"><h2>'+w.heading+'</h2><p>'+w.prompt+'</p><div class="chips">'+w.options.map((o,i)=>'<button type="button" data-q="'+i+'" aria-pressed="'+(sel===i)+'">'+o.label+'</button>').join("")+'</div><div class="res '+(p&&!p.correct?"bad":"")+'"><b>'+(p?(p.correct?"정답":"오답"):"보기 선택")+'</b>'+(p?p.explanation:"선택 시 근거 해설 표시.")+'</div></div>';
   };
   host.onclick=e=>{const b=e.target.closest("[data-q]");if(b){sel=+b.dataset.q;paint()}};
   paint();return;
@@ -419,17 +419,17 @@ function renderWidget(w,host){
    const X=u=>60+u*360,Y=v=>160-Math.max(-2.2,Math.min(2.2,v))*52;
    const cpts=[];for(let i=0;i<=20;i++){const u=i/20,yv=Math.sin(u*Math.PI/2)*x1+Math.cos(u*Math.PI/2)*x0;cpts.push(X(u).toFixed(1)+","+Y(yv).toFixed(1))}
    return{svg:'<svg viewBox="0 0 460 310"><rect x="40" y="28" width="396" height="244" rx="10" fill="var(--paper)" stroke="var(--hair)"/><line x1="60" y1="'+Y(0)+'" x2="420" y2="'+Y(0)+'" stroke="var(--hair)" stroke-dasharray="5 5"/><polyline points="'+cpts.join(" ")+'" fill="none" stroke="var(--ink2)" stroke-width="2" stroke-dasharray="6 5" opacity=".65"/><line x1="'+X(0)+'" y1="'+Y(x0)+'" x2="'+X(1)+'" y2="'+Y(x1+sm*x0)+'" stroke="var(--d)" stroke-width="4" stroke-linecap="round"/><line x1="'+X(t)+'" y1="66" x2="'+X(t)+'" y2="232" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="4 4"/><circle cx="'+X(0)+'" cy="'+Y(x0)+'" r="7" fill="var(--paper)" stroke="var(--d)" stroke-width="2.5"/><circle cx="'+X(1)+'" cy="'+Y(x1+sm*x0)+'" r="7" fill="var(--paper)" stroke="var(--output-d)" stroke-width="2.5"/><circle cx="'+X(t)+'" cy="'+Y(xt)+'" r="9" fill="var(--d)"/><text x="60" y="294" font-size="13" fill="var(--ink2)">t = 0 (x₀)</text><text x="366" y="294" font-size="13" fill="var(--ink2)">t = 1 (x₁)</text><text x="64" y="52" font-size="12.5" fill="var(--d)" font-weight="700">실선: OT 직선 경로</text><text x="215" y="52" font-size="12.5" fill="var(--ink2)">점선: 곡선 확산 경로 비교</text><text x="64" y="254" font-size="13.5" font-family="monospace" fill="var(--ink)">x_t = '+xt.toFixed(3)+' · u_t = '+(ut>=0?"+":"")+ut.toFixed(3)+'</text></svg>',
-    t:"t = "+t.toFixed(2)+"에서 위치 x_t = "+xt.toFixed(3),b:"목표 속도 u_t = "+ut.toFixed(3)+"로 t가 바뀌어도 속도가 일정해요.",bad:false};
+    t:"t = "+t.toFixed(2)+" 위치: x_t = "+xt.toFixed(3),b:"목표 속도 u_t = "+ut.toFixed(3)+" — 시각 t 변화와 무관한 일정 속도 유지.",bad:false};
   }
   if(w.preset==="pixel_bpd_shift"){
    const raw=vals.raw_bpd??-4,R=Math.max(.5,vals.half_range??1),sh=Math.log2(256/(2*R)),tot=raw+sh;
    return{svg:'<svg viewBox="0 0 460 280"><rect x="40" y="20" width="396" height="226" rx="10" fill="var(--paper)" stroke="var(--hair)"/><text x="238" y="130" text-anchor="middle" font-size="28" font-family="monospace" font-weight="700" fill="'+(tot<=0?"var(--danger-d)":"var(--output-d)")+'">'+raw.toFixed(2)+' + '+sh.toFixed(2)+' = '+tot.toFixed(2)+' BPD</text></svg>',
-    t:"보정 후 최종 BPD = "+tot.toFixed(2)+" bits/dim",b:"축소 배율 "+Math.round(256/(2*R))+"배의 야코비안 보정 +"+sh.toFixed(2)+"가 붙어요.",bad:tot<=0};
+    t:"보정 후 최종 BPD = "+tot.toFixed(2)+" bits/dim",b:"축소 배율 "+Math.round(256/(2*R))+"배에 따른 야코비안 보정 +"+sh.toFixed(2)+" 적용.",bad:tot<=0};
   }
   const nfe=Math.max(4,vals.nfe??20),curv=vals.curv??.2,err=(curv*1.8)/Math.pow(nfe/4,1.15),bad=err>.22;
   const pts=[];for(let i=0;i<=30;i++){const u=i/30;pts.push((60+u*350).toFixed(1)+","+(225-(u+curv*.45*Math.sin(Math.PI*u))*135).toFixed(1))}
   return{svg:'<svg viewBox="0 0 460 280"><rect x="40" y="20" width="396" height="226" rx="10" fill="var(--paper)" stroke="var(--hair)"/><polyline points="'+pts.join(" ")+'" fill="none" stroke="'+(bad?"var(--danger-d)":"var(--d)")+'" stroke-width="3.5"/><text x="64" y="232" font-size="13.5" font-family="monospace" fill="var(--ink)">NFE = '+nfe+' · 상대 오차 지수 ≈ '+err.toFixed(3)+'</text></svg>',
-   t:bad?"스텝이 부족해 궤적이 어긋나요":"직선에 가까워 적은 NFE로 안정적이에요",b:"곡률 "+curv.toFixed(1)+", NFE "+nfe+"회 기준 직관 비교입니다.",bad};
+   t:bad?"곡률 대비 스텝 부족으로 궤적 오차 증가":"낮은 곡률·충분한 스텝으로 안정 수렴",b:"곡률 "+curv.toFixed(1)+"·NFE "+nfe+"회 기준 직관 비교.",bad};
  };
  host.innerHTML='<div class="fig"></div><div class="say"><h2>'+w.heading+'</h2><p>'+w.lead+'</p>'+w.inputs.map(i=>'<label class="sl"><span class="sl-h"><span>'+esc(i.label)+'</span><output data-o="'+esc(i.id)+'"></output></span><input type="range" data-i="'+esc(i.id)+'" min="'+i.min+'" max="'+i.max+'" step="'+i.step+'" value="'+i.defaultValue+'"></label>').join("")+'<div class="res"></div>'+(w.footnote?'<p style="font-size:12.5px;color:var(--ink2);margin:0">'+w.footnote+'</p>':'')+'</div>';
  const sync=()=>{
@@ -465,10 +465,10 @@ function drawBoard(id){
 function drawDetail(id){
  const d=SPEC.details[id],st=ST[d.status]||ST.reported,pb=SPEC.boards[d.parentBoardId];
  const sibs=pb?pb.nodes.filter(n=>!n.targetBoardId&&SPEC.details[n.id]).map(n=>n.id):[],si=sibs.indexOf(id);
- let h='<article class="detail r-'+d.region+'"><div class="ttl"><h1>'+d.title+'</h1><div class="meta"><span class="st '+d.status+'">'+(d.statusLabel||st.l)+'</span>'+(d.subtitle?'<span class="sub">'+d.subtitle+'</span>':'')+'</div><p style="margin-top:8px">'+d.oneLiner+'</p>'+(d.prerequisites&&d.prerequisites.length?'<div class="needs"><span>먼저 알면 쉬운 원리</span>'+d.prerequisites.map(p=>'<button data-go="'+esc(p)+'">'+titleOf(p)+'</button>').join("")+'</div>':'')+'</div>';
+ let h='<article class="detail r-'+d.region+'"><div class="ttl"><h1>'+d.title+'</h1><div class="meta"><span class="st '+d.status+'">'+(d.statusLabel||st.l)+'</span>'+(d.subtitle?'<span class="sub">'+d.subtitle+'</span>':'')+'</div><p style="margin-top:8px">'+d.oneLiner+'</p>'+(d.prerequisites&&d.prerequisites.length?'<div class="needs"><span>선수 개념</span>'+d.prerequisites.map(p=>'<button data-go="'+esc(p)+'">'+titleOf(p)+'</button>').join("")+'</div>':'')+'</div>';
  if(d.io)h+='<div class="io"><div><small>들어오는 것</small><b>'+d.io.inputTitle+'</b><span>'+d.io.inputSub+'</span></div><svg viewBox="0 0 56 24" fill="none" stroke="var(--line)" stroke-width="2.8"><path d="M4 12h44m-9-8 9 8-9 8"/></svg><div><small>나가는 것</small><b>'+d.io.outputTitle+'</b><span>'+d.io.outputSub+'</span></div></div>';
  if(d.widgets&&d.widgets.length)h+='<section class="stage" id="fe-stage"></section>';
- h+='<div class="under"><div class="col">'+(d.rows.length?'<section class="card"><h3>값과 규칙</h3><table class="kv"><tbody>'+d.rows.map(r=>'<tr><td>'+r.label+'</td><td>'+r.value+'</td></tr>').join("")+'</tbody></table></section>':'')+(d.compareTable?'<section class="card"><h3>'+d.compareTable.title+'</h3><table class="kv"><thead><tr>'+d.compareTable.headers.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+d.compareTable.rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></section>':'')+(d.deeper&&d.deeper.length?'<section class="card"><h3>더 깊이 보기</h3>'+d.deeper.map(p=>'<p>'+p+'</p>').join("")+'</section>':'')+'</div><div class="col">'+(d.analogy?'<div class="note pink"><h3>비유하면</h3><p>'+d.analogy+'</p></div>':'')+(d.numericExample?'<div class="note blue"><h3>'+(d.numericExample.title||"숫자로 보면")+'</h3><p>'+d.numericExample.body+'</p></div>':'')+(d.warnings&&d.warnings.length?'<div class="note warn"><h3>조심할 점</h3>'+d.warnings.map(w=>'<p>'+w+'</p>').join("")+'</div>':'')+(d.usedIn&&d.usedIn.length?'<div class="note blue"><h3>이 원리를 쓰는 곳</h3><div class="needs">'+d.usedIn.map(u=>'<button data-go="'+esc(u)+'">'+titleOf(u)+'</button>').join("")+'</div></div>':'')+(d.refs.length?'<div class="note gray"><h3>논문 근거 위치</h3><ul class="refs">'+d.refs.map(r=>'<li><span>'+r.note+'</span><code>'+r.location+(r.page?' (p.'+r.page+')':'')+'</code></li>').join("")+'</ul></div>':'')+'</div></div>';
+ h+='<div class="under"><div class="col">'+(d.rows.length?'<section class="card"><h3>값과 규칙</h3><table class="kv"><tbody>'+d.rows.map(r=>'<tr><td>'+r.label+'</td><td>'+r.value+'</td></tr>').join("")+'</tbody></table></section>':'')+(d.compareTable?'<section class="card"><h3>'+d.compareTable.title+'</h3><table class="kv"><thead><tr>'+d.compareTable.headers.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+d.compareTable.rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></section>':'')+(d.deeper&&d.deeper.length?'<section class="card"><h3>더 깊이 보기</h3>'+d.deeper.map(p=>'<p>'+p+'</p>').join("")+'</section>':'')+'</div><div class="col">'+(d.analogy?'<div class="note pink"><h3>비유하면</h3><p>'+d.analogy+'</p></div>':'')+(d.numericExample?'<div class="note blue"><h3>'+(d.numericExample.title||"숫자로 보면")+'</h3><p>'+d.numericExample.body+'</p></div>':'')+(d.warnings&&d.warnings.length?'<div class="note warn"><h3>조심할 점</h3>'+d.warnings.map(w=>'<p>'+w+'</p>').join("")+'</div>':'')+(d.usedIn&&d.usedIn.length?'<div class="note blue"><h3>사용 위치</h3><div class="needs">'+d.usedIn.map(u=>'<button data-go="'+esc(u)+'">'+titleOf(u)+'</button>').join("")+'</div></div>':'')+(d.refs.length?'<div class="note gray"><h3>논문 근거 위치</h3><ul class="refs">'+d.refs.map(r=>'<li><span>'+r.note+'</span><code>'+r.location+(r.page?' (p.'+r.page+')':'')+'</code></li>').join("")+'</ul></div>':'')+'</div></div>';
  if(si>0||si>=0&&si<sibs.length-1)h+='<div class="nav">'+(si>0?'<button data-go="'+esc(sibs[si-1])+'"><small>이전 블록</small>'+titleOf(sibs[si-1])+'</button>':'<span></span>')+(si>=0&&si<sibs.length-1?'<button data-go="'+esc(sibs[si+1])+'"><small>다음 블록</small>'+titleOf(sibs[si+1])+'</button>':'<span></span>')+'</div>';
  h+='</article>';world.innerHTML=h;
  if(d.widgets&&d.widgets.length)renderWidget(d.widgets[0],$("#fe-stage"));
@@ -565,7 +565,7 @@ export function exportFlowExplorerHtml(spec: FlowExplorerSpec): string {
   <i class="sep"></i><button id="fit">화면 맞춤</button><button id="dots">흐름 멈추기</button><button id="theme">테마 전환</button><button id="tocb" aria-expanded="false">목차</button>
 </div>
 <aside id="toc" hidden aria-label="목차"></aside>
-<noscript>이 지도는 JavaScript가 필요합니다. 브라우저에서 JavaScript를 켜 주세요.</noscript>
+<noscript>JavaScript 활성화 필요.</noscript>
 <script type="application/json" id="fe-spec">${payload}</script>
 <script>${STANDALONE_JS}</script>
 </body>

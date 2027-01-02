@@ -57,8 +57,8 @@ function SliderFormulaView({ widget }: { widget: FlowSliderFormulaWidget }) {
             </text>
           </svg>
         ),
-        verdictTitle: `t = ${t.toFixed(2)}에서 위치 x_t = ${xt.toFixed(3)}`,
-        verdictBody: `목표 속도 u_t = ${ut.toFixed(3)}로 t가 바뀌어도 속도가 일정해요. 그래서 신경망 학습 분산이 낮아집니다.`,
+        verdictTitle: `t = ${t.toFixed(2)} 위치: x_t = ${xt.toFixed(3)}`,
+        verdictBody: `목표 속도 u_t = ${ut.toFixed(3)} — 시각 t 변화와 무관한 일정 속도 유지.`,
         bad: false,
       };
     }
@@ -107,10 +107,10 @@ function SliderFormulaView({ widget }: { widget: FlowSliderFormulaWidget }) {
             </text>
           </svg>
         ),
-        verdictTitle: bad ? '곡률 대비 스텝이 부족해 궤적이 어긋나요' : '직선에 가까워 적은 NFE로도 안정적이에요',
+        verdictTitle: bad ? '곡률 대비 스텝 부족으로 궤적 오차 증가' : '낮은 곡률·충분한 스텝으로 안정 수렴',
         verdictBody: bad
-          ? `곡률 ${curv.toFixed(1)}에서는 NFE ${nfe}회로 꺾임을 따라가기 어려워요. 곡률을 낮추거나(OT) NFE를 늘려 보세요.`
-          : `곡률 ${curv.toFixed(1)}, NFE ${nfe}회에서 참 궤적을 가깝게 따라갑니다.`,
+          ? `곡률 ${curv.toFixed(1)}·NFE ${nfe}회 조건에서 꺾임 추종 한계. 곡률 저감(OT) 또는 NFE 상향 필요.`
+          : `곡률 ${curv.toFixed(1)}·NFE ${nfe}회 조건에서 참 궤적 근접 추종.`,
         bad,
       };
     }
@@ -140,7 +140,7 @@ function SliderFormulaView({ widget }: { widget: FlowSliderFormulaWidget }) {
         </svg>
       ),
       verdictTitle: `보정 후 최종 BPD = ${trueBpd.toFixed(2)} bits/dim`,
-      verdictBody: `구간 [0, 255] → [-${halfRange}, +${halfRange}] 축소 배율이 ${scaleFactor.toFixed(0)}배라서 야코비안 보정 +${shift.toFixed(2)}가 붙어요.`,
+      verdictBody: `구간 [0, 255] → [-${halfRange}, +${halfRange}] 축소 배율 ${scaleFactor.toFixed(0)}배에 따른 야코비안 보정 +${shift.toFixed(2)} 적용.`,
       bad,
     };
   }, [values, widget.preset]);
@@ -336,10 +336,10 @@ function QuizView({ widget }: { widget: FlowQuizWidget }) {
           </text>
           <text x="230" y="218" textAnchor="middle" fontSize="15" fontWeight="650" fill="var(--fe-ink)">
             {picked === null
-              ? '오른쪽에서 답을 골라 보세요'
+              ? '우측 보기 선택'
               : picked.correct
-                ? '핵심 원리를 정확히 짚었어요'
-                : '다른 보기를 눌러 이유를 비교해 보세요'}
+                ? '정답 확인 완료'
+                : '오답 — 해설 비교'}
           </text>
         </svg>
       </div>
@@ -362,12 +362,12 @@ function QuizView({ widget }: { widget: FlowQuizWidget }) {
           className={`fe-res-box ${picked && !picked.correct ? 'fe-res-bad' : ''}`}
           aria-live="polite"
         >
-          <b>{picked ? (picked.correct ? '맞아요' : '다시 생각해 보세요') : '답을 골라 보세요'}</b>
+          <b>{picked ? (picked.correct ? '정답' : '오답') : '보기 선택'}</b>
           <span>
             {picked ? (
               <FlowText text={picked.explanation} />
             ) : (
-              '틀려도 왜 그런지 바로 설명해 드려요.'
+              '선택 시 근거 해설 표시.'
             )}
           </span>
         </div>

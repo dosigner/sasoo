@@ -294,7 +294,7 @@ export function computeBoardLayout(board: FlowBoard): BoardLayout {
       let rowY = bottomY;
       for (let i = 0; i < board.notes.length; i += cols) {
         const slice = board.notes.slice(i, i + cols);
-        const rowH = Math.max(76, ...slice.map((n) => estimateNoteHeight(n, noteW) - 10));
+        const rowH = Math.max(52, ...slice.map((n) => Math.min(72, estimateNoteHeight(n, noteW) - 24)));
         slice.forEach((note, colIdx) => {
           notes.push({
             note,

@@ -1019,7 +1019,7 @@ export function FlowExplorer({
                 </p>
                 {activeDetail.prerequisites && activeDetail.prerequisites.length > 0 && (
                   <div className="fe-needs">
-                    <span>먼저 알면 쉬운 원리</span>
+                    <span>선수 개념</span>
                     {activeDetail.prerequisites.map((pid) => (
                       <button key={pid} type="button" onClick={() => navigateTo(pid)}>
                         <FlowText text={getScreenTitle(spec, pid)} />
@@ -1127,7 +1127,7 @@ export function FlowExplorer({
                       <p><FlowText text={activeDetail.numericExample.body} /></p>
                       {activeDetail.numericExample.isExample && (
                         <p style={{ marginTop: 6, fontSize: 12.5, color: 'var(--fe-ink2)' }}>
-                          ※ 이해를 돕기 위한 설명용 예시 수치예요.
+                          ※ 개념 설명용 예시 수치.
                         </p>
                       )}
                     </div>
@@ -1144,7 +1144,7 @@ export function FlowExplorer({
 
                   {activeDetail.usedIn && activeDetail.usedIn.length > 0 && (
                     <div className="fe-note fe-tone-blue">
-                      <h3>이 원리를 쓰는 곳</h3>
+                      <h3>사용 위치</h3>
                       <div className="fe-needs" style={{ marginTop: 6 }}>
                         {activeDetail.usedIn.map((uid) => (
                           <button key={uid} type="button" onClick={() => navigateTo(uid)}>

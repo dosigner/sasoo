@@ -47,7 +47,7 @@ it('renders root overview, drills into subflow and detail board, interacts with 
   const { container, onJumpToPage } = mount();
 
   // Root overview cards & flowing wire toggle
-  expect(container.textContent).toContain('Flow Matching은 어떻게 노이즈를 이미지로 바꿀까?');
+  expect(container.textContent).toContain('Flow Matching: 노이즈에서 이미지 생성 흐름');
   const dataPathBtn = container.querySelector<HTMLButtonElement>('[data-fe-go="data_path"]');
   expect(dataPathBtn).not.toBeNull();
 
@@ -71,7 +71,7 @@ it('renders root overview, drills into subflow and detail board, interacts with 
   expect(container.textContent).toContain('들어오는 것');
   expect(container.textContent).toContain('값과 규칙');
   expect(container.textContent).toContain('비유하면');
-  expect(container.textContent).toContain('t = 0.50에서 위치 x_t');
+  expect(container.textContent).toContain('t = 0.50 위치: x_t');
 
   // Update slider value and verify live recalculation
   const rangeInput = container.querySelector<HTMLInputElement>('input[type="range"]');
@@ -85,7 +85,7 @@ it('renders root overview, drills into subflow and detail board, interacts with 
     rangeInput!.dispatchEvent(new Event('input', { bubbles: true }));
     rangeInput!.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  expect(container.textContent).toContain('t = 0.80에서 위치 x_t');
+  expect(container.textContent).toContain('t = 0.80 위치: x_t');
 
   // Click PDF page link p.5
   const pageBtn = [...container.querySelectorAll<HTMLButtonElement>('.fe-page-btn')].find(
@@ -113,15 +113,15 @@ it('supports TOC navigation, foundation quiz feedback, and breadcrumb return to 
   expect(fPathItem).toBeDefined();
   act(() => fPathItem!.click());
 
-  expect(container.textContent).toContain('CFM 손실이 최솟값 0에 도달할 수 있을까?');
+  expect(container.textContent).toContain('CFM 손실 최솟값의 0 도달 여부');
 
   // Pick the correct quiz option
   const correctOpt = [...container.querySelectorAll<HTMLButtonElement>('.fe-chips button')].find(
-    (b) => b.textContent?.includes('0보다 큰 상수지만'),
+    (b) => b.textContent?.includes('0보다 큰 상수 유지'),
   );
   expect(correctOpt).toBeDefined();
   act(() => correctOpt!.click());
-  expect(container.textContent).toContain('맞아요');
+  expect(container.textContent).toContain('정답');
 
   // Click breadcrumb "전체 지도" to return to root
   const rootCrumb = [...container.querySelectorAll<HTMLButtonElement>('.fe-crumb button')].find(
@@ -129,5 +129,5 @@ it('supports TOC navigation, foundation quiz feedback, and breadcrumb return to 
   );
   expect(rootCrumb).toBeDefined();
   act(() => rootCrumb!.click());
-  expect(container.textContent).toContain('Flow Matching은 어떻게 노이즈를 이미지로 바꿀까?');
+  expect(container.textContent).toContain('Flow Matching: 노이즈에서 이미지 생성 흐름');
 });
