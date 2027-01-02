@@ -8,7 +8,10 @@ use crate::{
         visual::VisualSnapshot,
     },
     error::{Result, SasooError},
-    storage::db::{Db, DbAccess, db_sql_error},
+    storage::{
+        db::{Db, DbAccess, db_sql_error},
+        reading_sessions::{ReadingSession, SessionId, publish_if_fenced, publish_if_fenced_conn},
+    },
     types::{CommitScope, Hash256, Json, StageVerdict, VersionId},
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
@@ -805,6 +808,69 @@ impl AnalysisPublisher {
     pub fn read_version(&self, version: VersionId) -> Result<Vec<u8>> {
         read_version(&self.db, &self.root, version)
     }
+
+    /// Publish a core reference to a reading session fenced by this worker's owner and instance ID.
+    pub fn publish_reading_session_core(
+        &self,
+        session_id: SessionId,
+        owner: &str,
+        expected_revision: u64,
+        core_ref: &str,
+    ) -> Result<ReadingSession> {
+        let runtime_owner = self.owner_id.clone();
+        let worker_id = self.worker_instance_id.to_string();
+        let owner = owner.to_owned();
+        let core_ref = core_ref.to_owned();
+        self.db.blocking_call(move |conn| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(db_sql_error)?;
+            let active_owner: bool = tx
+                .query_row(
+                    "SELECT owner_id = ?1 AND quiescing = 0 FROM runtime_server_state WHERE singleton = 1",
+                    [runtime_owner],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_sql_error)?
+                .unwrap_or(false);
+            if !active_owner {
+                return Err(SasooError::FenceLost(
+                    "Runtime owner changed or server is quiescing".into(),
+                ));
+            }
+            let updated = publish_if_fenced_conn(
+                &tx,
+                session_id,
+                &owner,
+                expected_revision,
+                &worker_id,
+                &core_ref,
+            )?;
+            tx.commit().map_err(db_sql_error)?;
+            Ok(updated)
+        })
+    }
+}
+
+/// Fenced publication helper for reading session core results without modifying prior published
+/// results on rejection.
+pub fn publish_session_core_fenced(
+    db: &Db,
+    session_id: SessionId,
+    owner: &str,
+    expected_revision: u64,
+    worker_id: &str,
+    core_ref: &str,
+) -> Result<ReadingSession> {
+    publish_if_fenced(
+        db,
+        session_id,
+        owner,
+        expected_revision,
+        worker_id,
+        core_ref,
+    )
 }
 
 pub struct AnalysisReader {

@@ -6,6 +6,7 @@ mod identity;
 pub mod interactive;
 pub mod ledger;
 pub mod publish;
+pub mod reading;
 pub mod recovery;
 pub mod replay_input;
 pub(crate) mod rerun;

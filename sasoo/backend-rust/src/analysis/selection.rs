@@ -54,3 +54,12 @@ pub fn screening_domain(screening_text: &str, paper_domain: Option<&str>) -> Str
         .or_else(|| paper_domain.filter(|d| !d.is_empty()).map(str::to_owned))
         .unwrap_or_else(|| "general".into())
 }
+
+/// Maps `PaperProfile` domain selections to registry-backed verification check IDs.
+/// Unsupported entries fall back to `general` plus common methodology checks.
+pub fn registry_checks_for_domains(
+    primary: &str,
+    secondary: &[String],
+) -> crate::analysis::domain_registry::RegistryCheckSelection {
+    crate::analysis::domain_registry::resolve_registry_checks(primary, secondary)
+}

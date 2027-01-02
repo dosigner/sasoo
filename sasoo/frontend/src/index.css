@@ -2754,19 +2754,16 @@
     }
   }
 
-  /* Modal enter — centering baked into the keyframe so it survives the
-   animation. A bare `translateY` keyframe (e.g. slideUp) would replace the
-   `-translate-x/y-1/2` centering transform and shove the box off-center for
-   the whole run; interpolating between two centered transforms keeps it
-   centered at every frame and after completion (fill-mode both). */
+  /* Modal enter: Tailwind centers the box with the `translate` property, which
+   applies on top of `transform`. The keyframe must only carry the offset. */
   @keyframes modalSlideUp {
     from {
       opacity: 0;
-      transform: translate(-50%, calc(-50% + 0.5rem));
+      transform: translateY(0.5rem);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, -50%);
+      transform: none;
     }
   }
 
@@ -2774,11 +2771,9 @@
   @keyframes modalSlideUpReduced {
     from {
       opacity: 0;
-      transform: translate(-50%, -50%);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, -50%);
     }
   }
 

@@ -40,6 +40,7 @@ const RESPONSE_LIMIT: usize = 16 * 1024 * 1024;
 /// (Files, Decisions, and beta Interactions image fields) are allowlisted.
 pub fn is_allowed_provider_url(url: &str) -> bool {
     url == super::openai::RESPONSES_URL
+        || url == super::anthropic::MESSAGES_URL
         || url == super::openai::IMAGES_URL
         || url == super::gemini::INTERACTIONS_URL
         || url == super::gemini::INTERACTIONS_BETA_URL

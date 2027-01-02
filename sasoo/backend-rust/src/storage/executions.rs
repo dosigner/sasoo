@@ -1,7 +1,10 @@
-use super::db::{Db, db_sql_error};
+use super::{
+    credentials::provider_name,
+    db::{Db, db_sql_error},
+};
 use crate::{
     error::{Result, SasooError},
-    types::{ExecutionId, Hash256, PaperEpoch, PaperId, ProviderId, SecretRef},
+    types::{ExecutionId, Hash256, PaperEpoch, PaperId, SecretRef},
 };
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -50,7 +53,7 @@ pub(crate) async fn enqueue_execution(
         let active:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM analysis_runs WHERE paper_id=?1 AND status IN ('queued','running')) OR EXISTS(SELECT 1 FROM runtime_executions WHERE paper_id=?1 AND state IN ('queued','claimed','running','cancelling','recovery_pending','needs_reconciliation','paused_for_quit'))",[input.paper_id.0],|row|row.get(0)).map_err(db_sql_error)?;
         if active {return Err(SasooError::Conflict("Analysis is already queued, active or awaiting reconciliation".into()));}
         for reference in &input.secret_refs {
-            let provider=match reference.provider {ProviderId::OpenAi=>"openai",ProviderId::Gemini=>"gemini"};
+            let provider=provider_name(reference.provider);
             let epoch:Option<i64>=tx.query_row("SELECT epoch FROM runtime_credential_epochs WHERE provider=?1",[provider],|row|row.get(0)).optional().map_err(db_sql_error)?;
             if epoch!=Some(reference.epoch.0) {return Err(SasooError::CredentialUnavailable("Credential reference changed or is unavailable".into()));}
             let key=format!("{provider}_api_key");

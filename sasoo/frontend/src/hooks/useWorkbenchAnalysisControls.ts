@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cancelAnalysis, getSettings, type AnalysisStatus, type Paper } from '@/lib/api';
 import { analysisNeedsReconciliation } from '@/lib/analysisRuntime';
+import { shouldAskBeforeAnalysis } from '@/lib/quickCheckOffer';
 
 type AnalysisTerminalState = 'cancelled' | null;
 
@@ -20,6 +21,8 @@ export function useWorkbenchAnalysisControls({
   startAnalysis,
 }: UseWorkbenchAnalysisControlsArgs) {
   const autoStartedRef = useRef(false);
+  const paperIdRef = useRef(paperId);
+  paperIdRef.current = paperId;
   const [showAnalysisConfirm, setShowAnalysisConfirm] = useState(false);
   const [terminalState, setTerminalState] = useState<AnalysisTerminalState>(null);
   const [cancelPendingExecution, setCancelPendingExecution] = useState<string | null>(null);
@@ -75,29 +78,44 @@ export function useWorkbenchAnalysisControls({
       paper?.status === 'cancelled');
 
   useEffect(() => {
+    // Rust reports a pending status even before the first run. Its upload panel already applied
+    // the auto-analysis setting, so this screen only asks and never starts a run by itself.
+    const uploadDecided = Boolean(paper?.backend_mode);
+    const notStarted = !status
+      || (uploadDecided && status.overall_status === 'pending' && !status.execution_id);
     if (
       paper &&
       !paper.read_only &&
-      // The native upload flow already applied the user's auto-analysis setting.
-      paper.backend_mode !== 'rust-development' &&
       paper.status === 'pending' &&
       !isRunning &&
-      !status &&
+      notStarted &&
       !autoStartedRef.current
     ) {
       autoStartedRef.current = true;
-      getSettings()
-        .then((settings) => {
-          if (settings.auto_analyze) {
+      const openedId = String(paper.id);
+      const decide = async () => {
+        let autoStart = false;
+        let ask = false;
+        try {
+          autoStart = Boolean((await getSettings()).auto_analyze);
+          ask = autoStart && paper.backend_mode !== 'rust-synthetic'
+            && await shouldAskBeforeAnalysis(openedId);
+        } catch {
+          // Without settings, let the user decide.
+        }
+        if (paperIdRef.current !== openedId) return;
+        if (ask) {
+          openAnalysisConfirm();
+        } else if (!uploadDecided) {
+          if (autoStart) {
             setTerminalState(null);
             void startAnalysis();
           } else {
             openAnalysisConfirm();
           }
-        })
-        .catch(() => {
-          openAnalysisConfirm();
-        });
+        }
+      };
+      void decide();
     }
   }, [paper, isRunning, openAnalysisConfirm, startAnalysis, status]);
 

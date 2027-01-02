@@ -58,15 +58,15 @@ pub(crate) fn verify_core_inputs_with_authors(
     let invalid = || SasooError::Incomplete("Stage input identity differs".into());
     let frozen = config.snapshot();
     let independent = frozen.provider_roles.get("visual") != frozen.provider_roles.get("deep_dive");
-    let expected_provider =
-        if visual_sha256.is_none() && visual.contract["validation_pdf_input"] == true {
-            ProviderId::Gemini
-        } else {
-            ProviderId::OpenAi
-        };
+    let gemini_file = visual_sha256.is_none() && visual.contract["validation_pdf_input"] == true;
+    let provider_matches = match frozen.provider_roles.get("visual") {
+        Some(ProviderId::Gemini) => gemini_file,
+        Some(ProviderId::OpenAi | ProviderId::Anthropic) => !gemini_file,
+        None => false,
+    };
     if full_text.trim().is_empty()
         || (visual_sha256.is_some() != (frozen.limits.get("synthetic_pdf_input") == Some(&1)))
-        || frozen.provider_roles.get("visual") != Some(&expected_provider)
+        || !provider_matches
         || super::pipeline_driver::validate_chain_providers(
             &frozen.provider_roles,
             super::pipeline_driver::mixed_allowed(frozen),
