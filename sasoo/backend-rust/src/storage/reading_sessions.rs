@@ -438,7 +438,7 @@ fn load_session_conn(conn: &Connection, id: SessionId) -> Result<ReadingSession>
     .ok_or_else(|| SasooError::NotFound(format!("Reading session {id} not found")))
 }
 
-fn load_session_for_owner_conn(
+pub(crate) fn load_session_for_owner_conn(
     conn: &Connection,
     id: SessionId,
     owner: &str,
@@ -452,7 +452,7 @@ fn load_session_for_owner_conn(
     Ok(session)
 }
 
-fn apply_transition_conn(
+pub(crate) fn apply_transition_conn(
     conn: &Connection,
     id: SessionId,
     expected_owner: Option<&str>,
@@ -518,11 +518,12 @@ fn apply_transition_conn(
             next.state = SessionState::Screened;
             next.last_error = None;
         }
-        (SessionState::Screened, Event::QuizPrepared) => {
+        // No live screen stage yet: Quick Check and profile reuse may start from the local skim.
+        (SessionState::Skimmed | SessionState::Screened, Event::QuizPrepared) => {
             next.state = SessionState::QuizReady;
             next.last_error = None;
         }
-        (SessionState::Screened, Event::SkipQuiz | Event::ReaderReady)
+        (SessionState::Skimmed | SessionState::Screened, Event::SkipQuiz | Event::ReaderReady)
         | (SessionState::QuizReady, Event::ReaderReady | Event::SkipQuiz)
         | (
             SessionState::Published | SessionState::Cancelled | SessionState::Failed,

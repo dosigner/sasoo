@@ -20,6 +20,7 @@ mod paper_files;
 pub mod papers;
 #[cfg(feature = "pdf-xberg-native")]
 pub mod pdf_candidate;
+mod reading_flow;
 pub mod reading_sessions;
 #[cfg(feature = "pdf-xberg-native")]
 mod report;
@@ -166,6 +167,31 @@ pub fn declared_routes() -> &'static BTreeMap<String, Vec<String>> {
                 "/api/reading-sessions/{session_id}/cancel",
                 vec!["POST".into()],
             ),
+            (
+                "/api/reading-sessions/{session_id}/quiz",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/submit",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/reuse",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/deep",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/explain",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-record",
+                vec!["GET".into(), "PUT".into(), "DELETE".into()],
+            ),
+            ("/api/reading-record/concept", vec!["PUT".into()]),
         ] {
             routes.insert(path.into(), methods);
         }

@@ -336,3 +336,42 @@ fn incomplete_usage_in_spool_cannot_release_a_reservation() {
     assert_eq!(state(&db).0, "reserved");
     assert_eq!(state(&db).2, "");
 }
+
+#[tokio::test]
+async fn reading_purposes_settle_on_the_ledger_with_their_stage_effort() {
+    for (purpose, effort) in [("quiz", "medium"), ("grade", "low"), ("explain", "medium")] {
+        let (_dir, db, ledger) = setup();
+        let mut p = policy(ProviderId::OpenAi);
+        p.purpose = purpose.into();
+        let wire = request(&p);
+        let body: Json = serde_json::from_slice(&wire.body).unwrap();
+        assert_eq!(body["reasoning"]["effort"], effort);
+        let (tx, rx) = mpsc::channel(1);
+        tx.try_send(Ok(b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"usage\":{\"input_tokens\":8,\"output_tokens\":3}}}\n\n".to_vec())).unwrap();
+        drop(tx);
+        let (tokens, _consumer) = mpsc::channel(8);
+        let result = dispatch(
+            &db,
+            p,
+            wire,
+            ledger,
+            Arc::new(Stream(Mutex::new(Some(rx)))),
+            CancellationToken::new(),
+            Some(tokens),
+        )
+        .await
+        .unwrap();
+        assert!(result["cost_usd"].is_number());
+        let settled: i64 = db
+            .blocking_call(|c| {
+                c.query_row(
+                    "SELECT count(*) FROM runtime_permits WHERE state='settled_known'",
+                    [],
+                    |r| r.get(0),
+                )
+                .map_err(db_sql_error)
+            })
+            .unwrap();
+        assert_eq!(settled, 1);
+    }
+}

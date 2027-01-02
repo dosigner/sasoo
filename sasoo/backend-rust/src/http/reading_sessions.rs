@@ -88,7 +88,7 @@ struct EffectiveClassificationView {
 }
 
 #[derive(Serialize)]
-struct ReadingSessionView {
+pub(super) struct ReadingSessionView {
     session: ReadingSession,
     active_model: ActiveModelView,
     source_index: SourceIndex,
@@ -97,6 +97,8 @@ struct ReadingSessionView {
     paper_profile: Option<PaperProfile>,
     effective_classification: Option<EffectiveClassificationView>,
     screen_boundary: Option<crate::analysis::screening::ScreenOnlyBoundary>,
+    #[serde(flatten)]
+    pub(super) flow: super::reading_flow::FlowView,
 }
 
 #[derive(Serialize)]
@@ -154,11 +156,11 @@ struct CancelSessionBody {
     expected_revision: u64,
 }
 
-struct LoadedPaperSource {
+pub(super) struct LoadedPaperSource {
     title: String,
     openalex_field: Option<String>,
     document_revision: String,
-    source_index: SourceIndex,
+    pub(super) source_index: SourceIndex,
 }
 
 struct LoadedProfileContext {
@@ -168,7 +170,7 @@ struct LoadedProfileContext {
     has_api_key: bool,
 }
 
-fn error_response(error: SasooError) -> Response {
+pub(super) fn error_response(error: SasooError) -> Response {
     let (status, message) = match error {
         SasooError::NotFound(m) => (StatusCode::NOT_FOUND, m),
         SasooError::Conflict(m) | SasooError::FenceLost(m) => (StatusCode::CONFLICT, m),
@@ -187,7 +189,7 @@ fn error_response(error: SasooError) -> Response {
     (status, Json(json!({ "detail": message }))).into_response()
 }
 
-fn owner_from_request(req: &Request) -> String {
+pub(super) fn owner_from_request(req: &Request) -> String {
     req.headers()
         .get("x-sasoo-owner")
         .and_then(|v| v.to_str().ok())
@@ -275,7 +277,10 @@ fn split_legacy_pages(full_text: &str) -> Vec<String> {
     vec![trimmed.to_owned()]
 }
 
-fn load_paper_source(reader: &LibraryReader, paper_id: PaperId) -> Result<LoadedPaperSource> {
+pub(super) fn load_paper_source(
+    reader: &LibraryReader,
+    paper_id: PaperId,
+) -> Result<LoadedPaperSource> {
     let (title, folder_name, openalex_field, db_figure_captions, db_table_captions) =
         reader.db.blocking_call(move |conn| {
             let mut cols_stmt = conn
@@ -481,6 +486,16 @@ fn build_effective_classification(profile: &PaperProfile) -> EffectiveClassifica
     }
 }
 
+/// Rebuild the view after a flow step committed.
+pub(super) fn session_view(reader: &LibraryReader, session: ReadingSession) -> Result<Value> {
+    let paper = load_paper_source(reader, PaperId(session.paper_id))?;
+    let profile_ctx = load_profile_context(reader)?;
+    let mut view = build_session_view(session, &paper, &profile_ctx)?;
+    view.flow = super::reading_flow::flow_view(reader, &view.session)?;
+    serde_json::to_value(view)
+        .map_err(|_| SasooError::Internal("Failed to serialize reading session view".into()))
+}
+
 fn build_session_view(
     session: ReadingSession,
     paper: &LoadedPaperSource,
@@ -524,6 +539,7 @@ fn build_session_view(
         paper_profile,
         effective_classification,
         screen_boundary,
+        flow: Default::default(),
     })
 }
 
@@ -694,7 +710,7 @@ fn bootstrap_screen_output_from_legacy(
     })
 }
 
-fn ensure_writable(reader: &LibraryReader) -> Result<()> {
+pub(super) fn ensure_writable(reader: &LibraryReader) -> Result<()> {
     if reader.db.access() == DbAccess::ReadOnly {
         return Err(SasooError::Forbidden(
             "Reading session mutations require a writable library".into(),
@@ -724,7 +740,7 @@ fn parse_paper_id(raw: &str) -> Result<PaperId> {
     Ok(PaperId(id))
 }
 
-async fn read_json_body<T: for<'de> Deserialize<'de>>(req: &mut Request) -> Result<T> {
+pub(super) async fn read_json_body<T: for<'de> Deserialize<'de>>(req: &mut Request) -> Result<T> {
     let bytes = to_bytes(std::mem::take(req.body_mut()), MAX_BODY_BYTES)
         .await
         .map_err(|_| SasooError::InvalidInput("Request body could not be read".into()))?;
@@ -749,7 +765,11 @@ fn handle_get_skim(reader: &LibraryReader, paper_id: PaperId, owner: &str) -> Re
         list_sessions_for_paper(&reader.db, paper_id.0, owner)?
             .into_iter()
             .find(|s| s.document_revision == paper.document_revision)
-            .map(|session| build_session_view(session, &paper, &profile_ctx))
+            .map(|session| {
+                let mut view = build_session_view(session, &paper, &profile_ctx)?;
+                view.flow = super::reading_flow::flow_view(reader, &view.session)?;
+                Ok::<_, SasooError>(view)
+            })
             .transpose()?
     } else {
         None
@@ -895,11 +915,8 @@ fn handle_get_session(reader: &LibraryReader, session_id: SessionId, owner: &str
         )));
     }
     let session = get_session(&reader.db, session_id, owner)?;
-    let paper = load_paper_source(reader, PaperId(session.paper_id))?;
-    let profile_ctx = load_profile_context(reader)?;
-    let view = build_session_view(session, &paper, &profile_ctx)?;
-    serde_json::to_value(view)
-        .map_err(|_| SasooError::Internal("Failed to serialize reading session view".into()))
+    let session = super::reading_flow::sync_core(reader, session)?;
+    session_view(reader, session)
 }
 
 fn handle_screen_session(
@@ -1033,6 +1050,9 @@ pub(crate) async fn dispatch(
     path: &str,
     req: &mut Request,
 ) -> Option<Response> {
+    if let Some(response) = super::reading_flow::dispatch(reader, path, req).await {
+        return Some(response);
+    }
     // 1. /api/papers/{paper_id}/skim
     if let Some(rest) = path.strip_prefix("/api/papers/") {
         if let Some(id_raw) = rest.strip_suffix("/skim")
