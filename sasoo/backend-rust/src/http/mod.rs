@@ -20,6 +20,8 @@ mod paper_files;
 pub mod papers;
 #[cfg(feature = "pdf-xberg-native")]
 pub mod pdf_candidate;
+mod reading_flow;
+pub mod reading_sessions;
 #[cfg(feature = "pdf-xberg-native")]
 mod report;
 #[cfg(feature = "pdf-xberg-native")]
@@ -146,6 +148,53 @@ pub fn declared_routes() -> &'static BTreeMap<String, Vec<String>> {
             "/static/library/{*requested_path}".into(),
             vec!["GET".into()],
         );
+        for (path, methods) in [
+            ("/api/papers/{paper_id}/skim", vec!["GET".into()]),
+            (
+                "/api/papers/{paper_id}/reading-sessions",
+                vec!["GET".into(), "POST".into()],
+            ),
+            ("/api/reading-sessions/{session_id}", vec!["GET".into()]),
+            (
+                "/api/reading-sessions/{session_id}/screen",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/override",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/cancel",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/quiz",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/submit",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/reuse",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/deep",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-sessions/{session_id}/explain",
+                vec!["POST".into()],
+            ),
+            (
+                "/api/reading-record",
+                vec!["GET".into(), "PUT".into(), "DELETE".into()],
+            ),
+            ("/api/reading-record/concept", vec!["PUT".into()]),
+        ] {
+            routes.insert(path.into(), methods);
+        }
         #[cfg(feature = "pdf-xberg-native")]
         for (path, methods) in [
             (
@@ -395,6 +444,11 @@ async fn dispatch(State(state): State<ApiState>, mut req: Request) -> Response {
         if let Some(response) = experiment_plan::dispatch(service, &path, &mut req).await {
             return response;
         }
+    }
+    if let Some(reader) = &state.library
+        && let Some(response) = reading_sessions::dispatch(reader, &path, &mut req).await
+    {
+        return response;
     }
     if let Some(service) = req.extensions().get::<Arc<chat::ChatService>>().cloned()
         && let Some(response) = chat::dispatch(service, &path, &mut req).await

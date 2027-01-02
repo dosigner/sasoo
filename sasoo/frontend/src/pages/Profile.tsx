@@ -13,6 +13,7 @@ import { formatTopics, parseTopics } from '@/lib/researchMap';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
 import { ContentState, Select } from '@/components/ui';
+import ReadingRecordSection from '@/components/ReadingRecordSection';
 import '@/styles/forms-controls.css';
 
 // ---------------------------------------------------------------------------
@@ -55,7 +56,7 @@ export default function Profile() {
 
   const [baseline, setBaseline] = useState<{
     settings_revision?: number;
-    credential_epochs?: { openai: number; gemini: number };
+    credential_epochs?: { openai: number; gemini: number; anthropic?: number };
     research_context: string;
     default_explanation_level: string;
     research_areas: string[];
@@ -308,6 +309,8 @@ export default function Profile() {
             />
           </SettingRow>
         </SettingSection>
+
+        <ReadingRecordSection />
       </div>
 
       <SaveBar

@@ -3,13 +3,15 @@ import { AppIcon } from '@/components/icons';
 import { S } from '@/lib/strings';
 import '@/styles/forms-controls.css';
 
-export type Provider = 'openai' | 'gemini';
+export type Provider = 'openai' | 'gemini' | 'anthropic';
 
 interface Props {
   value: Provider;
   onChange: (next: Provider) => void;
   hasOpenAIKey: boolean;
   hasGeminiKey: boolean;
+  /** undefined면 서버가 Anthropic을 지원하지 않으므로 카드를 숨긴다. */
+  hasAnthropicKey?: boolean;
   geminiModel?: string;
 }
 
@@ -25,7 +27,7 @@ interface Props {
  * 키 상태 판정은 저장된 값 기준이다(hasOpenAIKey/hasGeminiKey를 baseline에서
  * 받는다). 타이핑 중인 값으로 판정하면 카드가 깜빡인다.
  */
-export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, geminiModel }: Props) {
+export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, hasAnthropicKey, geminiModel }: Props) {
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const options = [
@@ -43,6 +45,12 @@ export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, gem
         : S.settings.aiProviderGeminiModel,
       hasKey: hasGeminiKey,
     },
+    ...(hasAnthropicKey === undefined ? [] : [{
+      id: 'anthropic' as const,
+      name: S.settings.aiProviderAnthropic,
+      model: S.settings.aiProviderAnthropicModel,
+      hasKey: hasAnthropicKey,
+    }]),
   ];
 
   const selectable = options
@@ -74,7 +82,7 @@ export function ProviderCards({ value, onChange, hasOpenAIKey, hasGeminiKey, gem
     <div
       role="radiogroup"
       aria-label={S.settings.aiProvider}
-      className="grid gap-3 sm:grid-cols-2"
+      className={`grid gap-3 ${options.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
       onKeyDown={handleKeyDown}
     >
       {options.map((opt, index) => {

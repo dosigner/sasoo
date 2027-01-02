@@ -186,23 +186,6 @@
   border-color: rgb(var(--border) / 0.8);
 }
 
-/* ── 6. Disclosure details (AgentPrompts) ── */
-.sasoo-disclosure-summary {
-  list-style: none;
-}
-
-.sasoo-disclosure-summary::-webkit-details-marker {
-  display: none;
-}
-
-.sasoo-disclosure-chevron {
-  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.sasoo-disclosure[open] > .sasoo-disclosure-summary .sasoo-disclosure-chevron {
-  transform: rotate(90deg);
-}
-
 /* ── 7. Unified choice chips (AreaPicker & AnalysisFocusOptions) ── */
 .sasoo-choice-chip {
   display: inline-flex;
@@ -327,7 +310,6 @@
   .sasoo-toggle-thumb,
   .sasoo-danger-checkbox,
   .sasoo-provider-card,
-  .sasoo-disclosure-chevron,
   .sasoo-choice-chip,
   .sasoo-level-step {
     transition: none !important;
@@ -342,7 +324,6 @@
 [data-reduced-motion='true'] .sasoo-toggle-thumb,
 [data-reduced-motion='true'] .sasoo-danger-checkbox,
 [data-reduced-motion='true'] .sasoo-provider-card,
-[data-reduced-motion='true'] .sasoo-disclosure-chevron,
 [data-reduced-motion='true'] .sasoo-choice-chip,
 [data-reduced-motion='true'] .sasoo-level-step {
   transition: none !important;
