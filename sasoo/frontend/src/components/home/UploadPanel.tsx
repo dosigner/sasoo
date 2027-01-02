@@ -106,7 +106,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
   );
 
   const uploadAndAnalyze = settingsSnapshot?.upload_analysis_supported
-    && (settingsSnapshot.backend_mode !== 'rust-development' || settingsSnapshot.auto_analyze === true);
+    && (settingsSnapshot.backend_mode === 'rust-synthetic' || settingsSnapshot.auto_analyze === true);
 
   const openFilePicker = useCallback(() => {
     if (isBusy) return;
