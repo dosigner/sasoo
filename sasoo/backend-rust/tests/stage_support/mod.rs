@@ -203,11 +203,9 @@ impl ProviderGateway for OracleGateway {
     }
 }
 
+// Fixtures were recorded under Gemini introductory pricing, so pin `received_at` to 2026-12-30.
 fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    1_798_588_800_000
 }
 
 use sasoo_backend::{analysis::screening::stage::ChainSource, providers::types::ProviderFileRef};
