@@ -83,7 +83,7 @@ def verify(app, export, out):
                 throw Error('Analysis timed out');
             }""", list(PDF))
 
-        report["electron"] = run(contents / "MacOS/Sasoo Internal", root, "rust", check_page)
+        report["electron"] = run(contents / "MacOS/Sasoo Internal", root, check_page)
         with closing(sqlite3.connect((root / "sasoo.db").as_uri() + "?mode=ro", uri=True)) as db:
             report["saved_document_sha256"] = native["check_stored"](
                 db, root, report["replay"]["paper_id"], document)

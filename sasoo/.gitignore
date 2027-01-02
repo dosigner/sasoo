@@ -6,10 +6,6 @@ dist/
 dist-electron/
 *.tsbuildinfo
 frontend/dist/
-backend/dist/
-backend/build/
-backend/.build-cache/
-backend/.jre-cache/
 
 # Environment variables (NEVER commit API keys!)
 .env
@@ -18,7 +14,8 @@ backend/.jre-cache/
 *.env
 
 # User data and API keys storage (contains sensitive data)
-backend/library/
+# Leftovers of the removed Python backend, which can hold an old library
+/backend/
 **/sasoo.db
 **/sasoo.db-wal
 **/sasoo.db-shm
@@ -29,9 +26,6 @@ __pycache__/
 *.pyo
 venv/
 .venv/
-backend/venv/
-backend/.venv/
-backend/__pycache__/
 
 # IDE
 .vscode/
@@ -56,6 +50,3 @@ Thumbs.db
 # Logs
 *.log
 npm-debug.log*
-
-# Output files
-backend/outputs/

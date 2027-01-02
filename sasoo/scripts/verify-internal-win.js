@@ -40,7 +40,7 @@ for (const baseline of [true, false]) {
   execFileSync(installer, baseline ? ['/S', '/D=' + install] : ['/S', '--updated'],
     { timeout: 240000, stdio: 'inherit' });
   assert.ok(fs.statSync(path.join(install, 'SasooRustCI.exe')).size > 0);
-  assert.ok(fs.statSync(path.join(resources, 'backend/sasoo-backend/sasoo-backend.exe')).size > 0);
+  assert.ok(!fs.existsSync(path.join(resources, 'backend')));
   assert.equal(hash(rust), hash(staged));
   const app = hash(path.join(resources, 'app.asar'));
   assert.equal(app, hash(path.join(output, 'win-unpacked/resources/app.asar')));

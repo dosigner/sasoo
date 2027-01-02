@@ -1,7 +1,6 @@
 {
   "name": "sasoo",
   "version": "1.4.0",
-  "sasooRustPublicDefault": true,
   "description": "Sasoo - AI-powered academic paper analysis tool",
   "private": true,
   "main": "dist-electron/main.js",
@@ -9,28 +8,26 @@
   "license": "MIT",
   "scripts": {
     "dev": "pnpm build:electron && node frontend/scripts/dev-electron.mjs",
-    "dev:legacy": "concurrently --kill-others \"pnpm dev:frontend\" \"pnpm dev:electron\"",
+    "dev:validation": "concurrently --kill-others \"pnpm dev:frontend\" \"pnpm dev:electron\"",
     "dev:frontend": "cd frontend && pnpm dev",
     "dev:electron": "tsc -p electron/tsconfig.json && electron . --disable-gpu",
     "dev:electron:watch": "concurrently \"tsc -p electron/tsconfig.json --watch\" \"electron .\"",
     "build:frontend": "cd frontend && pnpm build",
-    "build:internal": "pnpm build:backend && pnpm build:frontend && pnpm build:electron && node scripts/stage-internal-rust.js && electron-builder --config scripts/electron-builder-internal.js --dir --publish never",
+    "build:internal": "pnpm build:frontend && pnpm build:electron && node scripts/stage-internal-rust.js && electron-builder --config scripts/electron-builder-internal.js --dir --publish never",
     "build:electron": "tsc -p electron/tsconfig.json",
-    "build:backend": "node scripts/build-backend.js",
     "build:rust:release": "node scripts/stage-release-rust.js",
     "build": "pnpm build:frontend && pnpm build:electron && electron-builder",
     "clean:win": "node scripts/prepare-win-build.js",
-    "build:win": "pnpm clean:win && pnpm build:backend && pnpm build:rust:release && pnpm build:frontend && pnpm build:electron && electron-builder --win --publish never",
+    "build:win": "pnpm clean:win && pnpm build:rust:release && pnpm build:frontend && pnpm build:electron && electron-builder --win --publish never",
     "build:win:release": "pnpm build:win && pnpm verify:win-artifact",
     "clean:mac": "node scripts/prepare-mac-build.js",
-    "build:mac": "pnpm clean:mac && pnpm build:backend && pnpm build:rust:release && pnpm build:frontend && pnpm build:electron && electron-builder --mac --publish never",
+    "build:mac": "pnpm clean:mac && pnpm build:rust:release && pnpm build:frontend && pnpm build:electron && electron-builder --mac --publish never",
     "build:mac:release": "pnpm build:mac && pnpm verify:mac-artifact",
-    "build:linux": "pnpm build:backend && pnpm build:frontend && pnpm build:electron && electron-builder --linux",
     "verify:mac-artifact": "node scripts/verify-mac-artifacts.js",
     "verify:win-artifact": "node scripts/verify-win-artifacts.js",
     "test:unit": "vitest run",
     "start": "electron .",
-    "clean": "rm -rf dist dist-electron frontend/dist backend/dist backend/build",
+    "clean": "rm -rf dist dist-electron frontend/dist",
     "postinstall": "cd frontend && pnpm install --frozen-lockfile"
   },
   "dependencies": {
@@ -69,13 +66,6 @@
     ],
     "extraResources": [
       {
-        "from": "backend/dist/sasoo-backend",
-        "to": "backend/sasoo-backend",
-        "filter": [
-          "**/*"
-        ]
-      },
-      {
         "from": "backend-rust/target/release-stage",
         "to": "backend-rust",
         "filter": [
@@ -103,13 +93,6 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "artifactName": "${productName}-Setup-${version}.${ext}"
-    },
-    "linux": {
-      "target": [
-        "AppImage",
-        "deb"
-      ],
-      "category": "Education"
     },
     "publish": [
       {

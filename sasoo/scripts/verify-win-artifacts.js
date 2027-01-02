@@ -175,17 +175,15 @@ for (const exePath of exeFiles) {
 }
 
 const resourcesDir = path.join(DIST_DIR, 'win-unpacked', 'resources');
-for (const rel of [
-  path.join('backend-rust', 'sasoo-backend.exe'),
-  path.join('backend', 'sasoo-backend', 'sasoo-backend.exe'),
-]) {
-  const binaryPath = path.join(resourcesDir, rel);
-  if (!fs.existsSync(binaryPath) || fs.statSync(binaryPath).size === 0) {
-    fail(`Missing or empty bundled backend binary: ${binaryPath}`);
-  }
-  verifyPortableExecutable(binaryPath);
+const binaryPath = path.join(resourcesDir, 'backend-rust', 'sasoo-backend.exe');
+if (!fs.existsSync(binaryPath) || fs.statSync(binaryPath).size === 0) {
+  fail(`Missing or empty bundled backend binary: ${binaryPath}`);
 }
-log('Verified bundled Rust and Python rollback binaries in win-unpacked/resources.');
+verifyPortableExecutable(binaryPath);
+if (fs.existsSync(path.join(resourcesDir, 'backend'))) {
+  fail('The removed Python backend is still in win-unpacked/resources.');
+}
+log('Verified the bundled Rust backend in win-unpacked/resources.');
 
 log(
   ALLOW_UNSIGNED
