@@ -709,6 +709,40 @@ describe('AnalysisPanel summary reading', () => {
     expect(document.getElementById(reasonId!)?.textContent).toContain('현재 실행 환경에서는 생성 기능을 지원하지 않아');
   });
 
+  it('deduplicates repeated missing artifact reasons and keeps legend free of red spam', async () => {
+    const partialMissing: AnalysisStatus = {
+      ...status,
+      runtime_state: 'partial',
+      overall_status: 'completed',
+      phases: status.phases.map((p) => ({
+        ...p,
+        status: p.phase === 'screening' ? 'partial' : 'pending',
+      })),
+      completion_checks: [
+        { stage: 'screening', label: '스크리닝', status: 'partial', reason: '산출물이 일부만 준비됐어요.', required: [], result_id: 1 },
+        { stage: 'citation', label: '인용 분석', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+        { stage: 'visual', label: '시각 자료', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+        { stage: 'recipe', label: '레시피', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+        { stage: 'deep_dive', label: '심층 분석', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+        { stage: 'synthesis', label: '종합', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+        { stage: 'visualization', label: '시각화', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+        { stage: 'review_map', label: '리뷰 지도', status: 'missing', reason: '저장된 산출물이 없어요.', required: [], result_id: null },
+      ],
+    };
+    const container = await render(data, { status: partialMissing });
+    const highlights = container.querySelector('[data-stepper-highlights]')?.textContent ?? '';
+    expect(highlights).toContain('스크리닝: 부분 완료');
+    expect(highlights).not.toContain('산출물 없음');
+
+    const failure = container.querySelector('[data-status-failure]')!;
+    expect(failure.getAttribute('data-failure-kind')).toBe('missing');
+    const text = failure.textContent ?? '';
+    expect(text).toContain('산출물 없음:');
+    expect(text).toContain('인용 분석 외 6개 단계 — 저장된 산출물이 없어요.');
+    expect(text.match(/저장된 산출물이 없어요\./g)).toHaveLength(1);
+    expect(text).not.toContain('.,');
+  });
+
   it('does not enable Fig. 1 citation chip for raw Image 1 alone, and enables it when official Fig. 1 exists', async () => {
     const payload = { ...data, section_answers: [{ ...answer, source_refs: ['Fig. 1'] }] };
     const onCitationClick = vi.fn();
