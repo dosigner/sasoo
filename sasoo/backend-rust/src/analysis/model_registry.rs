@@ -3,6 +3,7 @@
 use crate::{
     analysis::{
         config::ConfigInput,
+        pricing::{PinnedRates, standard_rates},
         stage::{ModelChoice, provider_name},
     },
     error::{Result, SasooError},
@@ -11,10 +12,14 @@ use crate::{
         DEFAULT_GEMINI_MODEL, DEFAULT_OPENAI_IMAGE_MODEL, DEFAULT_OPENAI_MODEL, SettingsDto,
         stored_model,
     },
-    providers::gemini::validate_thinking_level,
-    types::ProviderId,
+    providers::{gemini::validate_thinking_level, types::NewRequestSpec},
+    types::{ProviderId, UtcMillis},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    str::FromStr,
+};
 
 pub const CORE_ANALYSIS_ROLES: [&str; 6] = [
     "screening",
@@ -327,6 +332,382 @@ pub fn apply_role_registry(
     input.models = models;
     input.efforts = efforts;
     Ok(())
+}
+
+/// All reading-session stages managed by the unified production model registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StageKind {
+    Skim,
+    Screen,
+    Resolve,
+    Quiz,
+    Grade,
+    Core,
+    Visual,
+    Citation,
+    Explain,
+    Recipe,
+    Simulate,
+    Experiment,
+    Internalize,
+    Apply,
+    Validate,
+}
+
+pub const ALL_STAGE_KINDS: [StageKind; 15] = [
+    StageKind::Skim,
+    StageKind::Screen,
+    StageKind::Resolve,
+    StageKind::Quiz,
+    StageKind::Grade,
+    StageKind::Core,
+    StageKind::Visual,
+    StageKind::Citation,
+    StageKind::Explain,
+    StageKind::Recipe,
+    StageKind::Simulate,
+    StageKind::Experiment,
+    StageKind::Internalize,
+    StageKind::Apply,
+    StageKind::Validate,
+];
+
+impl StageKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Skim => "skim",
+            Self::Screen => "screen",
+            Self::Resolve => "resolve",
+            Self::Quiz => "quiz",
+            Self::Grade => "grade",
+            Self::Core => "core",
+            Self::Visual => "visual",
+            Self::Citation => "citation",
+            Self::Explain => "explain",
+            Self::Recipe => "recipe",
+            Self::Simulate => "simulate",
+            Self::Experiment => "experiment",
+            Self::Internalize => "internalize",
+            Self::Apply => "apply",
+            Self::Validate => "validate",
+        }
+    }
+}
+
+impl FromStr for StageKind {
+    type Err = SasooError;
+
+    fn from_str(raw: &str) -> Result<Self> {
+        match raw.trim() {
+            "skim" => Ok(Self::Skim),
+            "screen" => Ok(Self::Screen),
+            "resolve" => Ok(Self::Resolve),
+            "quiz" => Ok(Self::Quiz),
+            "grade" => Ok(Self::Grade),
+            "core" => Ok(Self::Core),
+            "visual" => Ok(Self::Visual),
+            "citation" => Ok(Self::Citation),
+            "explain" => Ok(Self::Explain),
+            "recipe" => Ok(Self::Recipe),
+            "simulate" => Ok(Self::Simulate),
+            "experiment" => Ok(Self::Experiment),
+            "internalize" => Ok(Self::Internalize),
+            "apply" => Ok(Self::Apply),
+            "validate" => Ok(Self::Validate),
+            _ => Err(SasooError::InvalidInput(format!(
+                "Unknown reading stage: {raw}"
+            ))),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadingStagePolicy {
+    pub stage: StageKind,
+    pub provider: ProviderId,
+    pub model: String,
+    pub effort: Option<String>,
+    pub max_output_tokens: u32,
+    pub local_only: bool,
+    pub display_name: String,
+}
+
+pub fn display_name_for_model(model: &str) -> &'static str {
+    match model {
+        crate::providers::gemini::HELIUM => "Gemini Helium",
+        crate::providers::gemini::HYDROGEN => "Gemini 4 Hydrogen",
+        "gemini-4-neon" => "Gemini 4 Neon",
+        "gpt-6-luna" => "GPT-6 Luna",
+        "gpt-6.1-terra" => "GPT-6.1 Terra",
+        crate::providers::anthropic::MODEL => "Claude Sonnet 5.6",
+        _ => "Unknown Model",
+    }
+}
+
+/// Active model identifier for text/reading stages resolved from `ModelSettings`.
+pub fn active_reading_model(settings: &ModelSettings) -> Result<&str> {
+    settings.validate()?;
+    Ok(match settings.ai_provider {
+        ProviderId::Gemini => settings.gemini_model.as_str(),
+        ProviderId::OpenAi => settings.openai_model.as_str(),
+        ProviderId::Anthropic => crate::providers::anthropic::MODEL,
+    })
+}
+
+/// Stable session-pin key (`"provider:model"`) frozen when a reading session starts.
+pub fn provider_profile_key(settings: &ModelSettings) -> Result<String> {
+    let model = active_reading_model(settings)?;
+    Ok(format!("{}:{model}", provider_name(settings.ai_provider)))
+}
+
+/// Reconstruct validated `ModelSettings` from a stored session profile key.
+/// Supports both canonical `"provider:model"` keys and legacy 2027 aliases.
+pub fn model_settings_from_profile_key(key: &str) -> Result<ModelSettings> {
+    match key.trim() {
+        "helium_v1" => ModelSettings::new(
+            ProviderId::Gemini,
+            ProviderId::Gemini,
+            DEFAULT_OPENAI_MODEL,
+            crate::providers::gemini::HELIUM,
+        ),
+        "neon_v1" => ModelSettings::new(
+            ProviderId::Gemini,
+            ProviderId::Gemini,
+            DEFAULT_OPENAI_MODEL,
+            "gemini-4-neon",
+        ),
+        "luna_v1" => ModelSettings::new(
+            ProviderId::OpenAi,
+            ProviderId::OpenAi,
+            "gpt-6-luna",
+            DEFAULT_GEMINI_MODEL,
+        ),
+        other => {
+            let (provider_raw, model) = other.split_once(':').ok_or_else(|| {
+                SasooError::InvalidInput(format!("Unsupported provider profile: {other}"))
+            })?;
+            let provider = parse_provider(provider_raw)?;
+            match provider {
+                ProviderId::Gemini => ModelSettings::new(
+                    ProviderId::Gemini,
+                    ProviderId::Gemini,
+                    DEFAULT_OPENAI_MODEL,
+                    model,
+                ),
+                ProviderId::OpenAi => ModelSettings::new(
+                    ProviderId::OpenAi,
+                    ProviderId::OpenAi,
+                    model,
+                    DEFAULT_GEMINI_MODEL,
+                ),
+                ProviderId::Anthropic if model == crate::providers::anthropic::MODEL => {
+                    ModelSettings::new(
+                        ProviderId::Anthropic,
+                        ProviderId::OpenAi,
+                        DEFAULT_OPENAI_MODEL,
+                        DEFAULT_GEMINI_MODEL,
+                    )
+                }
+                ProviderId::Anthropic => Err(SasooError::InvalidInput(format!(
+                    "Unsupported provider profile: {other}"
+                ))),
+            }
+        }
+    }
+}
+
+/// Resolve `(provider, model, effort, max_output_tokens)` for a reading stage from
+/// the user's validated `ModelSettings`.
+pub fn resolve_reading_stage(
+    stage: StageKind,
+    settings: &ModelSettings,
+) -> Result<ReadingStagePolicy> {
+    resolve_reading_stage_for_provider(stage, settings.ai_provider, settings)
+}
+
+pub fn resolve_reading_stage_for_provider(
+    stage: StageKind,
+    provider: ProviderId,
+    settings: &ModelSettings,
+) -> Result<ReadingStagePolicy> {
+    settings.validate()?;
+    let model = match provider {
+        ProviderId::Gemini => settings.gemini_model.as_str(),
+        ProviderId::OpenAi => settings.openai_model.as_str(),
+        ProviderId::Anthropic => crate::providers::anthropic::MODEL,
+    };
+    let (local_only, effort, max_output_tokens): (bool, Option<&str>, u32) = match stage {
+        StageKind::Skim => (true, None, 0),
+        _ => match provider {
+            // Gemini Helium and Claude count thinking tokens inside max_output_tokens, so
+            // keep generous output headroom to prevent truncated JSON.
+            _ if provider == ProviderId::Anthropic || model == crate::providers::gemini::HELIUM => {
+                match stage {
+                    StageKind::Skim => (true, None, 0),
+                    StageKind::Screen => (false, Some("low"), 4096),
+                    StageKind::Resolve => (false, Some("low"), 2048),
+                    StageKind::Quiz => (false, Some("medium"), 8192),
+                    StageKind::Grade => (false, Some("low"), 2048),
+                    StageKind::Core => (false, Some("high"), 16384),
+                    StageKind::Visual => (false, Some("medium"), 12288),
+                    StageKind::Citation => (false, Some("medium"), 8192),
+                    StageKind::Explain => (false, Some("medium"), 6144),
+                    StageKind::Recipe | StageKind::Simulate | StageKind::Experiment => {
+                        (false, Some("high"), 12288)
+                    }
+                    StageKind::Internalize | StageKind::Apply | StageKind::Validate => {
+                        (false, Some("medium"), 4096)
+                    }
+                }
+            }
+            ProviderId::Gemini | ProviderId::Anthropic => match stage {
+                StageKind::Skim => (true, None, 0),
+                StageKind::Screen => (false, Some("low"), 2048),
+                StageKind::Resolve => (false, Some("low"), 1024),
+                StageKind::Quiz => (false, Some("medium"), 3072),
+                StageKind::Grade => (false, Some("low"), 768),
+                StageKind::Core => (false, Some("high"), 8192),
+                StageKind::Visual | StageKind::Citation => (false, Some("medium"), 4096),
+                StageKind::Explain => (false, Some("medium"), 3072),
+                StageKind::Recipe | StageKind::Simulate | StageKind::Experiment => {
+                    (false, Some("high"), 4096)
+                }
+                StageKind::Internalize | StageKind::Apply | StageKind::Validate => {
+                    (false, Some("medium"), 2048)
+                }
+            },
+            ProviderId::OpenAi => match stage {
+                StageKind::Skim => (true, None, 0),
+                StageKind::Screen => (false, Some("low"), 2048),
+                StageKind::Resolve => (false, Some("medium"), 1024),
+                StageKind::Quiz => (false, Some("medium"), 3072),
+                StageKind::Grade => (false, Some("low"), 768),
+                StageKind::Core => (false, Some("high"), 8192),
+                StageKind::Visual => (false, Some("medium"), 4096),
+                StageKind::Citation => (false, Some("low"), 4096),
+                StageKind::Explain => (false, Some("medium"), 3072),
+                StageKind::Recipe | StageKind::Simulate | StageKind::Experiment => {
+                    (false, Some("high"), 4096)
+                }
+                StageKind::Internalize | StageKind::Apply | StageKind::Validate => {
+                    (false, Some("medium"), 2048)
+                }
+            },
+        },
+    };
+    if !local_only {
+        validate_reading_stage_effort(provider, model, effort)?;
+    }
+    Ok(ReadingStagePolicy {
+        stage,
+        provider,
+        model: model.to_owned(),
+        effort: effort.map(str::to_owned),
+        max_output_tokens,
+        local_only,
+        display_name: display_name_for_model(model).to_owned(),
+    })
+}
+
+/// Validates explicit effort bounds for reading-session stages.
+/// Prevents automatic escalation to `xhigh`/`max` and forbids `none` on OpenAI.
+pub fn validate_reading_stage_effort(
+    provider: ProviderId,
+    model: &str,
+    effort: Option<&str>,
+) -> Result<()> {
+    match (provider, effort) {
+        (ProviderId::Gemini, Some("minimal")) if model == crate::providers::gemini::HELIUM => {
+            validate_thinking_level(model, effort)
+        }
+        (ProviderId::Gemini, Some("low" | "medium" | "high")) => {
+            validate_thinking_level(model, effort)
+        }
+        (ProviderId::Gemini, Some("xhigh")) => Err(SasooError::InvalidInput(format!(
+            "{} reading policy forbids automatic escalation to xhigh",
+            display_name_for_model(model)
+        ))),
+        (ProviderId::OpenAi | ProviderId::Anthropic, Some("low" | "medium" | "high")) => Ok(()),
+        (ProviderId::OpenAi, Some("none" | "xhigh" | "max")) => {
+            Err(SasooError::InvalidInput(format!(
+                "{} reading policy forbids none, xhigh, and max effort levels",
+                display_name_for_model(model)
+            )))
+        }
+        (_, None) => Err(SasooError::InvalidInput(
+            "An explicit effort level is required for remote reading stages".into(),
+        )),
+        (_, Some(other)) => Err(SasooError::InvalidInput(format!(
+            "Unsupported reading effort level for {}: {other}",
+            display_name_for_model(model)
+        ))),
+    }
+}
+
+/// Validates that a `NewRequestSpec` complies with the frozen reading stage policy.
+pub fn validate_reading_stage_request(
+    stage: StageKind,
+    settings: &ModelSettings,
+    spec: &NewRequestSpec,
+) -> Result<ReadingStagePolicy> {
+    let policy = resolve_reading_stage(stage, settings)?;
+    if policy.local_only {
+        return Err(SasooError::Forbidden(format!(
+            "Stage {} is local-only and cannot be sent to a remote provider",
+            stage.as_str()
+        )));
+    }
+    if spec.provider != policy.provider {
+        return Err(SasooError::Forbidden(format!(
+            "Cross-provider request rejected for active reading model {}",
+            policy.model
+        )));
+    }
+    if spec.model != policy.model {
+        return Err(SasooError::InvalidInput(format!(
+            "Model {} does not match active reading model {}",
+            spec.model, policy.model
+        )));
+    }
+    validate_reading_stage_effort(policy.provider, &policy.model, spec.effort.as_deref())?;
+    if spec.effort != policy.effort {
+        return Err(SasooError::InvalidInput(format!(
+            "Effort {:?} does not match policy {:?} for stage {}",
+            spec.effort,
+            policy.effort,
+            stage.as_str()
+        )));
+    }
+    if spec
+        .max_output_tokens
+        .is_none_or(|n| n == 0 || n > policy.max_output_tokens)
+    {
+        return Err(SasooError::InvalidInput(format!(
+            "max_output_tokens {:?} is outside policy bound 1..={} for stage {}",
+            spec.max_output_tokens,
+            policy.max_output_tokens,
+            stage.as_str()
+        )));
+    }
+    Ok(policy)
+}
+
+/// Strict reading-session pricing lookup bound to the session's active model.
+/// Uses `pricing::standard_rates` directly and never falls back to `legacy_rates`.
+pub fn reading_stage_rates(
+    settings: &ModelSettings,
+    model: &str,
+    at: UtcMillis,
+    tokens_in: u64,
+) -> Result<PinnedRates> {
+    let expected = active_reading_model(settings)?;
+    if model != expected {
+        return Err(SasooError::Unsupported(format!(
+            "Model {model} is not approved for active reading model {expected}"
+        )));
+    }
+    standard_rates(model, at, tokens_in)
 }
 
 #[cfg(test)]

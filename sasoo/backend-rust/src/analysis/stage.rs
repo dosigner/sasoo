@@ -1172,6 +1172,20 @@ pub fn json_error_message(text: &str) -> String {
         .unwrap_or_else(|| "JSON parse failed".into())
 }
 
+/// Maps independent multi-axis `PaperProfile` values to the legacy `paper_type` label
+/// for backward read compatibility. A `Review` always maps to `"review"` regardless of venue/format.
+pub fn legacy_paper_type_for_research_type(
+    research_type: crate::analysis::paper_profile::ResearchType,
+    publication_format: crate::analysis::paper_profile::PublicationFormat,
+) -> &'static str {
+    use crate::analysis::paper_profile::{PublicationFormat, ResearchType};
+    match (research_type, publication_format) {
+        (ResearchType::Review, _) => "review",
+        (_, PublicationFormat::Letter) => "letter",
+        _ => "article",
+    }
+}
+
 #[cfg(test)]
 mod chain_tests {
     use super::*;

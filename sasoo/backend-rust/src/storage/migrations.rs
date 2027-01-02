@@ -1,4 +1,4 @@
-use super::db::{Db, db_sql_error};
+use super::db::{Db, DbAccess, db_sql_error};
 use crate::error::{Result, SasooError};
 use rusqlite::{Connection, OptionalExtension, types::ValueRef};
 use sha2::{Digest, Sha256};
@@ -10,6 +10,7 @@ use std::{
 };
 
 const RUNTIME_SQL: &str = include_str!("../../migrations/0001_runtime.sql");
+const READING_SESSIONS_SQL: &str = include_str!("../../migrations/0003_reading_sessions.sql");
 const ISOLATION_MARKER: &str = "synthetic-only\n";
 
 #[derive(Debug)]
@@ -815,4 +816,109 @@ pub(crate) fn validate_figure_runtime_schema(conn: &Connection) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Create only the additive reading-session tables (non-`runtime_` prefix) idempotently.
+pub fn ensure_reading_sessions_schema(db: &Db) -> Result<()> {
+    if db.access() == DbAccess::ReadOnly {
+        return Err(SasooError::Forbidden(
+            "Reading sessions schema setup requires write access".into(),
+        ));
+    }
+    db.blocking_call(|conn| {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        tx.execute_batch(READING_SESSIONS_SQL)
+            .map_err(db_sql_error)?;
+        tx.commit().map_err(db_sql_error)
+    })
+}
+
+/// Apply the additive 0003 reading sessions migration idempotently without modifying legacy rows
+/// or `runtime_server_state.schema_revision`.
+pub fn migrate_reading_sessions(db: &Db, receipt: &BackupReceipt) -> Result<MigrationReport> {
+    migrate_reading_sessions_in(db, receipt, false)
+}
+
+pub fn migrate_reading_sessions_in(
+    db: &Db,
+    receipt: &BackupReceipt,
+    production: bool,
+) -> Result<MigrationReport> {
+    if db.owner_id()? != receipt.owner_id
+        || db.path() != receipt.source
+        || hash_file(&receipt.destination)? != receipt.destination_sha256
+    {
+        return Err(SasooError::Conflict(
+            "Backup receipt does not match this owner/source or its bytes changed".into(),
+        ));
+    }
+    let root = db
+        .path()
+        .parent()
+        .ok_or_else(|| SasooError::InvalidInput("Database root is missing".into()))?;
+    if production {
+        crate::runtime::validation_input::validate_production_root(root)?;
+    } else {
+        let marker = root.join(".sasoo-rust-isolated-fixture");
+        let isolated_synthetic = marker
+            .symlink_metadata()
+            .ok()
+            .is_some_and(|meta| !meta.file_type().is_symlink())
+            && std::fs::read_to_string(&marker).ok().as_deref() == Some(ISOLATION_MARKER);
+        if !isolated_synthetic
+            && crate::runtime::validation_input::validate_validation_root(root).is_err()
+        {
+            return Err(SasooError::Forbidden(
+                "Reading sessions migration requires an isolated synthetic or validation root"
+                    .into(),
+            ));
+        }
+    }
+    let source_content = receipt.source_content_sha256;
+    let source_schema = receipt.source_schema_sha256;
+    db.blocking_call(move |conn| {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        if content_hash(&tx)? != source_content || schema_hash(&tx)? != source_schema {
+            return Err(SasooError::Conflict(
+                "Database changed after the consistent backup".into(),
+            ));
+        }
+        let compatibility = inspect_connection(&tx)?;
+        if !compatibility.legacy_readable {
+            return Err(SasooError::Unsupported(
+                "Required legacy tables are missing; no defaults or schema were synthesized".into(),
+            ));
+        }
+        if !compatibility.runtime_collisions.is_empty() {
+            return Err(SasooError::Conflict(
+                "Existing runtime names do not have an owned schema revision".into(),
+            ));
+        }
+        match compatibility.runtime_revision {
+            Some(1) => validate_runtime_schema(&tx)?,
+            Some(2) => validate_figure_runtime_schema(&tx)?,
+            None => {}
+            Some(_) => {
+                return Err(SasooError::Unsupported(
+                    "Runtime schema revision is unsupported".into(),
+                ));
+            }
+        }
+        tx.execute_batch(READING_SESSIONS_SQL)
+            .map_err(db_sql_error)?;
+        match compatibility.runtime_revision {
+            Some(1) => validate_runtime_schema(&tx)?,
+            Some(2) => validate_figure_runtime_schema(&tx)?,
+            _ => {}
+        }
+        tx.commit().map_err(db_sql_error)?;
+        Ok(MigrationReport {
+            revision: 3,
+            legacy_rows_changed: 0,
+        })
+    })
 }

@@ -320,7 +320,7 @@ pub fn price(usage: &KnownUsage, rates: &PinnedRates, at: UtcMillis) -> Result<D
         }
     } else if matches!(
         rates.model.as_str(),
-        crate::providers::gemini::HYDROGEN | crate::providers::gemini::HELIUM
+        crate::providers::gemini::HYDROGEN | crate::providers::gemini::HELIUM | "gemini-4-neon"
     ) {
         (usage.tokens_cached.unwrap_or(0), 0)
     } else if rates.model == crate::providers::anthropic::MODEL {
@@ -412,8 +412,8 @@ pub fn standard_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinn
         "gpt-6-luna" => ("0.10", "0.50", None, "0.01", "0.125"),
         "gpt-6.1-terra" => ("1.00", "5.00", None, "0.05", "1.25"),
         crate::providers::gemini::HELIUM => ("1.50", "7.50", None, HELIUM_CACHED_INPUT, "1.50"),
-        "gemini-4-hydrogen" => ("1.50", "7.50", None, "1.50", "1.50"),
-        "gemini-4-neon" => ("3.00", "15.00", None, "3.00", "3.00"),
+        "gemini-4-hydrogen" => ("1.50", "7.50", None, HELIUM_CACHED_INPUT, "1.50"),
+        "gemini-4-neon" => ("3.00", "15.00", None, "0.15", "3.00"),
         "gemini-nano-banana-3" | "gemini-nano-banana-2.1" => {
             ("1.50", "7.50", Some("30.00"), "1.50", "1.50")
         }
