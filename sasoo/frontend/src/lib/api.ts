@@ -474,7 +474,7 @@ export type AgentOverrides = Record<string, Partial<Record<'visual' | 'recipe' |
 export interface Settings {
   gemini_model?: string;
   settings_revision?: number;
-  credential_epochs?: Record<'openai' | 'gemini', number>;
+  credential_epochs?: Record<'openai' | 'gemini', number> & { anthropic?: number };
   agent_overrides?: AgentOverrides;
   backend_mode?: string;
   mutation_supported?: boolean;
@@ -484,12 +484,15 @@ export interface Settings {
   gemini_key_unreadable: boolean;
   openai_api_key: string;
   openai_key_unreadable: boolean;
+  /** Rust 서버만 준다. */
+  anthropic_api_key?: string;
+  anthropic_key_unreadable?: boolean;
   /** 공급사 선택의 단일 소스. image_provider는 백엔드가 갱신하는 미러다. */
-  ai_provider?: 'openai' | 'gemini';
+  ai_provider?: 'openai' | 'gemini' | 'anthropic';
   /** 저장된 선택을 키 가용성으로 보정한 실사용 값. 키가 없으면 null. 읽기 전용. */
-  active_provider?: 'openai' | 'gemini' | null;
+  active_provider?: 'openai' | 'gemini' | 'anthropic' | null;
   /** 키가 사라져 자동 전환됐다면 그 대상. 알림용. 읽기 전용. */
-  switched_to?: 'openai' | 'gemini' | null;
+  switched_to?: 'openai' | 'gemini' | 'anthropic' | null;
   image_provider: 'openai' | 'gemini';
   image_quality: 'low' | 'medium' | 'high';
   library_path: string;

@@ -323,6 +323,11 @@ pub fn price(usage: &KnownUsage, rates: &PinnedRates, at: UtcMillis) -> Result<D
         crate::providers::gemini::HYDROGEN | crate::providers::gemini::HELIUM
     ) {
         (usage.tokens_cached.unwrap_or(0), 0)
+    } else if rates.model == crate::providers::anthropic::MODEL {
+        (
+            usage.tokens_cached.unwrap_or(0),
+            usage.tokens_cache_write.unwrap_or(0),
+        )
     } else {
         (0, 0)
     };
@@ -413,14 +418,15 @@ pub fn standard_rates(model: &str, at: UtcMillis, tokens_in: u64) -> Result<Pinn
             ("1.50", "7.50", Some("30.00"), "1.50", "1.50")
         }
         "gemini-decision-1" => ("0.10", "0.00", None, "0.10", "0.10"),
+        crate::providers::anthropic::MODEL => ("2.00", "10.00", None, "0.10", "2.50"),
         _ => return Err(invalid("Standard model rate is unavailable")),
     };
     Ok(PinnedRates {
         model: model.into(),
-        source_sha256: if model == crate::providers::gemini::HELIUM {
-            "google-ai-studio-helium-standard-2026-12-20"
-        } else {
-            STANDARD_RATES_SOURCE
+        source_sha256: match model {
+            crate::providers::gemini::HELIUM => "google-ai-studio-helium-standard-2026-12-20",
+            crate::providers::anthropic::MODEL => "anthropic-standard-pricing-2027-01-02",
+            _ => STANDARD_RATES_SOURCE,
         },
         valid_utc_day: at.div_euclid(86_400_000),
         priced_tokens_in: tokens_in,

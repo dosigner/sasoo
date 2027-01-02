@@ -193,7 +193,11 @@ impl CredentialManager {
         let primary = self.keys.get_key().map_err(KeyStoreFailure::into_sasoo)?;
         let primary_cipher = primary.as_ref().map(parse_key).transpose()?;
         let mut updates = Vec::new();
-        for provider in [ProviderId::OpenAi, ProviderId::Gemini] {
+        for provider in [
+            ProviderId::OpenAi,
+            ProviderId::Gemini,
+            ProviderId::Anthropic,
+        ] {
             let record = self.repository.read(provider)?;
             let Some(stored) = record.stored.filter(|v| !v.is_empty()) else {
                 continue;
@@ -272,10 +276,12 @@ impl CredentialManager {
     ) -> Result<Vec<(ProviderId, KeyEpoch)>> {
         // Reject nonowners before accessing files or the key store.
         self.repository.authorize_write()?;
-        if settings
-            .keys()
-            .any(|key| matches!(key.as_str(), "openai_api_key" | "gemini_api_key"))
-        {
+        if settings.keys().any(|key| {
+            matches!(
+                key.as_str(),
+                "openai_api_key" | "gemini_api_key" | "anthropic_api_key"
+            )
+        }) {
             return Err(SasooError::InvalidInput(
                 "Secret fields must use the credential update boundary.".into(),
             ));
@@ -415,17 +421,13 @@ pub struct DbCredentialRepository {
     pub db: Db,
 }
 
-fn provider_name(provider: ProviderId) -> &'static str {
-    match provider {
-        ProviderId::OpenAi => "openai",
-        ProviderId::Gemini => "gemini",
-    }
-}
+pub(crate) use crate::analysis::stage::provider_name;
 
-fn setting_name(provider: ProviderId) -> &'static str {
+pub(crate) fn setting_name(provider: ProviderId) -> &'static str {
     match provider {
         ProviderId::OpenAi => "openai_api_key",
         ProviderId::Gemini => "gemini_api_key",
+        ProviderId::Anthropic => "anthropic_api_key",
     }
 }
 

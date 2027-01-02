@@ -142,3 +142,27 @@ it('shows Google Nano Banana 3 copy, Korean quality labels, no figure_gen, and s
     auto_analyze: false,
   });
 });
+
+it('hides Anthropic on servers without it, and saves its key and names the image provider otherwise', async () => {
+  expect(container.querySelector('#settings-anthropic-key')).toBeNull();
+  act(() => root.unmount());
+  container.remove();
+  api.getSettings.mockResolvedValue({
+    ...initial, openai_api_key: '', anthropic_api_key: '***', ai_provider: 'anthropic', image_provider: 'openai',
+  });
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const router = createMemoryRouter([{ path: '/', element: <Settings /> }]);
+  await act(async () => root.render(<RouterProvider router={router} />));
+
+  expect(container.textContent).toContain('Claude Sonnet 5.6');
+  // OpenAI 키가 없으면 도해는 Google 키로 만든다.
+  expect(container.textContent).toContain('Google · Nano Banana 3');
+  expect(container.textContent).toContain('Anthropic은 이미지 생성 모델이 없어요.');
+  edit('settings-anthropic-key', 'fixture-value');
+  await save();
+  const payload = api.updateSettings.mock.calls[0][0];
+  expect(payload).toMatchObject({ ai_provider: 'anthropic', anthropic_api_key: 'fixture-value' });
+  expect(payload).not.toHaveProperty('image_provider');
+});

@@ -7,7 +7,7 @@ use crate::{
         migrations::validate_figure_runtime_schema,
     },
     types::{
-        Hash256, LocalRequestId, OperationKind, OperationScope, PaperEpoch, PaperId, ProviderId,
+        Hash256, LocalRequestId, OperationKind, OperationScope, PaperEpoch, PaperId,
         ResourceVersion, SecretRef, VersionId,
     },
 };
@@ -126,10 +126,7 @@ fn membership(conn: &Connection, paper: i64, figure: i64) -> Result<bool> {
 }
 fn credentials_current(conn: &Connection, refs: &[SecretRef]) -> Result<bool> {
     for reference in refs {
-        let provider = match reference.provider {
-            ProviderId::OpenAi => "openai",
-            ProviderId::Gemini => "gemini",
-        };
+        let provider = crate::analysis::stage::provider_name(reference.provider);
         let epoch: Option<i64> = conn
             .query_row(
                 "SELECT epoch FROM runtime_credential_epochs WHERE provider=?1",

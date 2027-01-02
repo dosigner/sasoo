@@ -805,7 +805,7 @@ export function buildAnalysisConfirmCopy({
   costSummary,
 }: {
   isReanalyze: boolean;
-  provider: 'openai' | 'gemini' | null;
+  provider: 'openai' | 'gemini' | 'anthropic' | null;
   costSummary: CostSummary | null;
 }): AnalysisConfirmCopy {
   const providerName =
@@ -813,7 +813,9 @@ export function buildAnalysisConfirmCopy({
       ? S.workbench.analysisConfirm.providerOpenAI
       : provider === 'gemini'
         ? S.workbench.analysisConfirm.providerGemini
-        : null;
+        : provider === 'anthropic'
+          ? S.workbench.analysisConfirm.providerAnthropic
+          : null;
 
   const hasHistory = Boolean(costSummary && costSummary.per_paper_costs.length > 0);
   const costLine = !costSummary

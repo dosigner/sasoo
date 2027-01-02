@@ -201,19 +201,70 @@ fn inspect_connection(conn: &Connection) -> Result<SchemaCompatibility> {
     })
 }
 
+const OLD_PROVIDER_CHECK: &str = "IN ('openai','gemini'))";
+const PROVIDER_CHECK: &str = "IN ('openai','gemini','anthropic'))";
+
+fn runtime_rows(conn: &Connection) -> Result<Vec<(String, String, String)>> {
+    Ok(schema_rows(conn)?
+        .into_iter()
+        .filter(|(_, name, _)| {
+            name.starts_with("runtime_")
+                || name.starts_with("idx_runtime_")
+                || name.starts_with("sqlite_autoindex_runtime_")
+        })
+        // `ensure_credential_providers` widens this check later in the same startup.
+        .map(|(kind, name, sql)| (kind, name, sql.replace(OLD_PROVIDER_CHECK, PROVIDER_CHECK)))
+        .collect())
+}
+
+/// SQLite cannot alter a CHECK, so rebuild the epoch table once to accept the third provider.
+pub fn ensure_credential_providers(db: &Db, production: bool) -> Result<bool> {
+    let outdated = |conn: &Connection| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='runtime_credential_epochs' AND instr(sql,?1)>0)",
+            [OLD_PROVIDER_CHECK],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(db_sql_error)
+    };
+    if !db.blocking_call(move |conn| outdated(conn))? {
+        return Ok(false);
+    }
+    let backup = db.path().with_file_name(format!(
+        "before-credential-providers-{}.sqlite",
+        uuid::Uuid::new_v4()
+    ));
+    let content = create_backup_in(db, &backup, production)?.source_content_sha256;
+    let create = RUNTIME_SQL
+        .split_inclusive(';')
+        .find(|sql| sql.contains("CREATE TABLE runtime_credential_epochs"))
+        .ok_or_else(|| SasooError::Internal("Credential epoch schema is missing".into()))?;
+    db.blocking_call(move |conn| {
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_sql_error)?;
+        if content_hash(&tx)? != content {
+            return Err(SasooError::Conflict(
+                "Database changed after the consistent backup".into(),
+            ));
+        }
+        tx.execute_batch(&format!(
+            "CREATE TEMP TABLE saved_epochs AS SELECT provider,epoch FROM runtime_credential_epochs;
+             DROP TABLE runtime_credential_epochs;
+             {create}
+             INSERT INTO runtime_credential_epochs(provider,epoch) SELECT provider,epoch FROM saved_epochs;
+             DROP TABLE saved_epochs;"
+        ))
+        .map_err(db_sql_error)?;
+        tx.commit().map_err(db_sql_error)
+    })?;
+    Ok(true)
+}
+
 fn validate_runtime_schema(conn: &Connection) -> Result<()> {
     let expected = Connection::open_in_memory().map_err(db_sql_error)?;
     expected.execute_batch(RUNTIME_SQL).map_err(db_sql_error)?;
-    let runtime_only = |rows: Vec<(String, String, String)>| {
-        rows.into_iter()
-            .filter(|(_, name, _)| {
-                name.starts_with("runtime_")
-                    || name.starts_with("idx_runtime_")
-                    || name.starts_with("sqlite_autoindex_runtime_")
-            })
-            .collect::<Vec<_>>()
-    };
-    if runtime_only(schema_rows(conn)?) != runtime_only(schema_rows(&expected)?) {
+    if runtime_rows(conn)? != runtime_rows(&expected)? {
         return Err(SasooError::Unsupported(
             "Runtime schema differs from the owned migration; preserve it for reconciliation"
                 .into(),
@@ -758,16 +809,7 @@ pub(crate) fn validate_figure_runtime_schema(conn: &Connection) -> Result<()> {
     expected
         .execute_batch(include_str!("../../migrations/0002_figure_explain.sql"))
         .map_err(db_sql_error)?;
-    let owned = |rows: Vec<(String, String, String)>| {
-        rows.into_iter()
-            .filter(|(_, name, _)| {
-                name.starts_with("runtime_")
-                    || name.starts_with("idx_runtime_")
-                    || name.starts_with("sqlite_autoindex_runtime_")
-            })
-            .collect::<Vec<_>>()
-    };
-    if owned(schema_rows(conn)?) != owned(schema_rows(&expected)?) {
+    if runtime_rows(conn)? != runtime_rows(&expected)? {
         return Err(SasooError::Unsupported(
             "FigureExplain runtime schema differs from its owned migration".into(),
         ));

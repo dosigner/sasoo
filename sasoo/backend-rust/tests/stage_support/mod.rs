@@ -181,6 +181,9 @@ impl ProviderGateway for OracleGateway {
                     gemini::build_request(&spec, "k")?,
                     gemini::parse_response(&spec.model, status, body.as_bytes(), now()),
                 ),
+                ProviderId::Anthropic => {
+                    unreachable!("the Python recordings have no Anthropic calls")
+                }
             };
             // Python recordings use the beta endpoint; Rust intentionally uses GA v1.
             let recorded_url = recorded["url"].as_str().unwrap();
