@@ -75,74 +75,78 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+async function renderConfirm(familiarity: string) {
+  mocks.getPaper.mockResolvedValue({
+    id: 8,
+    title: 'Wavefront Reconstruction',
+    status: 'pending',
+    text_ready: true,
+    visual_ready: true,
+    visual_state: 'ready',
+  });
+  mocks.getSettings.mockResolvedValue({ ai_provider: 'gemini', active_provider: 'gemini' });
+  mocks.getCostSummary.mockResolvedValue(null);
+  mocks.getPaperSkim.mockResolvedValue({
+    paper_id: 8,
+    document_revision: 'v1:abc',
+    source_index: {
+      title: 'Wavefront Reconstruction',
+      venue: 'Nature Photonics',
+      doi: null,
+      first_page_label: null,
+      abstract_text: 'Abstract',
+      section_headings: ['Intro', 'Methods'],
+      figure_captions: ['Figure 1. Setup'],
+      table_captions: ['Table 1. Metrics'],
+      coverage: {
+        total_pages: 8,
+        extracted_chars: 18000,
+        missing_sections: [],
+        used_fallback_excerpts: false,
+        text_deficient: false,
+        reference_count: 24,
+      },
+    },
+    local_domain_hints: {
+      broad_domain: 'physics',
+      sub_domains: ['optics'],
+      source: 'local_skim',
+    },
+    familiarity: {
+      familiarity,
+      recommended_quick_check: true,
+      matched_areas: [],
+      matched_topics: [],
+      detected_broad_domain: 'physics',
+      detected_sub_domains: ['optics'],
+    },
+    active_model: {
+      provider: 'gemini',
+      model: 'gemini-helium',
+      display_name: 'Gemini Helium',
+      profile_key: 'gemini:gemini-helium',
+      has_api_key: true,
+    },
+    latest_session: null,
+  });
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(
+      <MemoryRouter initialEntries={['/workbench/8']}>
+        <Routes>
+          <Route path="/workbench/:id" element={<Workbench />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  });
+}
+
 describe('Workbench analysis confirm modal with local skim', () => {
   it('shows active Settings model, zero-cost local skim summary, and unfamiliar-field note', async () => {
-    mocks.getPaper.mockResolvedValue({
-      id: 8,
-      title: 'Wavefront Reconstruction',
-      status: 'pending',
-      text_ready: true,
-      visual_ready: true,
-      visual_state: 'ready',
-    });
-    mocks.getSettings.mockResolvedValue({ ai_provider: 'gemini', active_provider: 'gemini' });
-    mocks.getCostSummary.mockResolvedValue(null);
-    mocks.getPaperSkim.mockResolvedValue({
-      paper_id: 8,
-      document_revision: 'v1:abc',
-      source_index: {
-        title: 'Wavefront Reconstruction',
-        venue: 'Nature Photonics',
-        doi: null,
-        first_page_label: null,
-        abstract_text: 'Abstract',
-        section_headings: ['Intro', 'Methods'],
-        figure_captions: ['Figure 1. Setup'],
-        table_captions: ['Table 1. Metrics'],
-        coverage: {
-          total_pages: 8,
-          extracted_chars: 18000,
-          missing_sections: [],
-          used_fallback_excerpts: false,
-          text_deficient: false,
-          reference_count: 24,
-        },
-      },
-      local_domain_hints: {
-        broad_domain: 'physics',
-        sub_domains: ['optics'],
-        source: 'local_skim',
-      },
-      familiarity: {
-        familiarity: 'unfamiliar',
-        recommended_quick_check: true,
-        matched_areas: [],
-        matched_topics: [],
-        detected_broad_domain: 'physics',
-        detected_sub_domains: ['optics'],
-      },
-      active_model: {
-        provider: 'gemini',
-        model: 'gemini-helium',
-        display_name: 'Gemini Helium',
-        profile_key: 'gemini:gemini-helium',
-        has_api_key: true,
-      },
-      latest_session: null,
-    });
-
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
-    await act(async () => {
-      root!.render(
-        <MemoryRouter initialEntries={['/workbench/8']}>
-          <Routes>
-            <Route path="/workbench/:id" element={<Workbench />} />
-          </Routes>
-        </MemoryRouter>,
-      );
-    });
+    await renderConfirm('unfamiliar');
 
     const dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
@@ -156,5 +160,13 @@ describe('Workbench analysis confirm modal with local skim', () => {
     expect(skimBox.textContent).toContain('표 1');
     expect(skimBox.textContent).toContain('참고문헌 24');
     expect(skimBox.textContent).toContain('프로필에 없는 새 분야로 보여요');
+  });
+
+  it('offers Quick Check but not profile reuse when the profile is empty', async () => {
+    await renderConfirm('profile_unset');
+
+    const offer = document.body.querySelector('[data-quick-check-offer]')!;
+    expect(offer.textContent).toContain('이해도 확인 후 분석 (추천)');
+    expect(offer.textContent).not.toContain('기존 프로필 사용');
   });
 });

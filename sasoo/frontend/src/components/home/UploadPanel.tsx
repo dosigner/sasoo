@@ -13,6 +13,7 @@ import {
   type UploadResponse,
 } from '@/lib/api';
 import { useToast } from '@/components/Toast';
+import { shouldAskBeforeAnalysis } from '@/lib/quickCheckOffer';
 import { S } from '@/lib/strings';
 import { AppIcon } from '@/components/icons';
 import '@/styles/pages-editorial.css';
@@ -129,7 +130,10 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       setUploadResult(result);
       if (settingsSnapshot?.upload_analysis_supported && uploadAndAnalyze) {
         try {
-          await runAnalysis(String(result.id));
+          // The workbench asks first when the field is new to the reader.
+          const ask = settingsSnapshot.backend_mode !== 'rust-synthetic'
+            && await shouldAskBeforeAnalysis(String(result.id));
+          if (!ask) await runAnalysis(String(result.id));
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 402)) throw err;
           // The upload is durable even when the analysis budget is blocked.
@@ -153,7 +157,7 @@ export default function UploadPanel({ paperCount = 0 }: UploadPanelProps) {
       if (err instanceof Error) console.warn('[upload] error:', err.message);
       toast.error(message);
     }
-  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, uploadAndAnalyze, navigate]);
+  }, [selectedFile, uploadResult, toast, settingsSnapshot?.upload_analysis_supported, settingsSnapshot?.backend_mode, uploadAndAnalyze, navigate]);
 
   const handleDragEnter = useCallback(
     (e: React.DragEvent) => {

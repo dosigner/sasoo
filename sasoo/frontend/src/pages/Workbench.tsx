@@ -473,7 +473,8 @@ export default function Workbench() {
     paper.backend_mode !== 'rust-synthetic' && paper.mutation_supported !== false;
   const statusUnavailable = Boolean(analysisError && !status && statusLoadFailed !== false);
   const offerQuickCheck =
-    canEditAnalysisOptions && paperSkim?.familiarity.familiarity === 'unfamiliar';
+    canEditAnalysisOptions && paperSkim?.familiarity.recommended_quick_check === true;
+  const hasReaderProfile = paperSkim?.familiarity.familiarity !== 'profile_unset';
 
   return (
     <ReadingGuideProvider key={paperId} paperId={paperId} level={paper.explanation_level} field={paper.openalex_field}>
@@ -571,7 +572,7 @@ export default function Workbench() {
         {offerQuickCheck && (
           <div data-quick-check-offer className="mb-3 space-y-2">
             <p className="text-xs leading-5 text-fg-muted">
-              이해도 확인과 기존 프로필 사용은 핵심 분석에 프로필을 넣지 않고 해설에서 수준을 맞춰요.
+              {hasReaderProfile ? '이해도 확인과 기존 프로필 사용은' : '이해도 확인은'} 핵심 분석에 프로필을 넣지 않고 해설에서 수준을 맞춰요.
               위의 분석 관점은 바로 분석에만 적용돼요.
             </p>
             <button
@@ -582,14 +583,16 @@ export default function Workbench() {
             >
               이해도 확인 후 분석 (추천)
             </button>
-            <button
-              type="button"
-              onClick={() => void onConfirmAnalysis('reuse')}
-              disabled={savingFocus}
-              className="btn-ghost w-full py-2 text-sm"
-            >
-              기존 프로필 사용
-            </button>
+            {hasReaderProfile && (
+              <button
+                type="button"
+                onClick={() => void onConfirmAnalysis('reuse')}
+                disabled={savingFocus}
+                className="btn-ghost w-full py-2 text-sm"
+              >
+                기존 프로필 사용
+              </button>
+            )}
           </div>
         )}
         <div className="flex gap-2">
