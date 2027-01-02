@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getReadingSession, stepReadingSession, type ReadingSessionView } from '@/lib/api';
+import { Markdown } from '../Markdown';
 import { readerError } from './QuickCheck';
 
 export interface ReaderPanelProps {
@@ -79,19 +80,19 @@ export default function ReaderPanel({ session, canMutate = true, onSessionUpdate
       {error && <p role="alert" className="mt-2 text-xs text-danger-fg">{error}</p>}
       {explanation && (
         <div className="mt-2 space-y-2 text-sm leading-6 text-fg">
-          <p className="font-semibold">{explanation.headline}</p>
-          <p className="whitespace-pre-wrap">{explanation.summary_ko}</p>
+          <div className="font-semibold"><Markdown>{explanation.headline}</Markdown></div>
+          <Markdown>{explanation.summary_ko}</Markdown>
           {explanation.concept_notes.length > 0 && (
             <dl className="space-y-1.5">
               {explanation.concept_notes.map((note) => (
                 <div key={note.concept_id}>
                   <dt className="text-2xs font-medium text-fg-muted">{note.concept_id}</dt>
-                  <dd>{note.explanation_ko}</dd>
+                  <dd><Markdown>{note.explanation_ko}</Markdown></dd>
                 </div>
               ))}
             </dl>
           )}
-          <p className="text-fg-muted">{explanation.next_step_ko}</p>
+          <div className="text-fg-muted"><Markdown>{explanation.next_step_ko}</Markdown></div>
         </div>
       )}
     </section>

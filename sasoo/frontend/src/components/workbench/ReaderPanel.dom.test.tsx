@@ -43,6 +43,18 @@ describe('reader panel and record', () => {
     expect(mocks.step).toHaveBeenCalledWith(session, 'explain');
   });
 
+  it('renders math in the explanation', async () => {
+    const session = {
+      session: { session_id: 's', state: 'published', revision: 4 },
+      explanation: { content: {
+        headline: '핵심', summary_ko: '식은 $y = 2x + 1$이에요.', concept_notes: [], next_step_ko: '다음',
+      } },
+    } as unknown as ReadingSessionView;
+    const container = await mount(<ReaderPanel session={session} />);
+    expect(container.querySelector('.katex')).not.toBeNull();
+    expect(container.textContent).not.toContain('$');
+  });
+
   it('is off by default and needs a second click to reset', async () => {
     const record: ReadingRecordView = {
       enabled: false,

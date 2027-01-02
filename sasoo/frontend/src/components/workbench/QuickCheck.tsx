@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Markdown } from '../Markdown';
 import {
   ApiError,
   createReadingSession,
@@ -18,6 +19,13 @@ export interface QuickCheckProps {
   /** The Core run was accepted; the caller starts polling and closes the dialog. */
   onCoreStarted: () => void;
   onClose: () => void;
+}
+
+const INLINE = { p: ({ children }: { children?: ReactNode }) => <>{children}</> };
+
+/** Model text with math. Glossary tooltips stay off so they cannot hint at the answer. */
+function QuizText({ children }: { children: string }) {
+  return <Markdown terminology={false} components={INLINE}>{children}</Markdown>;
 }
 
 const REUSABLE = ['skimmed', 'screened', 'quiz_ready', 'reader_ready'];
@@ -161,7 +169,7 @@ export default function QuickCheck({
         <form onSubmit={next} className="space-y-3">
           <p className="text-2xs font-medium tabular-nums text-fg-muted">{index + 1}/{items.length}</p>
           <fieldset key={item.item_id} disabled={busy} className="space-y-1.5">
-            <legend className="mb-2 text-sm font-semibold text-fg">{item.prompt}</legend>
+            <legend className="mb-2 text-sm font-semibold text-fg"><QuizText>{item.prompt}</QuizText></legend>
             {[...item.choices, '모르겠어요'].map((choice, choiceIndex) => {
               const unsure = choiceIndex === item.choices.length;
               return (
@@ -181,7 +189,7 @@ export default function QuickCheck({
                       ? { dont_know: true, selected_index: undefined }
                       : { dont_know: false, selected_index: choiceIndex })}
                   />
-                  <span>{choice}</span>
+                  <div className="min-w-0"><QuizText>{choice}</QuizText></div>
                 </label>
               );
             })}
