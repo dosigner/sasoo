@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     analysis::{
-        model_registry::StageKind,
+        model_registry::{StageKind, claude_effort, helium_effort},
         pricing::{price, rates_for_model},
         visualization::IMAGE_MODEL,
     },
@@ -319,8 +319,11 @@ fn wire(req: InteractiveRequest, p: &Approval, key: &str, stream: bool) -> Resul
         effort: match reading_stage(&p.purpose) {
             Some(StageKind::Grade) => Some("low".to_owned()),
             Some(_) => Some("medium".to_owned()),
-            None => (p.model == gemini::HELIUM)
-                .then(|| crate::analysis::model_registry::helium_effort(&p.purpose).to_owned()),
+            None => match p.provider {
+                ProviderId::Anthropic => Some(claude_effort(&p.purpose)),
+                _ => (p.model == gemini::HELIUM).then(|| helium_effort(&p.purpose)),
+            }
+            .map(str::to_owned),
         },
         previous_id: req.previous_id,
         store: false,
