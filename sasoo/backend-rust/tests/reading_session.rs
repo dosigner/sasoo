@@ -23,7 +23,10 @@ use sasoo_backend::{
     },
     types::PaperId,
 };
-use std::sync::{Arc, Barrier};
+use std::{
+    sync::{Arc, Barrier},
+    time::{Duration, Instant},
+};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -74,6 +77,20 @@ fn legacy_runtime_fixture() -> (TempDir, RuntimePaths, Db) {
     let report = migrate_owned_db(&db, &backup).unwrap();
     assert_eq!(report.revision, 1);
     (dir, paths, db)
+}
+
+// The SQLite thread releases the owner lock shortly after the last handle drops.
+fn reopen(paths: &RuntimePaths) -> Db {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match open_db(paths, DbAccess::ServerOwner) {
+            Ok(db) => return db,
+            Err(SasooError::Conflict(_)) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(error) => panic!("owner database did not reopen: {error}"),
+        }
+    }
 }
 
 fn migrated_fixture() -> (TempDir, RuntimePaths, Db) {
@@ -235,7 +252,7 @@ fn restart_recovery_releases_stale_reservations_and_recovers_analyzing_session()
 
     // Simulate process restart by dropping old ServerOwner handle and opening a fresh one.
     drop(db);
-    let restarted_db = open_db(&paths, DbAccess::ServerOwner).unwrap();
+    let restarted_db = reopen(&paths);
     let report = recover_owner(&restarted_db, &spool).unwrap();
     assert_eq!(report.recovered_sessions, 1);
     assert_eq!(report.released_reservations, 1);
@@ -285,7 +302,7 @@ fn recover_owner_is_noop_when_reading_sessions_table_does_not_exist() {
     std::fs::create_dir_all(&spool).unwrap();
     drop(db);
 
-    let restarted = open_db(&paths, DbAccess::ServerOwner).unwrap();
+    let restarted = reopen(&paths);
     let report = recover_owner(&restarted, &spool).unwrap();
     assert_eq!(report.recovered_sessions, 0);
     assert_eq!(report.released_reservations, 0);
