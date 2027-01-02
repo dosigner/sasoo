@@ -1,4 +1,4 @@
-//! Synthesis stage against tests/stage_oracle_synthesis.py recordings (synthesis-v1.json).
+//! Synthesis stage against recorded Python values (synthesis-v1.json).
 mod stage_support;
 use sasoo_backend::analysis::{
     deep_dive::StageSource,

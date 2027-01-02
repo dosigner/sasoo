@@ -69,7 +69,7 @@ pub struct ApiState {
     pub pdf_candidate: Option<Arc<crate::pdf::import::PdfCandidate>>,
 }
 
-const OPENAPI: &str = include_str!("../../../backend/api/fixtures/openapi_snapshot.json");
+const OPENAPI: &str = include_str!("../../resources/openapi_snapshot.json");
 const ALLOWED_ORIGINS: &[&str] = &[
     "http://localhost:3000",
     "http://localhost:5173",

@@ -105,10 +105,6 @@ fn shown_path(path: &Path) -> String {
     raw.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(raw)
 }
 
-fn prepare_python_rollback(root: &Path) -> std::process::Output {
-    run_backend(root, &["--prepare-python-rollback"])
-}
-
 /// Run a command that ends by itself, including a server that refuses to start.
 fn run_backend(root: &Path, args: &[&str]) -> std::process::Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
@@ -367,70 +363,6 @@ async fn production_missing_api_key_returns_korean_credential_guidance_without_a
 }
 
 #[tokio::test]
-async fn production_prepare_python_rollback_requires_production_flag() {
-    let dir = tempfile::tempdir().unwrap();
-    let http = reqwest::Client::new();
-    let (server, base) = start_production(dir.path(), &http).await;
-    shutdown(server, &http, &base).await;
-
-    // Missing SASOO_RUST_PRODUCTION=1 must still fail closed under SASOO_ENV=production.
-    let mut blocked = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
-    blocked
-        .env_clear()
-        .env("HOME", dir.path())
-        .env("SASOO_ENV", "production")
-        .env("SASOO_APP_DATA_ROOT", dir.path())
-        .arg("--prepare-python-rollback");
-    #[cfg(windows)]
-    {
-        for key in ["SystemRoot", "WINDIR"] {
-            if let Some(val) = std::env::var_os(key) {
-                blocked.env(key, val);
-            }
-        }
-        blocked.env("TEMP", dir.path()).env("TMP", dir.path());
-    }
-    assert!(!blocked.status().unwrap().success());
-
-    // Explicit production flag prepares Python rollback cleanly.
-    let mut ok = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
-    ok.env_clear()
-        .env("HOME", dir.path())
-        .env("SASOO_ENV", "production")
-        .env("SASOO_RUST_PRODUCTION", "1")
-        .env("SASOO_APP_DATA_ROOT", dir.path())
-        .arg("--prepare-python-rollback");
-    #[cfg(windows)]
-    {
-        for key in ["SystemRoot", "WINDIR"] {
-            if let Some(val) = std::env::var_os(key) {
-                ok.env(key, val);
-            }
-        }
-        ok.env("TEMP", dir.path()).env("TMP", dir.path());
-    }
-    let output = ok.output().unwrap();
-    assert!(
-        output.status.success(),
-        "rollback failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let backup_dir = fs::read_dir(dir.path())
-        .unwrap()
-        .filter_map(|entry| entry.ok())
-        .map(|entry| entry.path())
-        .find(|path| {
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("before-python-"))
-        })
-        .expect("Expected before-python-* backup directory");
-    let receipt: Value =
-        serde_json::from_slice(&fs::read(backup_dir.join("receipt.json")).unwrap()).unwrap();
-    assert_eq!(receipt["target"], "python");
-}
-
-#[tokio::test]
 async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation() {
     let dir = tempfile::tempdir().unwrap();
     let paper_dir = dir.path().join("library/legacy_optics");
@@ -577,7 +509,7 @@ async fn production_adopts_legacy_v130_paper_and_reads_saved_figure_explanation(
 }
 
 #[tokio::test]
-async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_papers() {
+async fn production_reconciles_stuck_execution_and_allows_other_papers() {
     let dir = tempfile::tempdir().unwrap();
     let http = reqwest::Client::new();
     let (server, base) = start_production(dir.path(), &http).await;
@@ -698,32 +630,7 @@ async fn production_reconciles_stuck_execution_and_allows_rollback_and_other_pap
         .await
         .unwrap();
     assert_eq!(cost_res.status(), StatusCode::OK);
-
-    // Rollback must succeed after reconciliation.
     shutdown(server, &http, &base).await;
-    let mut rollback = Command::new(env!("CARGO_BIN_EXE_sasoo-backend"));
-    rollback
-        .env_clear()
-        .env("HOME", dir.path())
-        .env("SASOO_ENV", "production")
-        .env("SASOO_RUST_PRODUCTION", "1")
-        .env("SASOO_APP_DATA_ROOT", dir.path())
-        .arg("--prepare-python-rollback");
-    #[cfg(windows)]
-    {
-        for key in ["SystemRoot", "WINDIR"] {
-            if let Some(val) = std::env::var_os(key) {
-                rollback.env(key, val);
-            }
-        }
-        rollback.env("TEMP", dir.path()).env("TMP", dir.path());
-    }
-    let output = rollback.output().unwrap();
-    assert!(
-        output.status.success(),
-        "rollback failed after reconcile: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }
 
 #[tokio::test]
@@ -1023,10 +930,8 @@ async fn a_moved_library_folder_can_be_selected_again_while_the_server_cannot_st
     shutdown(server, &http, &base).await;
 
     fs::rename(&before, &after).unwrap();
-    for args in [&start[..], &["--prepare-python-rollback"]] {
-        let refused = run_backend(dir.path(), args);
-        assert_eq!(refused.status.code(), LIBRARY_UNAVAILABLE, "{refused:?}");
-    }
+    let refused = run_backend(dir.path(), &start);
+    assert_eq!(refused.status.code(), LIBRARY_UNAVAILABLE, "{refused:?}");
     // A wrong choice changes nothing, so the next start still names the old folder.
     let wrong = run_backend(dir.path(), &["--set-library", &text(&before)]);
     assert_eq!(wrong.status.code(), Some(1));
@@ -1105,7 +1010,7 @@ async fn production_blocks_analysis_when_monthly_budget_is_exhausted() {
 }
 
 #[tokio::test]
-async fn production_cancels_runs_that_a_python_rollback_left_active() {
+async fn production_cancels_runs_that_python_left_active_after_rust() {
     let dir = tempfile::tempdir().unwrap();
     let db_path = dir.path().join("sasoo.db");
     let http = reqwest::Client::new();
@@ -1115,8 +1020,6 @@ async fn production_cancels_runs_that_a_python_rollback_left_active() {
     let rust_failed = upload_synthetic_pdf(&http, &base).await;
     let rust_stuck = upload_synthetic_pdf(&http, &base).await;
     shutdown(server, &http, &base).await;
-    let rollback = prepare_python_rollback(dir.path());
-    assert!(rollback.status.success(), "{rollback:?}");
 
     // Python v1.3.0 requeues on quit and leaves `running` after a crash. The PID now belongs to
     // a process that started long after the last heartbeat.
@@ -1154,65 +1057,6 @@ async fn production_cancels_runs_that_a_python_rollback_left_active() {
         .unwrap();
     assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
     shutdown(server, &http, &base).await;
-}
-
-#[tokio::test]
-async fn interrupted_chat_is_charged_and_does_not_block_a_python_rollback() {
-    let dir = tempfile::tempdir().unwrap();
-    let http = reqwest::Client::new();
-    let (server, base) = start_production(dir.path(), &http).await;
-    let paper = upload_synthetic_pdf(&http, &base).await;
-    let stuck = upload_synthetic_pdf(&http, &base).await;
-    shutdown(server, &http, &base).await;
-    let conn = Connection::open(dir.path().join("sasoo.db")).unwrap();
-    for (request, state, permit) in [
-        ("quit", "dispatched", "reserved"),
-        ("cancelled", "outcome_unknown", "remote_unknown"),
-    ] {
-        conn.execute(
-            "INSERT INTO runtime_requests(request_id,paper_id,operation_id,state,spec_json,created_at_ms,dispatched_at_ms)
-             VALUES(?1,?2,?1,?3,'{\"purpose\":\"chat\"}',1,1)",
-            rusqlite::params![request, paper, state],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO runtime_permits(request_id,provider,class,reservation_decimal,policy_version,state,created_at_ms)
-             VALUES(?1,'openai','interactive','0.50','p1',?2,1)",
-            [request, permit],
-        )
-        .unwrap();
-    }
-    let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
-
-    // An unconfirmed analysis still refuses the switch.
-    insert_stuck_execution(&conn, stuck);
-    let refused = prepare_python_rollback(dir.path());
-    assert!(!refused.status.success());
-    assert!(String::from_utf8_lossy(&refused.stderr).contains("미확인 상태 정리"));
-    assert_eq!(
-        count(
-            "SELECT count(*) FROM runtime_permits WHERE class='live_validation' AND state='remote_unknown'"
-        ),
-        1
-    );
-    conn.execute_batch(
-        "DELETE FROM runtime_permits WHERE class='live_validation'; DELETE FROM runtime_requests WHERE execution_id IS NOT NULL;
-         DELETE FROM analysis_runs; UPDATE runtime_attempts SET state='failed'; UPDATE runtime_executions SET state='failed';",
-    )
-    .unwrap();
-
-    let rollback = prepare_python_rollback(dir.path());
-    assert!(rollback.status.success(), "{rollback:?}");
-    assert_eq!(
-        count(
-            "SELECT count(*) FROM runtime_permits WHERE state='settled_usage_unknown' AND reservation_decimal='0.50'"
-        ),
-        2
-    );
-    assert_eq!(
-        count("SELECT count(*) FROM runtime_requests WHERE state='settled'"),
-        2
-    );
 }
 
 #[tokio::test]

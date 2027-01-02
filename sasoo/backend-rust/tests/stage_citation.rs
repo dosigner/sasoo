@@ -1,4 +1,4 @@
-//! Citation stage against tests/stage_oracle_citation.py recordings (citation-v1.json).
+//! Citation stage against recorded Python values (citation-v1.json).
 mod stage_support;
 use sasoo_backend::analysis::{
     citation::{CitationExecutor, analyze_citations, py_json_loads},

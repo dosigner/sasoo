@@ -108,7 +108,6 @@ fn production_mode() -> bool {
 async fn run() -> Result<()> {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
     match parse_cli(&args)? {
-        Mode::PreparePythonRollback => sasoo_backend::storage::rollback::prepare_python_from_env(),
         Mode::SetLibrary(folder) => {
             if !production_mode() {
                 return Err(SasooError::Forbidden(

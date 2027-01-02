@@ -309,45 +309,6 @@ fn failed_persistence_keeps_existing_ciphertext_and_epoch() {
 }
 
 #[test]
-fn rust_ciphertext_is_decrypted_by_python_without_keychain_or_app_imports() {
-    let Some(root) = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent() else {
-        panic!("app root missing")
-    };
-    let python = root.join(if cfg!(windows) {
-        "backend/.venv/Scripts/python.exe"
-    } else {
-        "backend/.venv/bin/python"
-    });
-    assert!(
-        python.is_file(),
-        "Python compatibility gate requires the existing backend venv"
-    );
-    let (manager, keys, records) = manager(Some("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));
-    let plain = "rust-synthetic-한글-secret";
-    manager
-        .apply_secret_update(
-            SecretUpdate::Set {
-                provider: ProviderId::OpenAi,
-                value: SecretString::from(plain.to_owned()),
-            },
-            KeyEpoch(0),
-        )
-        .unwrap();
-    let stored = records.read(ProviderId::OpenAi).unwrap().stored.unwrap();
-    let mut child=std::process::Command::new(python)
-        .arg("-c").arg("import json,sys; from cryptography.fernet import Fernet; d=json.load(sys.stdin.buffer); p=Fernet(d['key'].encode()).decrypt(d['stored'][7:].encode()).decode(); sys.exit(0 if p==d['expected'] else 1)")
-        .env_clear().stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).spawn().unwrap();
-    use std::io::Write;
-    child.stdin.take().unwrap().write_all(serde_json::to_string(&serde_json::json!({"key":keys.get_key().unwrap().unwrap().expose_secret(),"stored":stored,"expected":plain})).unwrap().as_bytes()).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "Python Fernet oracle failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
 fn invalid_primary_key_never_replaces_the_store_or_uses_a_file_fallback() {
     let (manager, keys, records) = manager(Some("invalid-key"));
     records.seed(

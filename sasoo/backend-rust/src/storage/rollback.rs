@@ -1,17 +1,18 @@
-//! Offline development switch only. Never replace the active database with an older copy.
+//! One full copy of the data folder before the Rust server changes it for the first time.
+//! v1.3.0 and earlier can open that copy. Nothing here replaces the active database.
 use super::{
-    db::{Db, DbAccess, db_sql_error, open_db},
+    db::{Db, db_sql_error},
     durability::{sync_directory, sync_file},
-    migrations::{create_backup_in, inspect_schema},
+    migrations::create_backup_in,
     paths::RuntimePaths,
 };
 use crate::error::{Result, SasooError};
 use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 use std::{
-    env, fs,
+    fs,
     io::{self, Write},
-    path::{Path, PathBuf},
+    path::Path,
 };
 use uuid::Uuid;
 
@@ -198,7 +199,7 @@ fn assets(root: &Path, destination: Option<&Path>) -> Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-fn snapshot(db: &Db, root: &Path, target: &str, production: bool) -> Result<String> {
+fn snapshot(db: &Db, root: &Path, production: bool) -> Result<String> {
     let id = Uuid::new_v4();
     let staged = root.join(format!(".switch-incomplete-{id}"));
     private_dir(&staged)?;
@@ -235,7 +236,7 @@ fn snapshot(db: &Db, root: &Path, target: &str, production: bool) -> Result<Stri
     fs::write(
         &receipt,
         serde_json::json!({
-            "target":target, "id":id, "db_sha256":sha,
+            "target":"rust", "id":id, "db_sha256":sha,
             "assets_sha256":files, "asset_scope":ASSETS,
             "electron_profile":"retained_in_place", "credential_store":"retained_in_place"
         })
@@ -243,7 +244,7 @@ fn snapshot(db: &Db, root: &Path, target: &str, production: bool) -> Result<Stri
     )?;
     sync_file(&receipt)?;
     sync_directory(&staged)?;
-    let name = format!("before-{target}-{id}");
+    let name = format!("before-rust-{id}");
     fs::rename(staged, root.join(&name))?;
     sync_directory(root)?;
     Ok(name)
@@ -269,9 +270,9 @@ fn freeze(db: &Db) -> Result<Connection> {
     Ok(conn)
 }
 
-fn already_selected(root: &Path, target: &str) -> bool {
+fn already_copied(root: &Path) -> bool {
     if let Ok(last) = fs::read_to_string(root.join(LAST))
-        && let Some(id) = last.strip_prefix(&format!("before-{target}-"))
+        && let Some(id) = last.strip_prefix("before-rust-")
         && Uuid::parse_str(id).is_ok()
         && root.join(&last).join("receipt.json").is_file()
         && root.join(&last).join("sasoo.db").is_file()
@@ -296,121 +297,9 @@ pub fn backup_before_rust_in(db: &Db, production: bool) -> Result<()> {
     if checked.db_path != db.path() {
         return Err(refused());
     }
-    if already_selected(root, "rust") {
+    if already_copied(root) {
         return Ok(());
     }
     let _frozen = freeze(db)?;
-    select(root, &snapshot(db, root, "rust", production)?)
-}
-
-/// Chat, image and figure calls end with the server that sent them. This process owns the
-/// database, so none is still running: charge the full reservation and never resend.
-/// The operation row still makes the user confirm before a figure is explained again.
-fn settle_interrupted_interactive(db: &Db) -> Result<()> {
-    if inspect_schema(db)?.runtime_revision.is_none() {
-        return Ok(());
-    }
-    let root = db.path().parent().ok_or_else(refused)?;
-    if root.join("interactive-spool").try_exists()? {
-        let spool = crate::runtime::synthetic_server::child_dir(root, "interactive-spool", false)?;
-        let ledger = crate::runtime::ledger::Ledger::open(db.clone(), spool)?;
-        for entry in fs::read_dir(ledger.spool_root())? {
-            let entry = entry?;
-            if entry.file_name().to_string_lossy().ends_with(".json") {
-                ledger.replay_spool(&entry.path())?;
-            }
-        }
-    }
-    db.blocking_call(|conn| {
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(db_sql_error)?;
-        tx.execute_batch(
-            "UPDATE runtime_requests
-             SET state='settled', terminal=COALESCE(terminal,'outcome_unknown'),
-                 settled_at_ms=COALESCE(settled_at_ms,CAST(strftime('%s','now') AS INTEGER)*1000)
-             WHERE state IN ('dispatched','outcome_unknown','recovery_unknown')
-               AND execution_id IS NULL
-               AND request_id IN (SELECT request_id FROM runtime_permits WHERE class='interactive');
-             UPDATE runtime_permits SET state='settled_usage_unknown'
-             WHERE class='interactive' AND state IN ('reserved','remote_unknown');",
-        )
-        .map_err(db_sql_error)?;
-        tx.commit().map_err(db_sql_error)
-    })
-}
-
-pub fn prepare_python_from_env() -> Result<()> {
-    let production = env::var("SASOO_ENV").as_deref() == Ok("production")
-        && env::var("SASOO_RUST_PRODUCTION").as_deref() == Ok("1");
-    let paths = if production {
-        let resolved = super::paths::resolve_production_paths_from_env()?;
-        production_paths(&resolved.app_data_root)?;
-        resolved
-    } else {
-        if env::var("SASOO_ENV").as_deref() == Ok("production") {
-            return Err(refused());
-        }
-        let root = PathBuf::from(env::var_os("SASOO_RUST_ISOLATED_ROOT").ok_or_else(refused)?);
-        let paths = paths(&root)?;
-        if let Some(other) = env::var_os("SASOO_APP_DATA_ROOT")
-            && PathBuf::from(other).canonicalize()? != paths.app_data_root
-        {
-            return Err(refused());
-        }
-        paths
-    };
-    let db = open_db(&paths, DbAccess::ServerOwner)?;
-    settle_interrupted_interactive(&db)?;
-    let frozen = freeze(&db)?;
-    let schema = inspect_schema(&db)?;
-    if !schema.runtime_collisions.is_empty()
-        || !matches!(schema.runtime_revision, None | Some(1 | 2))
-        || (schema.runtime_revision.is_some() && !schema.legacy_readable)
-    {
-        return Err(SasooError::Unsupported(
-            "Cannot verify Python schema compatibility".into(),
-        ));
-    }
-    if schema.runtime_revision.is_some() {
-        let busy: bool = frozen.query_row(
-        "SELECT EXISTS(SELECT 1 FROM analysis_runs WHERE status IN ('queued','running','cancelling'))
-         OR EXISTS(SELECT 1 FROM runtime_executions WHERE state IN ('queued','claimed','running','cancelling','paused_for_quit','recovery_pending','needs_reconciliation'))
-         OR EXISTS(SELECT 1 FROM runtime_attempts WHERE state IN ('claimed','spawning','spawned','running','cancelling'))
-         OR EXISTS(SELECT 1 FROM runtime_permits WHERE state IN ('reserved','remote_unknown'))
-         OR EXISTS(SELECT 1 FROM runtime_requests WHERE state IN ('prepared','dispatched','outcome_unknown','recovery_unknown'))",
-        [], |row| row.get(0)).map_err(db_sql_error)?;
-        if busy {
-            return Err(SasooError::Conflict(
-                "끝나지 않았거나 결과를 확인하지 못한 분석이 있어요. 분석을 마치거나 ‘미확인 상태 정리’를 실행한 뒤 Python으로 전환해 주세요.".into(),
-            ));
-        }
-    } else {
-        // Python creates analysis_runs separately and may not have reached that step.
-        frozen
-            .prepare("SELECT id,title,folder_name FROM papers LIMIT 0")
-            .map_err(db_sql_error)?;
-    }
-    if !production {
-        let mut stmt = frozen.prepare("SELECT value FROM settings WHERE key IN ('library_path','library_path_darwin','library_path_win32','library_path_linux')").map_err(db_sql_error)?;
-        for row in stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(db_sql_error)?
-        {
-            let path = row.map_err(db_sql_error)?;
-            if !path.trim().is_empty() && Path::new(path.trim()) != paths.library_root {
-                return Err(refused());
-            }
-        }
-        drop(stmt);
-    }
-    if already_selected(&paths.app_data_root, "python") {
-        return Ok(());
-    }
-    let name = snapshot(&db, &paths.app_data_root, "python", production)?;
-    drop(frozen);
-    if schema.runtime_revision.is_some() {
-        super::python_results::publish_for_python(&db)?;
-    }
-    select(&paths.app_data_root, &name)
+    select(root, &snapshot(db, root, production)?)
 }
