@@ -98,7 +98,9 @@ jobs:
             cd "$RUNNER_TEMP"
             curl --fail --silent --show-error --location --remote-name \
               "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/$name.tar.gz"
-            echo "$DENY_SHA256  $name.tar.gz" | shasum -a 256 --check
+            # Git Bash on the Windows runner has no shasum.
+            test "$(openssl dgst -sha256 -r "$name.tar.gz" | cut -d' ' -f1)" = "$DENY_SHA256" \
+              || { echo "cargo-deny checksum mismatch" >&2; exit 1; }
             tar -xzf "$name.tar.gz"
           )
           "$RUNNER_TEMP/$name/cargo-deny" --locked --all-features check advisories licenses
