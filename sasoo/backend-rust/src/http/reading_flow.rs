@@ -19,7 +19,6 @@ use super::{
 use crate::{
     analysis::{
         diagnostic::{Answer, PrivateQuiz, PublicQuiz, RubricResult, validate_quiz},
-        model_registry::{StageKind, model_settings_from_profile_key, resolve_reading_stage},
         reader_plan::{ConceptMastery, ReaderPlan, score, short_answer, validate_answers},
         reading_prompts::{self, Prompt},
     },
@@ -224,13 +223,6 @@ async fn call(
         .map_err(|_| SasooError::Incomplete("Model reply is not valid JSON".into()))
 }
 
-/// Upper bound on the output side, for the reservation record. The ledger does the accounting.
-fn output_estimate(session: &ReadingSession, stage: StageKind) -> Result<String> {
-    let settings = model_settings_from_profile_key(&session.provider_profile)?;
-    let policy = resolve_reading_stage(stage, &settings)?;
-    Ok(format!("output_tokens<={}", policy.max_output_tokens))
-}
-
 struct Flow {
     reader: LibraryReader,
     model: ReadingModel,
@@ -245,14 +237,11 @@ impl Flow {
         action: &'static str,
         revision: u64,
         allowed: &'static [SessionState],
-        stage: Option<StageKind>,
+        paid: bool,
     ) -> Result<Option<Step>> {
         ensure_writable(&self.reader)?;
-        let session = get_session(&self.reader.db, self.id, &self.owner)?;
-        let estimate = match stage {
-            Some(stage) => output_estimate(&session, stage)?,
-            None => "0".into(),
-        };
+        // No USD estimate exists before the call; the ledger does the accounting.
+        let estimate = if paid { "unestimated" } else { "0" }.into();
         store::begin(
             &self.reader.db,
             self.id,
@@ -279,13 +268,8 @@ impl Flow {
     }
 
     async fn quiz(&self, body: StepBody) -> Result<Value> {
-        let Some(step) = self.begin(
-            &body.request_id,
-            "quiz",
-            body.expected_revision,
-            OPEN,
-            Some(StageKind::Quiz),
-        )?
+        let Some(step) =
+            self.begin(&body.request_id, "quiz", body.expected_revision, OPEN, true)?
         else {
             return self.view();
         };
@@ -334,7 +318,7 @@ impl Flow {
             "submit",
             body.expected_revision,
             &[SessionState::QuizReady],
-            Some(StageKind::Grade),
+            true,
         )?
         else {
             return self.view();
@@ -380,7 +364,7 @@ impl Flow {
             "reuse",
             body.expected_revision,
             SKIPPABLE,
-            None,
+            false,
         )?
         else {
             return self.view();
@@ -401,7 +385,7 @@ impl Flow {
             "deep",
             body.expected_revision,
             &[SessionState::ReaderReady],
-            None,
+            false,
         )?
         else {
             return self.view();
@@ -515,7 +499,7 @@ impl Flow {
             "explain",
             body.expected_revision,
             &[SessionState::Published],
-            Some(StageKind::Explain),
+            true,
         )?
         else {
             return self.view();
