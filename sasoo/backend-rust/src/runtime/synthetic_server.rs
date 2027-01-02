@@ -35,6 +35,25 @@ pub(super) struct Fixture {
 }
 
 impl Fixture {
+    /// The same run with every reader field removed, for reading-session Core analysis.
+    fn reader_free(&self) -> Result<Self> {
+        let mut input = self.config.snapshot().clone();
+        crate::analysis::reading_prompts::strip_reader(&mut input);
+        let config = crate::analysis::config::resolve_config(&input)?;
+        let mut files = self.files.clone();
+        if let Some((_, bytes)) = files.iter_mut().find(|(name, _)| name == "manifest.json") {
+            let invalid = |_| SasooError::BudgetBlocked("Invalid live manifest".into());
+            let mut manifest: serde_json::Value = serde_json::from_slice(bytes).map_err(invalid)?;
+            manifest["config_sha256"] = super::validation_input::hex(&config.sha256()).into();
+            *bytes = serde_json::to_vec(&manifest).map_err(invalid)?;
+        }
+        Ok(Self {
+            config,
+            extraction_version: self.extraction_version.clone(),
+            files,
+        })
+    }
+
     pub(super) fn live_manifest(&self) -> Option<crate::types::Hash256> {
         self.files
             .iter()
@@ -204,10 +223,7 @@ fn prepare(db: &Db, fixture: &Fixture, paper: PaperId, legacy: bool) -> Result<A
     })?;
     let config = fixture.config.clone();
     for reference in &config.snapshot().secret_refs {
-        let key = match reference.provider {
-            crate::types::ProviderId::OpenAi => "openai_api_key",
-            crate::types::ProviderId::Gemini => "gemini_api_key",
-        };
+        let key = crate::storage::credentials::setting_name(reference.provider);
         let synthetic: bool = db.blocking_call(move |conn| {
             conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM settings WHERE key=?1 AND value='enc:v1:synthetic')",
@@ -217,10 +233,7 @@ fn prepare(db: &Db, fixture: &Fixture, paper: PaperId, legacy: bool) -> Result<A
             .map_err(db_sql_error)
         })?;
         if !legacy && fixture.live_manifest().is_some() {
-            let provider = match reference.provider {
-                crate::types::ProviderId::OpenAi => "openai",
-                crate::types::ProviderId::Gemini => "gemini",
-            };
+            let provider = crate::storage::credentials::provider_name(reference.provider);
             let epoch = reference.epoch.0;
             let installed = db.blocking_call(move |conn| {
                 conn.query_row("SELECT EXISTS(SELECT 1 FROM runtime_credential_epochs WHERE provider=?1 AND epoch=?2 AND EXISTS(SELECT 1 FROM settings WHERE key=?3 AND value LIKE 'enc:v1:%' AND value!='enc:v1:synthetic'))",
@@ -449,9 +462,20 @@ pub(super) fn open_queue_with_mode(
             preserve_status,
         )
     });
+    let core_db = db.clone();
+    let core_fixtures = fixtures.clone();
+    let core_prepare = Arc::new(move |paper| {
+        self::prepare(
+            &core_db,
+            &core_fixtures(paper)?.reader_free()?,
+            paper,
+            preserve_status,
+        )
+    });
     let signal = notify.clone();
     let (done_tx, done_rx) = watch::channel(false);
-    let service = AnalysisService::new_with_mode(db.clone(), reader, prepare, production)?;
+    let service = AnalysisService::new_with_mode(db.clone(), reader, prepare, production)?
+        .with_core_prepare(core_prepare);
     let service = if preserve_status {
         service.with_synthetic_accept()
     } else {
@@ -547,6 +571,12 @@ async fn supervise(
                     ).optional().map_err(db_sql_error)?;
                     // Cancellation or deletion can revoke the claim during PDF preparation.
                     let Some((version, config_hash)) = claim else { return Ok(None); };
+                    // A reading-session run froze the reader-free form of this fixture.
+                    let fixture = if config_hash != fixture.config.sha256() {
+                        Arc::new(fixture.reader_free()?)
+                    } else {
+                        fixture
+                    };
                     if version != fixture.extraction_version || config_hash != fixture.config.sha256() {
                         return Err(SasooError::Conflict("Prepared extraction or configuration changed".into()));
                     }
@@ -887,5 +917,64 @@ mod approval_tests {
         assert!(prompt.contains(prompts::explanation_level("phd")));
         assert!(!prompt.contains("ignored_key"));
         assert!(!prompt.contains("drop"));
+    }
+}
+
+#[cfg(test)]
+mod reader_free_tests {
+    use super::*;
+    use crate::analysis::config::{ConfigInput, FrozenAgent, PdfIdentity, resolve_config};
+    use crate::types::{KeyEpoch, ProviderId, SecretRef};
+
+    #[test]
+    fn reader_free_fixture_drops_reader_fields_and_rebinds_the_manifest() {
+        let input = ConfigInput {
+            schema_version: 1,
+            provider_roles: [("deep_dive".to_owned(), ProviderId::OpenAi)].into(),
+            models: [("deep_dive".to_owned(), "m".to_owned())].into(),
+            efforts: [("deep_dive".to_owned(), None)].into(),
+            prompt_schema_hashes: [("p".to_owned(), [3; 32])].into(),
+            raw_agent_hash: None,
+            frozen_agent_catalog: vec![FrozenAgent {
+                name: "photon".into(),
+                enabled: true,
+                keywords: vec![],
+                raw_md: "# photon".into(),
+                sha256: Sha256::digest(b"# photon").into(),
+            }],
+            agent_selection_policy_version: "legacy-policy-v1".into(),
+            profile: serde_json::json!({"research_context": "SECRET", "agent_overrides": {}}),
+            focus: serde_json::json!({"note": "SECRET"}),
+            pdf_identity: PdfIdentity {
+                source_sha256: [1; 32],
+                engine: "e".into(),
+                engine_revision: "r".into(),
+                options_hash: [2; 32],
+            },
+            limits: [("single_attempt".to_owned(), 1)].into(),
+            cache_version: "v".into(),
+            secret_refs: vec![SecretRef {
+                provider: ProviderId::OpenAi,
+                epoch: KeyEpoch(1),
+            }],
+        };
+        let config = resolve_config(&input).unwrap();
+        let fixture = Fixture {
+            files: vec![(
+                "manifest.json".into(),
+                serde_json::to_vec(&serde_json::json!({"config_sha256": "old", "max_usd": "1"}))
+                    .unwrap(),
+            )],
+            config,
+            extraction_version: "x".into(),
+        };
+        let free = fixture.reader_free().unwrap();
+        assert!(!String::from_utf8_lossy(free.config.canonical_bytes()).contains("SECRET"));
+        let manifest: serde_json::Value = serde_json::from_slice(&free.files[0].1).unwrap();
+        assert_eq!(
+            manifest["config_sha256"],
+            super::super::validation_input::hex(&free.config.sha256())
+        );
+        assert_eq!(manifest["max_usd"], "1");
     }
 }

@@ -17,6 +17,7 @@ pub const DEFAULT_GEMINI_MODEL: &str = crate::providers::gemini::HELIUM;
 pub const DEFAULT_OPENAI_MODEL: &str = "gpt-6-luna";
 pub const DEFAULT_OPENAI_IMAGE_MODEL: &str = "gpt-image-2.6-flare";
 pub const ALLOWED_OPENAI_MODELS: [&str; 2] = ["gpt-6-luna", "gpt-6.1-terra"];
+pub const AI_PROVIDERS: [&str; 3] = ["openai", "gemini", "anthropic"];
 pub const ALLOWED_GEMINI_MODELS: [&str; 3] =
     [DEFAULT_GEMINI_MODEL, "gemini-4-hydrogen", "gemini-4-neon"];
 
@@ -37,7 +38,7 @@ impl SettingsService {
             let values=query.query_map([],|row|Ok((row.get::<_,String>(0)?,row.get::<_,Option<String>>(1)?))).map_err(crate::storage::db::db_sql_error)?;
             for value in values {
                 let (key,value)=value.map_err(crate::storage::db::db_sql_error)?;
-                if let Some(value)=value {rows.insert(key,value);} else if matches!(key.as_str(),"openai_api_key"|"gemini_api_key") {
+                if let Some(value)=value {rows.insert(key,value);} else if matches!(key.as_str(),"openai_api_key"|"gemini_api_key"|"anthropic_api_key") {
                     rows.insert(key,String::new());
                 } else if matches!(key.as_str(),"openai_model"|"gemini_model"|"ai_provider"|"image_provider"|"image_quality"|"default_domain"|"auto_analyze"|"language"|"theme"|"max_concurrent_analyses"|"pdf_parser_mode"|"extraction_pipeline_version"|"pdf_visual_engine"|"research_context"|"default_explanation_level"|"research_areas"|"field_expertise"|"reading_experience"|"research_role") {
                     return Err(SasooError::InvalidInput("A stored setting is null and cannot be represented by the legacy response contract.".into()));
@@ -78,6 +79,7 @@ impl SettingsService {
 fn describe_secrets(credentials: &CredentialManager) -> Result<SecretDisplay> {
     let openai = credentials.read_secret_state(ProviderId::OpenAi)?;
     let gemini = credentials.read_secret_state(ProviderId::Gemini)?;
+    let anthropic = credentials.read_secret_state(ProviderId::Anthropic)?;
     let describe = |state: SecretState| -> (String, bool, bool) {
         match state {
             SecretState::Missing => (String::new(), false, false),
@@ -91,6 +93,7 @@ fn describe_secrets(credentials: &CredentialManager) -> Result<SecretDisplay> {
     };
     let (openai_masked, openai_unreadable, openai_available) = describe(openai);
     let (gemini_masked, gemini_unreadable, gemini_available) = describe(gemini);
+    let (anthropic_masked, anthropic_unreadable, anthropic_available) = describe(anthropic);
     let display = SecretDisplay {
         openai_masked,
         openai_unreadable,
@@ -98,6 +101,9 @@ fn describe_secrets(credentials: &CredentialManager) -> Result<SecretDisplay> {
         gemini_masked,
         gemini_unreadable,
         gemini_available,
+        anthropic_masked,
+        anthropic_unreadable,
+        anthropic_available,
     };
     Ok(display)
 }
@@ -110,10 +116,10 @@ fn persist(
     let mut secrets = Vec::new();
     for (key, value) in prepared.secret_updates {
         prepared.stored_updates.remove(&key);
-        let provider = if key == "openai_api_key" {
-            ProviderId::OpenAi
-        } else {
-            ProviderId::Gemini
+        let provider = match key.as_str() {
+            "openai_api_key" => ProviderId::OpenAi,
+            "anthropic_api_key" => ProviderId::Anthropic,
+            _ => ProviderId::Gemini,
         };
         let expected = expected_epochs
             .iter()
@@ -150,6 +156,7 @@ pub struct SettingsPatch {
     pub gemini_model: Option<String>,
     pub gemini_api_key: Option<String>,
     pub openai_api_key: Option<String>,
+    pub anthropic_api_key: Option<String>,
     pub ai_provider: Option<String>,
     pub image_provider: Option<String>,
     pub image_quality: Option<String>,
@@ -195,6 +202,9 @@ pub struct SecretDisplay {
     pub gemini_unreadable: bool,
     pub openai_available: bool,
     pub gemini_available: bool,
+    pub anthropic_masked: String,
+    pub anthropic_unreadable: bool,
+    pub anthropic_available: bool,
 }
 
 #[derive(Serialize)]
@@ -205,6 +215,8 @@ pub struct SettingsDto {
     pub gemini_key_unreadable: bool,
     pub openai_api_key: String,
     pub openai_key_unreadable: bool,
+    pub anthropic_api_key: String,
+    pub anthropic_key_unreadable: bool,
     pub ai_provider: String,
     pub active_provider: Option<String>,
     pub switched_to: Option<String>,
@@ -287,12 +299,15 @@ pub fn effective_provider(
     stored: Option<&str>,
     has_openai: bool,
     has_gemini: bool,
+    has_anthropic: bool,
 ) -> Option<&'static str> {
     match stored {
+        Some("anthropic") if has_anthropic => Some("anthropic"),
         Some("openai") if has_openai => Some("openai"),
         Some("gemini") if has_gemini => Some("gemini"),
         _ if has_openai => Some("openai"),
         _ if has_gemini => Some("gemini"),
+        _ if has_anthropic => Some("anthropic"),
         _ => None,
     }
 }
@@ -346,6 +361,7 @@ pub fn prepare_settings_patch(
     put!(gemini_model);
     put!(gemini_api_key);
     put!(openai_api_key);
+    put!(anthropic_api_key);
     put!(ai_provider);
     put!(image_provider);
     put!(image_quality);
@@ -411,14 +427,15 @@ pub fn prepare_settings_patch(
     if let Some(value) = values.get("gemini_model") {
         allowed(value, &ALLOWED_GEMINI_MODELS, "gemini_model is invalid.")?;
     }
-    for key in ["ai_provider", "image_provider"] {
-        if let Some(value) = values.get(key) {
-            allowed(
-                value,
-                &["openai", "gemini"],
-                "provider must be 'openai' or 'gemini'.",
-            )?;
-        }
+    if let Some(value) = values.get("ai_provider") {
+        allowed(value, &AI_PROVIDERS, "ai_provider is invalid.")?;
+    }
+    if let Some(value) = values.get("image_provider") {
+        allowed(
+            value,
+            &["openai", "gemini"],
+            "image_provider must be 'openai' or 'gemini'.",
+        )?;
     }
     if let Some(value) = values.get("image_quality") {
         allowed(
@@ -455,11 +472,16 @@ pub fn prepare_settings_patch(
             "pdf_visual_engine must be 'gemini' or 'odl'.",
         )?;
     }
-    if let Some(provider) = values.get("ai_provider").cloned() {
+    // Anthropic has no image model, so the stored image provider stays.
+    if let Some(provider) = values
+        .get("ai_provider")
+        .filter(|provider| *provider != "anthropic")
+        .cloned()
+    {
         values.insert("image_provider".into(), provider);
     }
     let mut secret_updates = BTreeMap::new();
-    for key in ["gemini_api_key", "openai_api_key"] {
+    for key in ["gemini_api_key", "openai_api_key", "anthropic_api_key"] {
         if let Some(value) = values.remove(key)
             && value != "***"
             && !value.contains("...")
@@ -512,9 +534,10 @@ pub fn settings_from_rows(
         Some(&stored),
         secrets.openai_available,
         secrets.gemini_available,
+        secrets.anthropic_available,
     )
     .map(str::to_owned);
-    let switched = if ["openai", "gemini"].contains(&stored.as_str())
+    let switched = if AI_PROVIDERS.contains(&stored.as_str())
         && active.as_deref().is_some_and(|value| value != stored)
     {
         active.clone()
@@ -549,7 +572,9 @@ pub fn settings_from_rows(
         gemini_key_unreadable: secrets.gemini_unreadable,
         openai_api_key: secrets.openai_masked,
         openai_key_unreadable: secrets.openai_unreadable,
-        ai_provider: if ["openai", "gemini"].contains(&stored.as_str()) {
+        anthropic_api_key: secrets.anthropic_masked,
+        anthropic_key_unreadable: secrets.anthropic_unreadable,
+        ai_provider: if AI_PROVIDERS.contains(&stored.as_str()) {
             stored
         } else {
             "openai".into()
@@ -610,6 +635,7 @@ mod development {
     struct Epochs {
         openai: Option<i64>,
         gemini: Option<i64>,
+        anthropic: Option<i64>,
     }
 
     #[derive(Deserialize)]
@@ -643,6 +669,10 @@ mod development {
                     .credential_epochs
                     .gemini
                     .is_some_and(|v| v != snapshot.epochs[1].1.0)
+                || request
+                    .credential_epochs
+                    .anthropic
+                    .is_some_and(|v| v != snapshot.epochs[2].1.0)
             {
                 return Err(SasooError::Conflict(
                     "Settings changed. Reload settings and try again.".into(),
@@ -684,6 +714,7 @@ mod development {
             for (name, provider) in [
                 ("openai_api_key", ProviderId::OpenAi),
                 ("gemini_api_key", ProviderId::Gemini),
+                ("anthropic_api_key", ProviderId::Anthropic),
             ] {
                 if !patch.secret_updates.contains_key(name) {
                     manager.read_secret_state(provider)?;
@@ -734,8 +765,7 @@ mod development {
             .unwrap_or_default();
         response["agent_overrides"] = json!(overrides);
         response["settings_revision"] = json!(snapshot.revision);
-        response["credential_epochs"] =
-            json!({"openai":snapshot.epochs[0].1.0,"gemini":snapshot.epochs[1].1.0});
+        response["credential_epochs"] = json!({"openai":snapshot.epochs[0].1.0,"gemini":snapshot.epochs[1].1.0,"anthropic":snapshot.epochs[2].1.0});
         response["backend_mode"] = json!(if production {
             "rust"
         } else {
@@ -786,13 +816,18 @@ mod development {
                 return Some(invalid());
             };
             let patch = &update.patch;
-            if [&patch.ai_provider, &patch.image_provider].iter().any(|p| {
-                p.as_deref()
-                    .is_some_and(|v| !matches!(v, "openai" | "gemini"))
-            }) || patch
-                .image_quality
+            if patch
+                .ai_provider
                 .as_deref()
-                .is_some_and(|v| !matches!(v, "low" | "medium" | "high"))
+                .is_some_and(|v| !AI_PROVIDERS.contains(&v))
+                || patch
+                    .image_provider
+                    .as_deref()
+                    .is_some_and(|v| !matches!(v, "openai" | "gemini"))
+                || patch
+                    .image_quality
+                    .as_deref()
+                    .is_some_and(|v| !matches!(v, "low" | "medium" | "high"))
                 || patch
                     .default_domain
                     .as_deref()

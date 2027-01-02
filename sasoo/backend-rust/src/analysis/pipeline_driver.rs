@@ -289,8 +289,10 @@ impl RealDriver {
         let provider = self.ctx.snapshot.snapshot().provider_roles.get("visual");
         match &source {
             ChainSource::OpenAiPdf { path, sha256 }
-                if provider == Some(&crate::types::ProviderId::OpenAi)
-                    && path.is_absolute()
+                if matches!(
+                    provider,
+                    Some(crate::types::ProviderId::OpenAi | crate::types::ProviderId::Anthropic)
+                ) && path.is_absolute()
                     && *sha256 == expected => {}
             ChainSource::GeminiFile(file)
                 if provider == Some(&crate::types::ProviderId::Gemini)

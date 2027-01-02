@@ -73,6 +73,9 @@ pub(crate) fn model_budget_spec(
             Ok((1_048_576, 65_536, "1.50", "7.50", "15.00"))
         }
         (ProviderId::Gemini, "gemini-4-neon") => Ok((1_048_576, 65_536, "3.00", "15.00", "25.00")),
+        (ProviderId::Anthropic, crate::providers::anthropic::MODEL) => {
+            Ok((1_000_000, 128_000, "2.00", "10.00", "15.00"))
+        }
         _ => Err(SasooError::InvalidInput(
             "Unsupported provider/model combination".into(),
         )),
@@ -108,6 +111,13 @@ pub(super) fn development_model(
             crate::providers::gemini::HELIUM_SYNC_OUTPUT,
             "1.5",
             "7.5",
+        ),
+        ProviderId::Anthropic => (
+            crate::providers::anthropic::MODEL,
+            1_000_000,
+            128_000,
+            "2.00",
+            "10.00",
         ),
     }
 }
@@ -360,6 +370,10 @@ pub(super) fn load_validation_input_with_mode(
                 (1_048_576, 65_536, "1.50", "7.50")
             }
             (ProviderId::Gemini, "gemini-4-neon") => (1_048_576, 65_536, "3.00", "15.00"),
+            // Reviewed 2027-01-02: flat 1M context, no long-context surcharge.
+            (ProviderId::Anthropic, crate::providers::anthropic::MODEL) => {
+                (1_000_000, 128_000, "2.00", "10.00")
+            }
             _ => {
                 return Err(SasooError::Unsupported(
                     "Validation model has no reviewed context/pricing bound".into(),
@@ -401,13 +415,14 @@ mod budget_spec_tests {
     use super::*;
 
     #[test]
-    fn model_budget_spec_covers_all_five_allowed_models_and_rejects_unknowns() {
+    fn model_budget_spec_covers_all_allowed_models_and_rejects_unknowns() {
         for (provider, model) in [
             (ProviderId::OpenAi, "gpt-6-luna"),
             (ProviderId::OpenAi, "gpt-6.1-terra"),
             (ProviderId::Gemini, crate::providers::gemini::HELIUM),
             (ProviderId::Gemini, crate::providers::gemini::HYDROGEN),
             (ProviderId::Gemini, "gemini-4-neon"),
+            (ProviderId::Anthropic, crate::providers::anthropic::MODEL),
         ] {
             let (ctx, out, input, output, cap) = model_budget_spec(provider, model).unwrap();
             assert!(ctx >= 1_000_000);

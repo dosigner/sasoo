@@ -114,6 +114,8 @@ export function SynthesisView({
     && pid && pid === visualizations.paper_id && onRefreshSynthesis ? (
       <GenerateImage key={visualizations.run_token} paperId={pid} runToken={visualizations.run_token}
         model={visualizations.image_model} refresh={onRefreshSynthesis} />
+    ) : mode === 'interactive' && visualizations?.image_key_missing ? (
+      <p className="text-xs text-fg-muted">{S.settings.imageKeyRequired}</p>
     ) : null;
 
   const card = (item: VisualizationItem) => (

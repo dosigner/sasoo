@@ -277,10 +277,10 @@ impl ProviderGateway for FailureProbe<'_> {
 /// `RuntimeError` text of gemini_client/openai_client for an HTTP status error.
 fn adapter_error(provider: ProviderId, failure: &Json) -> String {
     let status = failure["http_status"].as_u64().unwrap_or(0);
-    let prefix = if provider == ProviderId::OpenAi {
-        "OpenAI call failed"
-    } else {
-        "Interactions API call failed"
+    let prefix = match provider {
+        ProviderId::OpenAi => "OpenAI call failed",
+        ProviderId::Gemini => "Interactions API call failed",
+        ProviderId::Anthropic => "Anthropic call failed",
     };
     let kind = if status == 408 || status == 429 || status >= 500 {
         "after retries"

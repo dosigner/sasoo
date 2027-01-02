@@ -8,7 +8,7 @@ CREATE TABLE runtime_server_state (
     settings_revision INTEGER NOT NULL DEFAULT 0 CHECK(settings_revision >= 0)
 );
 CREATE TABLE runtime_credential_epochs (
-    provider TEXT PRIMARY KEY CHECK(provider IN ('openai','gemini')),
+    provider TEXT PRIMARY KEY CHECK(provider IN ('openai','gemini','anthropic')),
     epoch INTEGER NOT NULL DEFAULT 0 CHECK(epoch >= 0)
 );
 CREATE TABLE runtime_operations (

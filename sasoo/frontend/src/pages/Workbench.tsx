@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import {
   getCostSummary,
   getPaper,
+  getPaperSkim,
   getPdfUrl,
   getSettings,
   parseAnalysisFocus,
@@ -12,8 +13,10 @@ import {
   type CostSummary,
   type EvidenceAnchor,
   type Paper,
+  type PaperSkimView,
   type PaperUpdateData,
   type PdfNavigationRequest,
+  type ReadingSessionView,
   type Settings,
 } from '@/lib/api';
 import { evidenceTarget } from '@/lib/evidence';
@@ -30,6 +33,8 @@ import {
 } from '@/lib/workbenchSummaries';
 import WorkbenchHeader from '@/components/workbench/WorkbenchHeader';
 import AnalysisFocusOptions from '@/components/workbench/AnalysisFocusOptions';
+import { formatDomainLabel } from '@/components/workbench/PaperProfileBar';
+import QuickCheck, { type QuickCheckMode } from '@/components/workbench/QuickCheck';
 import type { CitationFocus } from '@/components/AnalysisPanel';
 import type { CitationTarget } from '@/components/ChatPanel';
 import type { PdfSearchRequest, PdfTextSelection } from '@/components/PdfViewer';
@@ -78,10 +83,12 @@ export default function Workbench() {
   const [chatSelection, setChatSelection] = useState<ChatSelection | undefined>();
   const [confirmSettings, setConfirmSettings] = useState<Settings | null>(null);
   const [confirmCostSummary, setConfirmCostSummary] = useState<CostSummary | null>(null);
+  const [paperSkim, setPaperSkim] = useState<PaperSkimView | null>(null);
   const [focusChips, setFocusChips] = useState<string[]>([]);
   const [focusNote, setFocusNote] = useState('');
   const [levelOverride, setLevelOverride] = useState<string | null>(null);
   const [savingFocus, setSavingFocus] = useState(false);
+  const [quickCheck, setQuickCheck] = useState<QuickCheckMode | null>(null);
 
   const {
     status,
@@ -219,7 +226,37 @@ export default function Workbench() {
     setSearchRequest(null);
     setNavigationRequest(null);
     setSelection(null);
+    setPaperSkim(null);
+    setQuickCheck(null);
   }, [id]);
+
+  // 비용 0원의 로컬 훑어보기(Skim)와 프로필 익숙도 힌트를 조용히 불러온다.
+  // 레거시 서버 등 미지원 환경에서는 오류를 숨기고 기존 화면을 그대로 유지한다.
+  useEffect(() => {
+    if (!id || !paper || String(paper.id) !== id) return;
+    let cancelled = false;
+    getPaperSkim(id)
+      .then((skim) => {
+        if (!cancelled) setPaperSkim(skim);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id, paper?.id, paper?.text_ready, showAnalysisConfirm]);
+
+  const handleReadingSessionUpdated = useCallback((updated: ReadingSessionView) => {
+    setPaperSkim((prev) =>
+      prev
+        ? {
+            ...prev,
+            familiarity: updated.familiarity,
+            active_model: updated.active_model,
+            latest_session: updated,
+          }
+        : prev,
+    );
+  }, []);
 
   // 선택 팝오버의 "이 부분 설명": 채팅 패널의 draft만 채우고 연다. ChatPanel의 보내기
   // 버튼(handleSend → enqueue)을 사용자가 직접 눌러야 실제 전송(비용 발생)이 나간다.
@@ -291,7 +328,7 @@ export default function Workbench() {
     }
   }, [figures, tables]);
 
-  const onConfirmAnalysis = useCallback(async () => {
+  const onConfirmAnalysis = useCallback(async (readerMode?: QuickCheckMode) => {
     if (savingFocus) return;
     const canEditOptions =
       paper !== null &&
@@ -325,6 +362,11 @@ export default function Workbench() {
         }
       }
     }
+    if (readerMode) {
+      setShowAnalysisConfirm(false);
+      setQuickCheck(readerMode);
+      return;
+    }
     const started = await handleStartAnalysis();
     if (started) {
       toast.success(S.toast.analysisStarted);
@@ -340,8 +382,16 @@ export default function Workbench() {
     levelOverride,
     paper,
     savingFocus,
+    setShowAnalysisConfirm,
     toast,
   ]);
+
+  const closeQuickCheck = useCallback(() => setQuickCheck(null), []);
+  const handleCoreStarted = useCallback(() => {
+    setQuickCheck(null);
+    toast.success(S.toast.analysisStarted);
+    void refresh();
+  }, [refresh, toast]);
 
   const onCancelCurrentAnalysis = useCallback(async () => {
     try {
@@ -423,6 +473,9 @@ export default function Workbench() {
   const canEditAnalysisOptions =
     paper.backend_mode !== 'rust-synthetic' && paper.mutation_supported !== false;
   const statusUnavailable = Boolean(analysisError && !status && statusLoadFailed !== false);
+  const offerQuickCheck =
+    canEditAnalysisOptions && paperSkim?.familiarity.recommended_quick_check === true;
+  const hasReaderProfile = paperSkim?.familiarity.familiarity !== 'profile_unset';
 
   return (
     <ReadingGuideProvider key={paperId} paperId={paperId} level={paper.explanation_level} field={paper.openalex_field}>
@@ -436,12 +489,73 @@ export default function Workbench() {
         <h3 className="mb-2 text-lg font-semibold text-fg">{paper.backend_mode === 'rust-synthetic' ? '합성 분석 실행 확인' : analysisConfirmCopy.title}</h3>
         <div className="mb-4 space-y-1 text-sm text-fg-muted">
           {paper.backend_mode === 'rust-synthetic' ? <p>Rust synthetic execution입니다. 실제 공급사 호출과 비용 청구는 없어요.</p>
-            : analysisConfirmCopy.providerLine && <p>{analysisConfirmCopy.providerLine}</p>}
+            : paperSkim?.active_model ? (
+              <p>
+                현재 설정 모델: <span className="font-medium text-fg">{paperSkim.active_model.display_name}</span>
+                {' · '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAnalysisConfirm(false);
+                    navigate('/settings');
+                  }}
+                  className="text-xs text-fg-muted underline underline-offset-2 hover:text-fg"
+                >
+                  설정에서 변경
+                </button>
+              </p>
+            ) : analysisConfirmCopy.providerLine && <p>{analysisConfirmCopy.providerLine}</p>}
           {analysisConfirmCopy.reanalyzeNotice && <p>{analysisConfirmCopy.reanalyzeNotice}</p>}
           {paper.backend_mode !== 'rust-synthetic' && analysisConfirmCopy.costLine && (
             <p className="font-medium text-accent">{analysisConfirmCopy.costLine}</p>
           )}
         </div>
+        {paperSkim && (
+          <div
+            data-confirm-local-skim
+            className="mb-4 space-y-1.5 rounded-surface border border-border/60 bg-surface px-3.5 py-2.5 text-xs text-fg-secondary"
+          >
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-medium text-fg">로컬 사전 확인 (무료)</span>
+              <span className="text-border" aria-hidden="true">·</span>
+              <span>
+                {formatDomainLabel(
+                  paperSkim.local_domain_hints.broad_domain,
+                  paperSkim.local_domain_hints.sub_domains,
+                )}
+              </span>
+              {paperSkim.source_index.coverage.total_pages > 0 && (
+                <>
+                  <span className="text-border" aria-hidden="true">·</span>
+                  <span className="tabular-nums text-fg-muted">
+                    {paperSkim.source_index.coverage.total_pages}쪽
+                    {paperSkim.source_index.figure_captions.length > 0
+                      ? ` · 그림 ${paperSkim.source_index.figure_captions.length}`
+                      : ''}
+                    {paperSkim.source_index.table_captions.length > 0
+                      ? ` · 표 ${paperSkim.source_index.table_captions.length}`
+                      : ''}
+                    {paperSkim.source_index.coverage.reference_count > 0
+                      ? ` · 참고문헌 ${paperSkim.source_index.coverage.reference_count}`
+                      : ''}
+                  </span>
+                </>
+              )}
+            </div>
+            {paperSkim.source_index.coverage.text_deficient && (
+              <p className="text-warning-fg">
+                추출된 본문 텍스트가 적어요. 스캔 PDF라면 분석 전 원문을 먼저 확인해 주세요.
+              </p>
+            )}
+            <p className="text-fg-muted">
+              {paperSkim.familiarity.familiarity === 'familiar'
+                ? '프로필에 등록된 연구 분야와 맞아요. 저장된 프로필 기준으로 바로 분석해요.'
+                : paperSkim.familiarity.familiarity === 'profile_unset'
+                  ? '연구자 프로필 분야가 아직 비어 있어요. 프로필을 채워 두면 분야에 맞춰 더 정확히 안내해요.'
+                  : '프로필에 없는 새 분야로 보여요. 아래 분석 관점이나 설명 수준을 조정하면 더 편하게 읽을 수 있어요.'}
+            </p>
+          </div>
+        )}
         {canEditAnalysisOptions && (
           <div className="mb-4">
             <AnalysisFocusOptions
@@ -456,14 +570,40 @@ export default function Workbench() {
             />
           </div>
         )}
+        {offerQuickCheck && (
+          <div data-quick-check-offer className="mb-3 space-y-2">
+            <p className="text-xs leading-5 text-fg-muted">
+              {hasReaderProfile ? '이해도 확인과 기존 프로필 사용은' : '이해도 확인은'} 핵심 분석에 프로필을 넣지 않고 해설에서 수준을 맞춰요.
+              위의 분석 관점은 바로 분석에만 적용돼요.
+            </p>
+            <button
+              type="button"
+              onClick={() => void onConfirmAnalysis('quiz')}
+              disabled={savingFocus}
+              className="btn-primary w-full py-2 text-sm disabled:opacity-60"
+            >
+              이해도 확인 후 분석 (추천)
+            </button>
+            {hasReaderProfile && (
+              <button
+                type="button"
+                onClick={() => void onConfirmAnalysis('reuse')}
+                disabled={savingFocus}
+                className="btn-ghost w-full py-2 text-sm"
+              >
+                기존 프로필 사용
+              </button>
+            )}
+          </div>
+        )}
         <div className="flex gap-2">
           <button
             onClick={() => void onConfirmAnalysis()}
             disabled={savingFocus}
-            className="btn-primary flex-1 py-2 text-sm disabled:opacity-60"
+            className={`${offerQuickCheck ? 'btn-ghost' : 'btn-primary'} flex-1 py-2 text-sm disabled:opacity-60`}
           >
             <AppIcon name="play" className="mr-1 h-4 w-4" />
-            {analysisConfirmCopy.confirmLabel}
+            {offerQuickCheck ? '바로 분석' : analysisConfirmCopy.confirmLabel}
           </button>
           <button
             onClick={() => setShowAnalysisConfirm(false)}
@@ -473,6 +613,19 @@ export default function Workbench() {
             닫기
           </button>
         </div>
+      </Modal>
+
+      <Modal open={quickCheck !== null} onClose={closeQuickCheck} title="이해도 확인" maxWidth="max-w-lg">
+        {quickCheck && paperSkim && (
+          <QuickCheck
+            paperId={paperId}
+            skim={paperSkim}
+            mode={quickCheck}
+            onSessionUpdated={handleReadingSessionUpdated}
+            onCoreStarted={handleCoreStarted}
+            onClose={closeQuickCheck}
+          />
+        )}
       </Modal>
 
       <WorkbenchHeader
@@ -610,6 +763,10 @@ export default function Workbench() {
                 isRunning={isRunning}
                 paperId={paperId}
                 terminalState={terminalState}
+                paperSkim={paperSkim}
+                canMutateReadingSession={canEditAnalysisOptions}
+                onReadingSessionUpdated={handleReadingSessionUpdated}
+                onResumeQuickCheck={() => setQuickCheck('quiz')}
                 citationFocus={citationFocus}
                 onCitationClick={handleCitationClick}
                 onGuideJumpToPage={handleGuideJumpToPage}

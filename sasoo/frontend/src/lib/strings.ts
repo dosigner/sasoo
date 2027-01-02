@@ -265,6 +265,7 @@ export const S = {
       titleReanalyze: '다시 분석할까요?',
       providerOpenAI: 'OpenAI',
       providerGemini: 'Google Gemini',
+      providerAnthropic: 'Anthropic Claude',
       providerLine: (provider: string) => `논문 분석에 ${provider}를 사용해요.`,
       reanalyzeNotice: '기존 분석 결과(요약, 인용, 그림과 표, 레시피, 시각화, 종합)가 새 결과로 대체돼요.',
       // per_paper_costs에는 날짜 필드가 없고 total_usd 내림차순으로만 정렬돼(backend
@@ -489,6 +490,8 @@ export const S = {
     aiProviderGemini: 'Google',
     aiProviderGeminiModel: 'Gemini 4 Hydrogen',
     aiProviderGeminiNeon: 'Gemini 4 Neon',
+    aiProviderAnthropic: 'Anthropic',
+    aiProviderAnthropicModel: 'Claude Sonnet 5.6',
     aiProviderKeyReady: 'API 키 연결됨',
     aiProviderKeyMissing: '키 미등록',
     aiProviderSwitched: (to: string) => `${to}로 전환했어요`,
@@ -504,7 +507,7 @@ export const S = {
     keyIssuePrefix: '키 발급:',
     geminiHelp: 'Gemini 모델을 사용할 때 필요해요.',
     openaiHelp: 'OpenAI 분석·도해 생성 모델을 사용할 때 필요해요.',
-    claudeHelp: 'Claude Sonnet으로 심층 분석할 때 필요해요.',
+    claudeHelp: 'Claude Sonnet 5.6 모델을 사용할 때 필요해요.',
     getKeyAt: (name: string) =>
       name ? `${name}에서 키를 발급할 수 있어요.` : '에서 키를 발급할 수 있어요.',
     // Researcher profile
@@ -532,7 +535,7 @@ export const S = {
     analysisSection: '분석',
     analysisSectionDesc: '논문을 보관함에 추가했을 때의 자동 분석 동작을 정해요.',
     autoAnalyze: '업로드 후 자동 분석',
-    autoAnalyzeHelp: '논문을 보관함에 추가한 뒤 곧바로 분석을 시작해요.',
+    autoAnalyzeHelp: '논문을 보관함에 추가한 뒤 곧바로 분석을 시작해요. 프로필에 없는 분야면 시작하기 전에 물어봐요.',
     extractionPipeline: '그림·표 추출 방식',
     extractionPipelineHelp: '기본값은 표준 후보 추출 방식이에요.',
     extractionPipelineResolverV1: '표준 후보 추출',
@@ -556,6 +559,8 @@ export const S = {
     imageProvider: '도해 생성 모델',
     imageProviderOpenai: 'OpenAI · GPT Image 2.5 Flare / Sunburst',
     imageProviderGemini: 'Google · Nano Banana 3',
+    imageProviderAnthropicHelp: 'Anthropic은 이미지 생성 모델이 없어서 OpenAI나 Google 키로 도해를 생성해요.',
+    imageKeyRequired: 'OpenAI 또는 Google API 키를 등록해야 도해를 생성할 수 있어요.',
     geminiImageHelp: 'Google(Nano Banana 3) 도해는 기본 1K 해상도와 최소 사고량으로 생성해요. 아래 품질 옵션은 OpenAI 공급사를 사용할 때 적용돼요.',
     imageQuality: '도해 품질',
     imageQualityHelp: '선택한 품질을 상한으로 적용해요. 높음일 때 Sunburst 도해와 단계·비교는 높음, 나머지 구조·추가 그림은 보통 품질로 생성해요. 두 모델의 토큰 단가는 같고 실제 비용은 사용량에 따라 달라져요.',

@@ -131,13 +131,17 @@ fn snapshot(reader: &LibraryReader, paper: PaperId) -> Result<Option<Snapshot>> 
                 "visualization"
             )
     );
-    let model = interactive::approved_model_for(
+    let policy = interactive::policy_for(
         &reader.db,
         &reader.root,
         reader.production,
         paper.0,
         "image",
     );
+    if matches!(policy, Err(SasooError::CredentialUnavailable(_))) {
+        plan["image_key_missing"] = json!(true);
+    }
+    let model = policy.ok().map(|policy| policy.model);
     plan["can_generate_image"] =
         json!(writable && model.is_some() && plan["can_regenerate"] == true);
     plan["image_model"] = json!(model);
@@ -453,13 +457,14 @@ async fn generate(
             let language = option(input, "language", "ko", &["ko", "en"])?;
             let evidence = image_evidence(&s.source, input)?;
             // Do not pay for a brief that no image model can use.
-            let model = interactive::model_for(
+            let model = interactive::policy_for(
                 &reader.db,
                 &reader.root,
                 reader.production,
                 s.paper.0,
                 "image",
-            )?;
+            )?
+            .model;
             let call = |request| {
                 interactive::call_for(
                     &reader.db,

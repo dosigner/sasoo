@@ -479,6 +479,7 @@ pub fn provider_name(provider: ProviderId) -> &'static str {
     match provider {
         ProviderId::OpenAi => "openai",
         ProviderId::Gemini => "gemini",
+        ProviderId::Anthropic => "anthropic",
     }
 }
 
@@ -741,12 +742,16 @@ pub fn stage_max_output_tokens(phase: &str) -> Option<u32> {
 fn chain_spec(call: &ChainCall) -> NewRequestSpec {
     let output_cap = call
         .max_output_tokens
-        .or_else(|| stage_max_output_tokens(call.phase));
+        .or_else(|| stage_max_output_tokens(call.phase))
+        // Thinking shares this cap and a stage has one attempt, so use the full run budget.
+        .filter(|_| call.choice.provider != ProviderId::Anthropic);
     let mut parts = Vec::new();
     let has_source = !matches!(call.source, ChainSource::None);
     let store = has_source;
     let mut previous_id = None;
-    if has_source && call.previous_id.is_none() {
+    // Anthropic keeps no conversation, so each stage sends the source and earlier results again.
+    let stateless = call.choice.provider == ProviderId::Anthropic;
+    if has_source && (stateless || call.previous_id.is_none()) {
         let mut chain_text = call.prompt_chain.clone();
         if !call.restart_context.is_empty() {
             chain_text = format!(
@@ -1165,4 +1170,60 @@ pub fn json_error_message(text: &str) -> String {
     crate::analysis::citation::py_json_loads(text)
         .err()
         .unwrap_or_else(|| "JSON parse failed".into())
+}
+
+/// Maps independent multi-axis `PaperProfile` values to the legacy `paper_type` label
+/// for backward read compatibility. A `Review` always maps to `"review"` regardless of venue/format.
+pub fn legacy_paper_type_for_research_type(
+    research_type: crate::analysis::paper_profile::ResearchType,
+    publication_format: crate::analysis::paper_profile::PublicationFormat,
+) -> &'static str {
+    use crate::analysis::paper_profile::{PublicationFormat, ResearchType};
+    match (research_type, publication_format) {
+        (ResearchType::Review, _) => "review",
+        (_, PublicationFormat::Letter) => "letter",
+        _ => "article",
+    }
+}
+
+#[cfg(test)]
+mod chain_tests {
+    use super::*;
+
+    #[test]
+    fn anthropic_stages_resend_the_source_instead_of_a_previous_id() {
+        let spec = |provider| {
+            chain_spec(&ChainCall {
+                phase: "deep_dive",
+                prompt_chain: "질문".into(),
+                prompt_fallback: String::new(),
+                system_instruction: String::new(),
+                previous_id: Some("previous".into()),
+                source: ChainSource::DocText("본문".into()),
+                restart_context: "앞 단계".into(),
+                choice: ModelChoice {
+                    provider,
+                    model: "model".into(),
+                    effort: None,
+                },
+                schema: Json::Null,
+                single_attempt: true,
+                max_output_tokens: None,
+            })
+        };
+        let text = |spec: &NewRequestSpec| match spec.input.parts.as_slice() {
+            [InputPart::Text(text)] => text.clone(),
+            _ => panic!("one text part expected"),
+        };
+        let claude = spec(ProviderId::Anthropic);
+        assert_eq!(claude.previous_id, None);
+        assert_eq!(claude.max_output_tokens, None);
+        for part in ["본문", "앞 단계", "질문"] {
+            assert!(text(&claude).contains(part));
+        }
+        let openai = spec(ProviderId::OpenAi);
+        assert_eq!(openai.previous_id.as_deref(), Some("previous"));
+        assert_eq!(openai.max_output_tokens, Some(16_000));
+        assert_eq!(text(&openai), "질문");
+    }
 }

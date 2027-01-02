@@ -45,6 +45,7 @@ pub struct AnalysisService {
     db: Db,
     reader: AnalysisReader,
     prepare: Arc<dyn Fn(PaperId) -> Result<AcceptInput> + Send + Sync>,
+    core_prepare: Option<Arc<dyn Fn(PaperId) -> Result<AcceptInput> + Send + Sync>>,
     synthetic_accept: bool,
     shutdown_done: Option<watch::Receiver<bool>>,
     supervisor: Option<
@@ -63,6 +64,7 @@ impl AnalysisService {
             db,
             reader,
             prepare: Arc::new(|_| Err(SasooError::Forbidden("Saved analysis is read only".into()))),
+            core_prepare: None,
             synthetic_accept: false,
             shutdown_done: None,
             supervisor: None,
@@ -126,10 +128,31 @@ impl AnalysisService {
             db,
             reader,
             prepare,
+            core_prepare: None,
             synthetic_accept: false,
             shutdown_done: None,
             supervisor: None,
         })
+    }
+
+    /// Prepared input with no reader profile, used only by reading-session Core runs.
+    pub fn with_core_prepare(
+        mut self,
+        prepare: Arc<dyn Fn(PaperId) -> Result<AcceptInput> + Send + Sync>,
+    ) -> Self {
+        self.core_prepare = Some(prepare);
+        self
+    }
+
+    pub(crate) async fn run_core(&self, paper: PaperId) -> Result<String> {
+        let prepare = self.core_prepare.as_ref().ok_or_else(|| {
+            SasooError::Unsupported("Reading-session analysis is not available here".into())
+        })?;
+        let value = self.start(paper, prepare(paper)?, None).await?;
+        Ok(value["execution_id"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned())
     }
 
     pub(crate) fn with_synthetic_accept(mut self) -> Self {
@@ -154,7 +177,15 @@ impl AnalysisService {
         paper: PaperId,
         rerun: Option<crate::runtime::rerun::Request>,
     ) -> Result<Value> {
-        let input = (self.prepare)(paper)?;
+        self.start(paper, (self.prepare)(paper)?, rerun).await
+    }
+
+    async fn start(
+        &self,
+        paper: PaperId,
+        input: AcceptInput,
+        rerun: Option<crate::runtime::rerun::Request>,
+    ) -> Result<Value> {
         if input.paper_id != paper {
             return Err(SasooError::InvalidInput(
                 "Prepared input does not match requested paper".into(),

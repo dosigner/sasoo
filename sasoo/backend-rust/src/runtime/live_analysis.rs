@@ -7,6 +7,7 @@ use crate::{
         DocumentArtifact,
         artifacts::{VersionReceipt, full_text, page_text, read_bounded},
     },
+    providers::anthropic,
     types::{PaperId, ProviderId},
 };
 use rust_decimal::Decimal;
@@ -56,7 +57,7 @@ pub(super) fn prepare(
     let (model, context, output, input_price, output_price) =
         super::validation_input::development_model(provider);
     let (uploads, polls) = match provider {
-        ProviderId::OpenAi => (0, 0),
+        ProviderId::OpenAi | ProviderId::Anthropic => (0, 0),
         ProviderId::Gemini => (2, approval.max_requests.saturating_sub(8).min(12)),
     };
     if approval.approval_id.is_nil()
@@ -178,6 +179,19 @@ pub(super) fn verify_approval(
     check_roles(frozen, manifest.provider)
 }
 
+/// Only Anthropic has this limit. Other providers keep their own.
+fn check_pdf_limit(provider: ProviderId, bytes: usize, pages: usize) -> Result<()> {
+    if provider == ProviderId::Anthropic
+        && (bytes > anthropic::MAX_PDF_BYTES || pages > anthropic::MAX_PDF_PAGES)
+    {
+        return Err(SasooError::InvalidInput(
+            "Anthropic은 23MB, 600쪽 이하의 PDF만 분석할 수 있습니다. 설정에서 다른 AI 공급사를 선택해 주세요."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn prepare_production(
     db: &crate::storage::db::Db,
     root: &Path,
@@ -223,6 +237,7 @@ pub(super) fn prepare_production(
     if Sha256::digest(&pdf).as_slice() != document.source_sha256 {
         return Err(invalid());
     }
+    check_pdf_limit(provider, pdf.len(), page_text(document).len())?;
     let serialized = serde_json::to_vec(document).map_err(|_| invalid())?;
 
     let mut input = ConfigInput {
@@ -263,7 +278,7 @@ pub(super) fn prepare_production(
     let max_output_tokens = 32_000.min(max_out);
     let max_requests = 30;
     let (uploads, polls) = match provider {
-        ProviderId::OpenAi => (0, 0),
+        ProviderId::OpenAi | ProviderId::Anthropic => (0, 0),
         ProviderId::Gemini => (2, 12),
     };
     let config = resolve_config(&input)?;
@@ -297,4 +312,20 @@ pub(super) fn prepare_production(
             ("full_text.txt".into(), text.into_bytes()),
         ],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_anthropic_has_the_pdf_limit() {
+        let (bytes, pages) = (anthropic::MAX_PDF_BYTES, anthropic::MAX_PDF_PAGES);
+        assert!(check_pdf_limit(ProviderId::Anthropic, bytes, pages).is_ok());
+        assert!(check_pdf_limit(ProviderId::Anthropic, bytes + 1, 1).is_err());
+        assert!(check_pdf_limit(ProviderId::Anthropic, 1, pages + 1).is_err());
+        for provider in [ProviderId::OpenAi, ProviderId::Gemini] {
+            assert!(check_pdf_limit(provider, bytes + 1, pages + 1).is_ok());
+        }
+    }
 }
