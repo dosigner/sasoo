@@ -662,6 +662,8 @@ describe('AnalysisPanel summary reading', () => {
     ['running', 'running', 'pending', '분석 중'],
     ['cancelled', 'cancelled', 'cancelled', '취소됨'],
     [undefined, 'cancelled', 'cancelled', '취소됨'], // the Python server sends no runtime_state
+    ['recovery_pending', 'unknown', 'pending', '복구 필요'],
+    ['needs_reconciliation', 'unknown', 'pending', '상태 확인 필요'],
     ['failed', 'error', 'missing', '분석 실패'],
   ])('shows a missing stage by the state of the run: %s, %s', async (runtime_state, overall_status, shown, title) => {
     const stages = ['screening', 'citation', 'visual', 'recipe', 'deep_dive', 'synthesis', 'visualization', 'review_map'];
