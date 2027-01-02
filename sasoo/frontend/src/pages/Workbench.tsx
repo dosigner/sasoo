@@ -33,6 +33,7 @@ import {
 import WorkbenchHeader from '@/components/workbench/WorkbenchHeader';
 import AnalysisFocusOptions from '@/components/workbench/AnalysisFocusOptions';
 import { formatDomainLabel } from '@/components/workbench/PaperProfileBar';
+import QuickCheck, { type QuickCheckMode } from '@/components/workbench/QuickCheck';
 import type { CitationFocus } from '@/components/AnalysisPanel';
 import type { CitationTarget } from '@/components/ChatPanel';
 import type { PdfSearchRequest, PdfTextSelection } from '@/components/PdfViewer';
@@ -86,6 +87,7 @@ export default function Workbench() {
   const [focusNote, setFocusNote] = useState('');
   const [levelOverride, setLevelOverride] = useState<string | null>(null);
   const [savingFocus, setSavingFocus] = useState(false);
+  const [quickCheck, setQuickCheck] = useState<QuickCheckMode | null>(null);
 
   const {
     status,
@@ -224,6 +226,7 @@ export default function Workbench() {
     setNavigationRequest(null);
     setSelection(null);
     setPaperSkim(null);
+    setQuickCheck(null);
   }, [id]);
 
   // 비용 0원의 로컬 훑어보기(Skim)와 프로필 익숙도 힌트를 조용히 불러온다.
@@ -324,7 +327,7 @@ export default function Workbench() {
     }
   }, [figures, tables]);
 
-  const onConfirmAnalysis = useCallback(async () => {
+  const onConfirmAnalysis = useCallback(async (readerMode?: QuickCheckMode) => {
     if (savingFocus) return;
     const canEditOptions =
       paper !== null &&
@@ -358,6 +361,11 @@ export default function Workbench() {
         }
       }
     }
+    if (readerMode) {
+      setShowAnalysisConfirm(false);
+      setQuickCheck(readerMode);
+      return;
+    }
     const started = await handleStartAnalysis();
     if (started) {
       toast.success(S.toast.analysisStarted);
@@ -373,8 +381,16 @@ export default function Workbench() {
     levelOverride,
     paper,
     savingFocus,
+    setShowAnalysisConfirm,
     toast,
   ]);
+
+  const closeQuickCheck = useCallback(() => setQuickCheck(null), []);
+  const handleCoreStarted = useCallback(() => {
+    setQuickCheck(null);
+    toast.success(S.toast.analysisStarted);
+    void refresh();
+  }, [refresh, toast]);
 
   const onCancelCurrentAnalysis = useCallback(async () => {
     try {
@@ -456,6 +472,8 @@ export default function Workbench() {
   const canEditAnalysisOptions =
     paper.backend_mode !== 'rust-synthetic' && paper.mutation_supported !== false;
   const statusUnavailable = Boolean(analysisError && !status && statusLoadFailed !== false);
+  const offerQuickCheck =
+    canEditAnalysisOptions && paperSkim?.familiarity.familiarity === 'unfamiliar';
 
   return (
     <ReadingGuideProvider key={paperId} paperId={paperId} level={paper.explanation_level} field={paper.openalex_field}>
@@ -550,14 +568,38 @@ export default function Workbench() {
             />
           </div>
         )}
+        {offerQuickCheck && (
+          <div data-quick-check-offer className="mb-3 space-y-2">
+            <p className="text-xs leading-5 text-fg-muted">
+              이해도 확인과 기존 프로필 사용은 핵심 분석에 프로필을 넣지 않고 해설에서 수준을 맞춰요.
+              위의 분석 관점은 바로 분석에만 적용돼요.
+            </p>
+            <button
+              type="button"
+              onClick={() => void onConfirmAnalysis('quiz')}
+              disabled={savingFocus}
+              className="btn-primary w-full py-2 text-sm disabled:opacity-60"
+            >
+              이해도 확인 후 분석 (추천)
+            </button>
+            <button
+              type="button"
+              onClick={() => void onConfirmAnalysis('reuse')}
+              disabled={savingFocus}
+              className="btn-ghost w-full py-2 text-sm"
+            >
+              기존 프로필 사용
+            </button>
+          </div>
+        )}
         <div className="flex gap-2">
           <button
             onClick={() => void onConfirmAnalysis()}
             disabled={savingFocus}
-            className="btn-primary flex-1 py-2 text-sm disabled:opacity-60"
+            className={`${offerQuickCheck ? 'btn-ghost' : 'btn-primary'} flex-1 py-2 text-sm disabled:opacity-60`}
           >
             <AppIcon name="play" className="mr-1 h-4 w-4" />
-            {analysisConfirmCopy.confirmLabel}
+            {offerQuickCheck ? '바로 분석' : analysisConfirmCopy.confirmLabel}
           </button>
           <button
             onClick={() => setShowAnalysisConfirm(false)}
@@ -567,6 +609,19 @@ export default function Workbench() {
             닫기
           </button>
         </div>
+      </Modal>
+
+      <Modal open={quickCheck !== null} onClose={closeQuickCheck} title="이해도 확인" maxWidth="max-w-lg">
+        {quickCheck && paperSkim && (
+          <QuickCheck
+            paperId={paperId}
+            skim={paperSkim}
+            mode={quickCheck}
+            onSessionUpdated={handleReadingSessionUpdated}
+            onCoreStarted={handleCoreStarted}
+            onClose={closeQuickCheck}
+          />
+        )}
       </Modal>
 
       <WorkbenchHeader
@@ -697,6 +752,7 @@ export default function Workbench() {
                 paperSkim={paperSkim}
                 canMutateReadingSession={canEditAnalysisOptions}
                 onReadingSessionUpdated={handleReadingSessionUpdated}
+                onResumeQuickCheck={() => setQuickCheck('quiz')}
                 citationFocus={citationFocus}
                 onCitationClick={handleCitationClick}
                 onGuideJumpToPage={handleGuideJumpToPage}
